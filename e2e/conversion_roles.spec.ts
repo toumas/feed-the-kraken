@@ -55,7 +55,7 @@ test.describe("Conversion Role Display", () => {
     }
 
     // 3. Host starts game
-    await expect(hostPage.getByText("Crew Manifest (6/11)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (6/12)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
     // Dismiss "First Captain Appointed!" popup for all players
@@ -231,7 +231,7 @@ test.describe("Conversion Role Display", () => {
     }
 
     // 3. Host starts game
-    await expect(hostPage.getByText("Crew Manifest (6/11)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (6/12)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
     // Dismiss "First Captain Appointed!" popup for all players

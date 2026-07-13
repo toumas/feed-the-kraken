@@ -50,7 +50,7 @@ test("Off with the Tongue Flow: Host silences Player 1", async ({
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/11)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
   // Dismiss Captain Popup for all players
@@ -163,7 +163,7 @@ test("Off with the Tongue Flow: Player 1 denies", async ({ browser }) => {
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/11)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
   // Dismiss Captain Popup for all players
@@ -276,7 +276,7 @@ test("Silenced player cannot claim Captain in Cult Cabin Search", async ({
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/11)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
   // Dismiss Captain Popup for all players

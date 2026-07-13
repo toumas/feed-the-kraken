@@ -97,6 +97,25 @@ describe("LobbyView", () => {
       fireEvent.click(screen.getByText("Start Voyage"));
       expect(onStart).toHaveBeenCalled();
     });
+
+    it("allows a full 12-player lobby to start", () => {
+      const onStart = vi.fn();
+      render(
+        <LobbyView
+          lobby={createMockLobby(12)}
+          {...defaultProps}
+          onStart={onStart}
+        />,
+      );
+
+      expect(screen.getByText("Crew Manifest (12/12)")).toBeInTheDocument();
+      expect(
+        screen.getByText("Lobby Reached Max Capacity"),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText("Start Voyage"));
+      expect(onStart).toHaveBeenCalled();
+    });
   });
 
   describe("QR Code", () => {

@@ -48,7 +48,7 @@ test.describe("Captain Cabin Search Flow", () => {
     }
 
     // 3. Start Game
-    await expect(hostPage.getByText("Crew Manifest (5/11)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
     // Dismiss "First Captain Appointed!" popup for all players
@@ -154,7 +154,7 @@ test.describe("Captain Cabin Search Flow", () => {
     }
 
     // 4. Start Game
-    await expect(hostPage.getByText("Crew Manifest (5/11)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
     // Dismiss "First Captain Appointed!" popup for all players

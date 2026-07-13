@@ -67,6 +67,42 @@ describe("XState Game Machine", () => {
       expect(context.players[1].isHost).toBe(false);
     });
 
+    it("should allow 12 players but reject a 13th player", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+
+      for (let i = 1; i <= 11; i++) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      expect(actor.getSnapshot().context.players).toHaveLength(12);
+
+      actor.send({ type: "ADD_BOT" });
+      expect(actor.getSnapshot().context.players).toHaveLength(12);
+
+      actor.send({
+        type: "JOIN_LOBBY",
+        playerId: "player_12",
+        playerName: "Player 12",
+        playerPhoto: null,
+      });
+
+      const context = actor.getSnapshot().context;
+      expect(context.players).toHaveLength(12);
+      expect(context.players.some((p) => p.id === "player_12")).toBe(false);
+    });
+
     it("should transition to playing when START_GAME is sent with enough players", () => {
       const actor = createTestActor();
       actor.send({
@@ -186,6 +222,72 @@ describe("XState Game Machine", () => {
       const isValid =
         (sailors === 3 && pirates === 1) || (sailors === 2 && pirates === 2);
       expect(isValid).toBe(true);
+    });
+
+    it("should assign the 12-player composition automatically", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 11; i++) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      actor.send({ type: "START_GAME", playerId: "host_1" });
+
+      const context = actor.getSnapshot().context;
+      const roles = Object.values(context.assignments ?? {});
+      expect(roles).toHaveLength(12);
+      expect(roles.filter((r) => r === "SAILOR")).toHaveLength(6);
+      expect(roles.filter((r) => r === "PIRATE")).toHaveLength(4);
+      expect(roles.filter((r) => r === "CULTIST")).toHaveLength(1);
+      expect(roles.filter((r) => r === "CULT_LEADER")).toHaveLength(1);
+    });
+
+    it("should expose six Sailor roles for 12-player manual selection", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 11; i++) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      actor.send({ type: "SET_ROLE_DISTRIBUTION_MODE", mode: "manual" });
+      actor.send({ type: "START_GAME", playerId: "host_1" });
+
+      const availableRoles =
+        actor.getSnapshot().context.roleSelectionStatus?.availableRoles ?? [];
+      expect(availableRoles.filter((role) => role === "SAILOR")).toHaveLength(
+        6,
+      );
+      expect(availableRoles.filter((role) => role === "PIRATE")).toHaveLength(
+        4,
+      );
+      expect(availableRoles.filter((role) => role === "CULTIST")).toHaveLength(
+        1,
+      );
+      expect(
+        availableRoles.filter((role) => role === "CULT_LEADER"),
+      ).toHaveLength(1);
     });
 
     it("should set cancellationReason when role selection is cancelled", () => {

@@ -45,6 +45,15 @@ describe("TeamComposition", () => {
     expect(screen.getByText("1")).toBeInTheDocument();
   });
 
+  it("shows correct counts for 12 players", () => {
+    render(<TeamComposition playerCount={12} />);
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(screen.getByText("6")).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.getByText("roles.CULTIST")).toBeInTheDocument();
+  });
+
   it("shows cultist count only when applicable (>= 11 players)", () => {
     render(<TeamComposition playerCount={11} />);
     fireEvent.click(screen.getByRole("button"));

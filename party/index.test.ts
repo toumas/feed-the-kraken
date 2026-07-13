@@ -66,4 +66,13 @@ describe("getRolesForPlayerCount", () => {
     expect(roles.filter((r) => r === "CULT_LEADER")).toHaveLength(1);
     expect(roles.filter((r) => r === "CULTIST")).toHaveLength(1);
   });
+
+  it("should return correct roles for 12 players", () => {
+    const roles = getRolesForPlayerCount(12);
+    expect(roles).toHaveLength(12);
+    expect(roles.filter((r) => r === "SAILOR")).toHaveLength(6);
+    expect(roles.filter((r) => r === "PIRATE")).toHaveLength(4);
+    expect(roles.filter((r) => r === "CULT_LEADER")).toHaveLength(1);
+    expect(roles.filter((r) => r === "CULTIST")).toHaveLength(1);
+  });
 });

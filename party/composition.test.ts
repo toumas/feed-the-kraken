@@ -60,6 +60,42 @@ describe("isValidComposition", () => {
     expect(isValidComposition(valid, 11)).toBe(true);
   });
 
+  it("should validate 12-player composition", () => {
+    const valid: Role[] = [
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "PIRATE",
+      "PIRATE",
+      "PIRATE",
+      "PIRATE",
+      "CULT_LEADER",
+      "CULTIST",
+    ];
+    expect(isValidComposition(valid, 12)).toBe(true);
+  });
+
+  it("should reject a 12-player composition without the additional Sailor", () => {
+    const invalid: Role[] = [
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "SAILOR",
+      "PIRATE",
+      "PIRATE",
+      "PIRATE",
+      "PIRATE",
+      "CULT_LEADER",
+      "CULTIST",
+      "CULTIST",
+    ];
+    expect(isValidComposition(invalid, 12)).toBe(false);
+  });
+
   it("should require exactly 1 Cult Leader", () => {
     const none: Role[] = ["SAILOR", "SAILOR", "SAILOR", "SAILOR", "SAILOR"];
     const two: Role[] = [

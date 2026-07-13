@@ -65,7 +65,7 @@ test("Captain announcement appears for all players and persists dismissal", asyn
 
   // 3. Host starts game
   // Wait for all players to be visible on host
-  await expect(hostPage.getByText("Crew Manifest (5/11)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
 
   const startBtn = hostPage.getByRole("button", { name: "Start Voyage" });
   await expect(startBtn).toBeEnabled();

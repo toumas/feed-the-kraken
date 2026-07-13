@@ -16,6 +16,7 @@ describe("role-utils", () => {
       [9, 9],
       [10, 10],
       [11, 11],
+      [12, 12],
     ])("returns %i roles for %i players", (count, expected) => {
       const roles = getRolesForPlayerCount(count);
       expect(roles).toHaveLength(expected);
@@ -172,6 +173,44 @@ describe("role-utils", () => {
           "CULT_LEADER",
         ];
         expect(isValidComposition(roles, 11)).toBe(false);
+      });
+    });
+
+    describe("12 players", () => {
+      it("validates 6 Sailors, 4 Pirates, 1 Cultist, 1 Cult Leader", () => {
+        const roles: Role[] = [
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "PIRATE",
+          "PIRATE",
+          "PIRATE",
+          "PIRATE",
+          "CULTIST",
+          "CULT_LEADER",
+        ];
+        expect(isValidComposition(roles, 12)).toBe(true);
+      });
+
+      it("invalidates a 12-player composition with only 5 Sailors", () => {
+        const roles: Role[] = [
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "SAILOR",
+          "PIRATE",
+          "PIRATE",
+          "PIRATE",
+          "PIRATE",
+          "CULTIST",
+          "CULT_LEADER",
+          "CULTIST",
+        ];
+        expect(isValidComposition(roles, 12)).toBe(false);
       });
     });
 

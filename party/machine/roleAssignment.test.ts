@@ -30,7 +30,7 @@ describe("Automatic Role Assignment Validity", () => {
     return actor;
   };
 
-  const playerCounts = [5, 6, 7, 8, 9, 10, 11];
+  const playerCounts = [5, 6, 7, 8, 9, 10, 11, 12];
 
   playerCounts.forEach((count) => {
     it(`should create a valid composition for ${count} players`, () => {
