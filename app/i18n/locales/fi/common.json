@@ -33,7 +33,8 @@
     "openCamera": "Avaa kamera",
     "removePhoto": "Poista kuva",
     "cameraDenied": "Kameraan pääsy evätty.",
-    "cameraDeniedHelp": "Kameraan pääsy evätty. iOS:ssa: siirry kohtaan Asetukset → Safari → Kamera ja valitse 'Salli'. Päivitä sitten sivu.",
+    "cameraDeniedHelp": "Kameraan pääsy evätty. Salli kameran käyttö selaimen sivustoasetuksissa ja laitteen asetuksissa (Android: Asetukset → Sovellukset → selaimesi → Käyttöoikeudet → Kamera). Päivitä sitten sivu.",
+    "cameraRequiresHttps": "Kameran käyttö vaatii suojatun HTTPS-yhteyden. Avaa tämä sivu HTTPS-osoitteella ja yritä uudelleen.",
     "cameraNotSupported": "Kamera ei ole tuettu tällä laitteella tai selaimella.",
     "photoRequired": "Ota kuva jatkaaksesi.",
     "nameRequired": "Syötä nimesi."

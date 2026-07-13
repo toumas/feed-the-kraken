@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProfileEditor } from "./ProfileEditor";
 
@@ -67,5 +73,54 @@ describe("ProfileEditor", () => {
     const input = screen.getByPlaceholderText("Enter your pirate name...");
     fireEvent.change(input, { target: { value: "Barbossa" } });
     expect((input as HTMLInputElement).value).toBe("Barbossa");
+  });
+
+  it("shows Android-compatible guidance when camera access is denied", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied")),
+      },
+    });
+
+    renderEditor();
+    fireEvent.click(screen.getByTitle("Open Camera"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          /Camera access denied\. Allow camera access.*Android: Settings → Apps/,
+        ),
+      ).toBeDefined();
+    });
+    expect(screen.queryByText(/On iOS/)).toBeNull();
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: originalMediaDevices,
+    });
+  });
+
+  it("explains that HTTPS is required on an insecure origin", () => {
+    const originalSecureContext = window.isSecureContext;
+    Object.defineProperty(window, "isSecureContext", {
+      configurable: true,
+      value: false,
+    });
+
+    renderEditor();
+    fireEvent.click(screen.getByTitle("Open Camera"));
+
+    expect(
+      screen.getByText(
+        "Camera access requires a secure HTTPS connection. Open this page using an HTTPS URL and try again.",
+      ),
+    ).toBeDefined();
+
+    Object.defineProperty(window, "isSecureContext", {
+      configurable: true,
+      value: originalSecureContext,
+    });
   });
 });

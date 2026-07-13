@@ -102,6 +102,12 @@ function ProfileEditorPhoto() {
   const handleOpenCamera = useCallback(async () => {
     setCameraError(null);
     try {
+      // Camera access is unavailable to pages served over plain HTTP on mobile
+      // browsers, even when the browser has camera permission enabled.
+      if (window.isSecureContext === false) {
+        setCameraError(t("profile.cameraRequiresHttps"));
+        return;
+      }
       // Check if getUserMedia is supported
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError(t("profile.cameraNotSupported"));

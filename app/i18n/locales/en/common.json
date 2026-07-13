@@ -33,7 +33,8 @@
     "openCamera": "Open Camera",
     "removePhoto": "Remove Photo",
     "cameraDenied": "Camera access denied. You cannot continue without a photo.",
-    "cameraDeniedHelp": "Camera access denied. On iOS: go to Settings → Safari → Camera and set to 'Allow'. Then refresh this page.",
+    "cameraDeniedHelp": "Camera access denied. Allow camera access in your browser's site settings and device settings (Android: Settings → Apps → your browser → Permissions → Camera). Then refresh this page.",
+    "cameraRequiresHttps": "Camera access requires a secure HTTPS connection. Open this page using an HTTPS URL and try again.",
     "cameraNotSupported": "Camera is not supported on this device or browser.",
     "photoRequired": "Please take a photo to continue.",
     "nameRequired": "Please enter your name."
