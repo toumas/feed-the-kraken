@@ -141,9 +141,10 @@ function ProfileEditorPhoto() {
             <Webcam
               audio={false}
               ref={webcamRef}
+              mirrored
               screenshotFormat="image/jpeg"
               videoConstraints={{ facingMode: "user", aspectRatio: 1 }}
-              className="w-full h-full object-cover flip-horizontal"
+              className="w-full h-full object-cover"
               onUserMediaError={handleCameraError}
             />
             <button
