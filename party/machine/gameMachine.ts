@@ -210,6 +210,7 @@ export const gameMachine = setup({
       return (
         player?.isHost === true &&
         context.players.length >= MIN_PLAYERS &&
+        context.players.length <= MAX_PLAYERS &&
         context.roleDistributionMode === "manual"
       );
     },
@@ -219,6 +220,7 @@ export const gameMachine = setup({
       return (
         player?.isHost === true &&
         context.players.length >= MIN_PLAYERS &&
+        context.players.length <= MAX_PLAYERS &&
         context.roleDistributionMode === "automatic"
       );
     },

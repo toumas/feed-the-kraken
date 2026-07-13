@@ -46,6 +46,11 @@ export function getRolesForPlayerCount(count: number): Role[] {
       pirates = 4;
       cultists = 1;
       break;
+    case 12:
+      sailors = 6;
+      pirates = 4;
+      cultists = 1;
+      break;
     case 3:
       sailors = 0;
       pirates = 2;
@@ -113,6 +118,8 @@ export function isValidComposition(
       return sailorCount === 5 && pirateCount === 4;
     case 11:
       return sailorCount === 5 && pirateCount === 4 && cultistCount === 1;
+    case 12:
+      return sailorCount === 6 && pirateCount === 4 && cultistCount === 1;
     default:
       return roles.length === playerCount;
   }
