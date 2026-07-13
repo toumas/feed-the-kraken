@@ -681,6 +681,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   // --- usePartySocket Hook (handles auto-reconnect) ---
   const socket = usePartySocket({
     host: process.env.NEXT_PUBLIC_PARTYKIT_HOST || "localhost:1999",
+    // PartySocket defaults private IPs to ws://, which is blocked as mixed
+    // content when the app itself is served over HTTPS.
+    protocol:
+      typeof window !== "undefined" && window.location.protocol === "https:"
+        ? "wss"
+        : undefined,
     room: currentLobbyCode || "__disconnected__",
     startClosed: !currentLobbyCode,
 
