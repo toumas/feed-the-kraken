@@ -48,7 +48,7 @@ test.describe("Manual Role Selection", () => {
     }
 
     // 3. Host starts game
-    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
     // Wait for role selection view to appear (it's now a view on /game, not a separate URL)
     await expect(

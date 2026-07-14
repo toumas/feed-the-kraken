@@ -53,7 +53,7 @@ test.describe("Cult Guns Stash Flow", () => {
     );
 
     // 3. Host starts game
-    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
     // Dismiss Captain Popup for all players

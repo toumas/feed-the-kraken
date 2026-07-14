@@ -49,7 +49,7 @@ test.describe("Kick Player Flow", () => {
     // Verify player is visible in lobby
     await expect(playerPage.getByText("TestPlayer(You)")).toBeVisible();
     await expect(hostPage.getByText("TestPlayer")).toBeVisible();
-    await expect(hostPage.getByText("Crew Manifest (2/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (2)")).toBeVisible();
 
     // 3. Host kicks the player
     // Find the kick button (X) next to TestPlayer's name
@@ -62,7 +62,7 @@ test.describe("Kick Player Flow", () => {
     await kickButton.click();
 
     // 4. Verify player is removed from host's view
-    await expect(hostPage.getByText("Crew Manifest (1/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (1)")).toBeVisible();
     await expect(hostPage.getByText("TestPlayer")).not.toBeVisible();
 
     // 5. Player should be redirected to home with kick message
@@ -85,7 +85,7 @@ test.describe("Kick Player Flow", () => {
     // 7. Verify player is back in the lobby
     await expect(playerPage.getByText("TestPlayer(You)")).toBeVisible();
     await expect(hostPage.getByText("TestPlayer")).toBeVisible();
-    await expect(hostPage.getByText("Crew Manifest (2/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (2)")).toBeVisible();
 
     // Cleanup
     await hostContext.close();

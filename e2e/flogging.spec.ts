@@ -45,7 +45,7 @@ test("Flogging Flow: Host flogs Player 1", async ({ browser }) => {
   }
 
   // 3. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
   await expect(hostPage.getByText("Crew Status")).toBeVisible({
     timeout: 10000,
@@ -154,7 +154,7 @@ test("Flogging Flow: Player 1 denies flogging", async ({ browser }) => {
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
   await expect(hostPage.getByText("Crew Status")).toBeVisible();
 
@@ -246,7 +246,7 @@ test("Flogging Flow: Restriction (Once per game)", async ({ browser }) => {
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
   await expect(hostPage.getByText("Crew Status")).toBeVisible();
 

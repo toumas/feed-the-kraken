@@ -72,7 +72,7 @@ test("Feed the Kraken Flow: Host feeds Player 1", async ({ browser }) => {
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
   await expect(hostPage).toHaveURL(/\/game/, { timeout: 15000 });
 
@@ -213,7 +213,7 @@ test("Feed the Kraken Flow: Player 1 denies", async ({ browser }) => {
   }
 
   // 4. Start Game
-  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
   await hostPage.getByRole("button", { name: "Start Voyage" }).click();
   await expect(hostPage).toHaveURL(/\/game/, { timeout: 15000 });
 

@@ -62,7 +62,7 @@ test("Game flow: 5 Players Join and Start Game", async ({ browser }) => {
 
   // 3. Host starts game
   // Wait for all players to be visible on host
-  await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+  await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
 
   const startBtn = hostPage.getByRole("button", { name: "Start Voyage" });
   await expect(startBtn).toBeEnabled();

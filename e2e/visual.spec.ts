@@ -162,7 +162,7 @@ test.describe("Visual Regression Tests", () => {
     }
 
     // Wait for players to appear on host's lobby
-    await expect(hostPage.getByText("Crew Manifest (3/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (3)")).toBeVisible();
 
     await expect(hostPage).toHaveScreenshot("lobby-with-players.png", {
       fullPage: true,
@@ -217,7 +217,7 @@ test.describe("Action Flow Visual Tests", () => {
     for (let i = 0; i < 4; i++) {
       await hostPage.getByRole("button", { name: "Debug Bot" }).click();
     }
-    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
 
     // Start game
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
@@ -277,7 +277,7 @@ test.describe("Action Flow Visual Tests", () => {
     for (let i = 0; i < 4; i++) {
       await hostPage.getByRole("button", { name: "Debug Bot" }).click();
     }
-    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
 
     // Start game
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
@@ -342,7 +342,7 @@ test.describe("Action Flow Visual Tests", () => {
     for (let i = 0; i < 4; i++) {
       await hostPage.getByRole("button", { name: "Debug Bot" }).click();
     }
-    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
 
     // Start game
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
@@ -400,7 +400,7 @@ test.describe("Action Flow Visual Tests", () => {
     for (let i = 0; i < 4; i++) {
       await hostPage.getByRole("button", { name: "Debug Bot" }).click();
     }
-    await expect(hostPage.getByText("Crew Manifest (5/12)")).toBeVisible();
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
 
     // Start game
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
