@@ -17,10 +17,15 @@ import {
   type MessagePayload,
   MIN_PLAYERS,
   type Role,
+  type RoleCounts,
 } from "../types";
-import { useGameHandlers } from "./useGameHandlers";
-import { rehydrateGameState } from "../utils/rehydrate-game-state";
 import type { AnonymizedGameState } from "../utils/anonymize-game-state";
+import { rehydrateGameState } from "../utils/rehydrate-game-state";
+import {
+  getDefaultRoleCountsForPlayerCount,
+  isValidRoleCounts,
+} from "../utils/role-utils";
+import { useGameHandlers } from "./useGameHandlers";
 
 export interface GameContextValue {
   // User State
@@ -120,6 +125,8 @@ export interface GameContextValue {
 
   // Role Selection Actions (for manual mode)
   setRoleDistributionMode: (mode: "automatic" | "manual") => void;
+  setRoleCounts: (counts: RoleCounts) => void;
+  resetRoleCounts: () => void;
   selectRole: (role: Role) => void;
   confirmRole: () => void;
   cancelRoleSelection: () => void;
@@ -425,12 +432,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   // Derive floggingReveal from lobby state
   const floggingReveal =
     lobby?.floggingStatus?.state === "COMPLETED" &&
-      lobby?.floggingStatus?.result?.notRole &&
-      !isFloggingDismissed
+    lobby?.floggingStatus?.result?.notRole &&
+    !isFloggingDismissed
       ? {
-        targetPlayerId: lobby.floggingStatus.targetPlayerId,
-        revealedRole: lobby.floggingStatus.result.notRole,
-      }
+          targetPlayerId: lobby.floggingStatus.targetPlayerId,
+          revealedRole: lobby.floggingStatus.result.notRole,
+        }
       : null;
 
   const clearFloggingReveal = useCallback(() => {
@@ -566,6 +573,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
             // Detect game start logic moved to GAME_STARTED handler
 
+            const roleCounts =
+              ctx.roleCounts ??
+              getDefaultRoleCountsForPlayerCount(ctx.players?.length || 0);
+
             const lobbyFromSnapshot = {
               code: ctx.code || "",
               players: ctx.players || [],
@@ -573,6 +584,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               assignments: ctx.assignments,
               originalRoles: ctx.originalRoles,
               roleDistributionMode: ctx.roleDistributionMode,
+              roleCounts,
+              roleCountsCustomized: ctx.roleCountsCustomized === true,
               roleSelectionStatus: ctx.roleSelectionStatus,
               conversionStatus: ctx.conversionStatus,
               conversionCount: ctx.conversionCount,
@@ -883,6 +896,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setError(t("lobby.minPlayers", { min: MIN_PLAYERS }));
       return;
     }
+    if (
+      !lobby.roleCounts ||
+      !isValidRoleCounts(lobby.roleCounts, lobby.players.length)
+    ) {
+      setError(t("lobby.invalidRoleCounts"));
+      return;
+    }
     if (socket) {
       socket.send(
         JSON.stringify({
@@ -916,27 +936,24 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [socket, myPlayerId],
   );
 
-  const importDevState = useCallback(
-    (json: string) => {
-      if (process.env.NODE_ENV !== "development") return;
+  const importDevState = useCallback((json: string) => {
+    if (process.env.NODE_ENV !== "development") return;
 
-      try {
-        const anonymizedState: AnonymizedGameState = JSON.parse(json);
-        const rehydrated = rehydrateGameState(anonymizedState);
-        if (rehydrated) {
-          setLobby(rehydrated);
-          // Set current player to "dev_player_1" to correspond with the first player in rehydrated state
-          setMyPlayerId("dev_player_1");
-          setMyName("Dev Player 1");
-          setError(null);
-        }
-      } catch (err) {
-        console.error("Failed to import dev state:", err);
-        setError("Invalid JSON format for game state import");
+    try {
+      const anonymizedState: AnonymizedGameState = JSON.parse(json);
+      const rehydrated = rehydrateGameState(anonymizedState);
+      if (rehydrated) {
+        setLobby(rehydrated);
+        // Set current player to "dev_player_1" to correspond with the first player in rehydrated state
+        setMyPlayerId("dev_player_1");
+        setMyName("Dev Player 1");
+        setError(null);
       }
-    },
-    [setError, setLobby, setMyPlayerId, setMyName],
-  );
+    } catch (err) {
+      console.error("Failed to import dev state:", err);
+      setError("Invalid JSON format for game state import");
+    }
+  }, []);
 
   return (
     <GameContext.Provider

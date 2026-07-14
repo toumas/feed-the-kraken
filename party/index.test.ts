@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { Snapshot } from "xstate";
 import { getRolesForPlayerCount } from "../app/utils/role-utils";
+import { migratePersistedSnapshot } from "./index";
+import type { GameContext } from "./machine/types";
 
 describe("getRolesForPlayerCount", () => {
   it("should return correct roles for 5 players", () => {
@@ -74,5 +77,27 @@ describe("getRolesForPlayerCount", () => {
     expect(roles.filter((r) => r === "PIRATE")).toHaveLength(4);
     expect(roles.filter((r) => r === "CULT_LEADER")).toHaveLength(1);
     expect(roles.filter((r) => r === "CULTIST")).toHaveLength(1);
+  });
+});
+
+describe("migratePersistedSnapshot", () => {
+  it("adds default role counts to legacy snapshots", () => {
+    const legacySnapshot = {
+      status: "active",
+      value: { lobby: "waiting" },
+      context: { players: Array.from({ length: 13 }, () => ({})) },
+    } as unknown as Snapshot<unknown>;
+
+    const migrated = migratePersistedSnapshot(legacySnapshot) as unknown as {
+      context: Partial<GameContext>;
+    };
+
+    expect(migrated.context.roleCounts).toEqual({
+      SAILOR: 6,
+      PIRATE: 5,
+      CULT_LEADER: 1,
+      CULTIST: 1,
+    });
+    expect(migrated.context.roleCountsCustomized).toBe(false);
   });
 });

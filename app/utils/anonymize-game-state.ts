@@ -6,42 +6,44 @@
  * the game state structure for debugging purposes.
  */
 
-import type { LobbyState, Player } from "../types";
+import type { LobbyState, Player, RoleCounts } from "../types";
 
 export interface AnonymizedPlayer {
-    pseudonym: string;
-    isHost: boolean;
-    isReady: boolean;
-    isOnline: boolean;
-    isEliminated: boolean;
-    isUnconvertible: boolean;
-    notRole: Player["notRole"];
-    hasTongue: boolean;
+  pseudonym: string;
+  isHost: boolean;
+  isReady: boolean;
+  isOnline: boolean;
+  isEliminated: boolean;
+  isUnconvertible: boolean;
+  notRole: Player["notRole"];
+  hasTongue: boolean;
 }
 
 export interface AnonymizedGameState {
-    code: string;
-    status: LobbyState["status"];
-    players: AnonymizedPlayer[];
-    roleDistributionMode?: LobbyState["roleDistributionMode"];
-    isFloggingUsed?: boolean;
-    isGunsStashUsed?: boolean;
-    isCultCabinSearchUsed?: boolean;
-    isOffWithTongueUsed?: boolean;
-    conversionCount?: number;
-    feedTheKrakenCount?: number;
-    cabinSearchCount?: number;
-    convertedPlayerCount?: number;
-    // Anonymized status objects
-    roleSelectionState?: string;
-    conversionState?: string;
-    captainCabinSearchState?: string;
-    cabinSearchState?: string;
-    gunsStashState?: string;
-    floggingState?: string;
-    offWithTongueState?: string;
-    feedTheKrakenState?: string;
-    captainPseudonym?: string;
+  code: string;
+  status: LobbyState["status"];
+  players: AnonymizedPlayer[];
+  roleDistributionMode?: LobbyState["roleDistributionMode"];
+  roleCounts?: RoleCounts;
+  roleCountsCustomized?: boolean;
+  isFloggingUsed?: boolean;
+  isGunsStashUsed?: boolean;
+  isCultCabinSearchUsed?: boolean;
+  isOffWithTongueUsed?: boolean;
+  conversionCount?: number;
+  feedTheKrakenCount?: number;
+  cabinSearchCount?: number;
+  convertedPlayerCount?: number;
+  // Anonymized status objects
+  roleSelectionState?: string;
+  conversionState?: string;
+  captainCabinSearchState?: string;
+  cabinSearchState?: string;
+  gunsStashState?: string;
+  floggingState?: string;
+  offWithTongueState?: string;
+  feedTheKrakenState?: string;
+  captainPseudonym?: string;
 }
 
 /**
@@ -51,58 +53,60 @@ export interface AnonymizedGameState {
  * @returns An anonymized version of the game state safe for external transmission
  */
 export function anonymizeGameState(
-    lobby: LobbyState,
+  lobby: LobbyState,
 ): AnonymizedGameState | null {
-    if (!lobby || !lobby.players) return null;
+  if (!lobby || !lobby.players) return null;
 
-    // Create a mapping from player IDs to pseudonyms
-    const playerIdToPseudonym = new Map<string, string>();
-    lobby.players.forEach((player, index) => {
-        playerIdToPseudonym.set(player.id, `Player ${index + 1}`);
-    });
+  // Create a mapping from player IDs to pseudonyms
+  const playerIdToPseudonym = new Map<string, string>();
+  lobby.players.forEach((player, index) => {
+    playerIdToPseudonym.set(player.id, `Player ${index + 1}`);
+  });
 
-    // Helper to get pseudonym for a player ID
-    const getPseudonym = (playerId: string | undefined): string | undefined => {
-        if (!playerId) return undefined;
-        return playerIdToPseudonym.get(playerId) || "Unknown Player";
-    };
+  // Helper to get pseudonym for a player ID
+  const getPseudonym = (playerId: string | undefined): string | undefined => {
+    if (!playerId) return undefined;
+    return playerIdToPseudonym.get(playerId) || "Unknown Player";
+  };
 
-    // Anonymize players
-    const anonymizedPlayers: AnonymizedPlayer[] = lobby.players.map(
-        (player, index) => ({
-            pseudonym: `Player ${index + 1}`,
-            isHost: player.isHost,
-            isReady: player.isReady,
-            isOnline: player.isOnline,
-            isEliminated: player.isEliminated,
-            isUnconvertible: player.isUnconvertible,
-            notRole: player.notRole,
-            hasTongue: player.hasTongue,
-        }),
-    );
+  // Anonymize players
+  const anonymizedPlayers: AnonymizedPlayer[] = lobby.players.map(
+    (player, index) => ({
+      pseudonym: `Player ${index + 1}`,
+      isHost: player.isHost,
+      isReady: player.isReady,
+      isOnline: player.isOnline,
+      isEliminated: player.isEliminated,
+      isUnconvertible: player.isUnconvertible,
+      notRole: player.notRole,
+      hasTongue: player.hasTongue,
+    }),
+  );
 
-    return {
-        code: lobby.code,
-        status: lobby.status,
-        players: anonymizedPlayers,
-        roleDistributionMode: lobby.roleDistributionMode,
-        isFloggingUsed: lobby.isFloggingUsed,
-        isGunsStashUsed: lobby.isGunsStashUsed,
-        isCultCabinSearchUsed: lobby.isCultCabinSearchUsed,
-        isOffWithTongueUsed: lobby.isOffWithTongueUsed,
-        conversionCount: lobby.conversionCount,
-        feedTheKrakenCount: lobby.feedTheKrakenCount,
-        cabinSearchCount: lobby.cabinSearchCount,
-        convertedPlayerCount: lobby.convertedPlayerIds?.length,
-        // Include state names only, not detailed status objects
-        roleSelectionState: lobby.roleSelectionStatus?.state,
-        conversionState: lobby.conversionStatus?.state,
-        captainCabinSearchState: lobby.captainCabinSearchStatus?.state,
-        cabinSearchState: lobby.cabinSearchStatus?.state,
-        gunsStashState: lobby.gunsStashStatus?.state,
-        floggingState: lobby.floggingStatus?.state,
-        offWithTongueState: lobby.offWithTongueStatus?.state,
-        feedTheKrakenState: lobby.feedTheKrakenStatus?.state,
-        captainPseudonym: getPseudonym(lobby.captainId),
-    };
+  return {
+    code: lobby.code,
+    status: lobby.status,
+    players: anonymizedPlayers,
+    roleDistributionMode: lobby.roleDistributionMode,
+    roleCounts: lobby.roleCounts,
+    roleCountsCustomized: lobby.roleCountsCustomized,
+    isFloggingUsed: lobby.isFloggingUsed,
+    isGunsStashUsed: lobby.isGunsStashUsed,
+    isCultCabinSearchUsed: lobby.isCultCabinSearchUsed,
+    isOffWithTongueUsed: lobby.isOffWithTongueUsed,
+    conversionCount: lobby.conversionCount,
+    feedTheKrakenCount: lobby.feedTheKrakenCount,
+    cabinSearchCount: lobby.cabinSearchCount,
+    convertedPlayerCount: lobby.convertedPlayerIds?.length,
+    // Include state names only, not detailed status objects
+    roleSelectionState: lobby.roleSelectionStatus?.state,
+    conversionState: lobby.conversionStatus?.state,
+    captainCabinSearchState: lobby.captainCabinSearchStatus?.state,
+    cabinSearchState: lobby.cabinSearchStatus?.state,
+    gunsStashState: lobby.gunsStashStatus?.state,
+    floggingState: lobby.floggingStatus?.state,
+    offWithTongueState: lobby.offWithTongueStatus?.state,
+    feedTheKrakenState: lobby.feedTheKrakenStatus?.state,
+    captainPseudonym: getPseudonym(lobby.captainId),
+  };
 }

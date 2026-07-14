@@ -1,88 +1,153 @@
-import type { Role } from "../types";
+import type { Role, RoleCounts } from "../types";
 
-export function getRolesForPlayerCount(count: number): Role[] {
-  const roles: Role[] = [];
+export const ROLE_KEYS: Role[] = ["SAILOR", "PIRATE", "CULT_LEADER", "CULTIST"];
 
-  // Always 1 Cult Leader
-  roles.push("CULT_LEADER");
+function createRoleCounts(
+  sailors: number,
+  pirates: number,
+  cultists: number,
+): RoleCounts {
+  return {
+    SAILOR: sailors,
+    PIRATE: pirates,
+    CULT_LEADER: 1,
+    CULTIST: cultists,
+  };
+}
 
-  let sailors = 0;
-  let pirates = 0;
-  let cultists = 0;
-
+/**
+ * Returns the default role counts for a lobby of the given size.
+ *
+ * The 5-player composition intentionally keeps the board game's two possible
+ * variants. The server stores the selected variant in the game context so it
+ * is not re-randomized independently by different clients.
+ */
+export function getDefaultRoleCountsForPlayerCount(count: number): RoleCounts {
   switch (count) {
     case 5:
-      // 5 players: 3 Sailors, 1 Pirate OR 2 Sailors, 2 Pirates
-      if (Math.random() < 0.5) {
-        sailors = 3;
-        pirates = 1;
-      } else {
-        sailors = 2;
-        pirates = 2;
-      }
-      break;
+      return Math.random() < 0.5
+        ? createRoleCounts(3, 1, 0)
+        : createRoleCounts(2, 2, 0);
     case 6:
-      sailors = 3;
-      pirates = 2;
-      break;
+      return createRoleCounts(3, 2, 0);
     case 7:
-      sailors = 4;
-      pirates = 2;
-      break;
+      return createRoleCounts(4, 2, 0);
     case 8:
-      sailors = 4;
-      pirates = 3;
-      break;
+      return createRoleCounts(4, 3, 0);
     case 9:
-      sailors = 5;
-      pirates = 3;
-      break;
+      return createRoleCounts(5, 3, 0);
     case 10:
-      sailors = 5;
-      pirates = 4;
-      break;
+      return createRoleCounts(5, 4, 0);
     case 11:
-      sailors = 5;
-      pirates = 4;
-      cultists = 1;
-      break;
+      return createRoleCounts(5, 4, 1);
     case 12:
-      sailors = 6;
-      pirates = 4;
-      cultists = 1;
-      break;
+      return createRoleCounts(6, 4, 1);
     case 3:
-      sailors = 0;
-      pirates = 2;
-      break;
-    default:
-      sailors = count - 1;
-      break;
-  }
+      return createRoleCounts(0, 2, 0);
+    default: {
+      if (count > 12) {
+        // Keep the 12-player composition as the base. Cultists are added at
+        // 11, 21, 31, ... players. After reserving the Cult Leader and
+        // Cultists, the first extra slot is Pirate, then Sailor, alternating.
+        const cultists = Math.floor((count - 1) / 10);
+        const nonCultistPlayers = count - 1 - cultists;
+        const additionalNonCultistPlayers = Math.max(0, nonCultistPlayers - 10);
 
-  for (let i = 0; i < sailors; i++) roles.push("SAILOR");
-  for (let i = 0; i < pirates; i++) roles.push("PIRATE");
-  for (let i = 0; i < cultists; i++) roles.push("CULTIST");
+        return createRoleCounts(
+          6 + Math.floor(additionalNonCultistPlayers / 2),
+          4 + Math.ceil(additionalNonCultistPlayers / 2),
+          cultists,
+        );
+      }
+
+      return createRoleCounts(Math.max(0, count - 1), 0, 0);
+    }
+  }
+}
+
+/** Converts a role-count configuration into a role pool. */
+export function getRolesForRoleCounts(roleCounts: RoleCounts): Role[] {
+  const roles: Role[] = [];
+
+  for (const role of ROLE_KEYS) {
+    for (let index = 0; index < roleCounts[role]; index += 1) {
+      roles.push(role);
+    }
+  }
 
   return roles;
 }
 
-/**
- * Returns the set of unique roles possible for a given player count.
- */
-export function getPossibleRolesForPlayerCount(count: number): Role[] {
-  const roles = getRolesForPlayerCount(count);
-  return Array.from(new Set(roles));
+/** Converts role counts into a randomized role pool for automatic assignment. */
+export function getShuffledRolesForRoleCounts(roleCounts: RoleCounts): Role[] {
+  const roles = getRolesForRoleCounts(roleCounts);
+  for (let index = roles.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [roles[index], roles[swapIndex]] = [roles[swapIndex], roles[index]];
+  }
+  return roles;
 }
 
 /**
- * Validates if the selected roles form a valid team composition for the given player count.
- * Based on Feed the Kraken board game rules.
+ * Returns a role pool for a player count, optionally using an explicit
+ * configuration instead of the default composition.
+ */
+export function getRolesForPlayerCount(
+  count: number,
+  roleCounts?: RoleCounts,
+): Role[] {
+  return getRolesForRoleCounts(
+    roleCounts ?? getDefaultRoleCountsForPlayerCount(count),
+  );
+}
+
+/** Returns the set of role types present in a role-count configuration. */
+export function getPossibleRolesForRoleCounts(roleCounts: RoleCounts): Role[] {
+  return ROLE_KEYS.filter((role) => roleCounts[role] > 0);
+}
+
+/** Returns the set of unique roles possible for a given player count. */
+export function getPossibleRolesForPlayerCount(
+  count: number,
+  roleCounts?: RoleCounts,
+): Role[] {
+  return getPossibleRolesForRoleCounts(
+    roleCounts ?? getDefaultRoleCountsForPlayerCount(count),
+  );
+}
+
+/** Validates a role-count configuration for a specific player count. */
+export function isValidRoleCounts(
+  roleCounts: RoleCounts,
+  playerCount: number,
+): boolean {
+  if (!Number.isInteger(playerCount) || playerCount < 0) return false;
+  if (!roleCounts || typeof roleCounts !== "object") return false;
+  if (Object.keys(roleCounts).length !== ROLE_KEYS.length) return false;
+
+  const hasValidNumbers = ROLE_KEYS.every(
+    (role) => Number.isInteger(roleCounts[role]) && roleCounts[role] >= 0,
+  );
+  if (!hasValidNumbers) return false;
+
+  if (roleCounts.CULT_LEADER !== 1) return false;
+
+  const total = ROLE_KEYS.reduce((sum, role) => sum + roleCounts[role], 0);
+  return total === playerCount;
+}
+
+/**
+ * Validates a composition using the legacy board-game presets, or an exact
+ * custom role-count configuration when one is provided.
  */
 export function isValidComposition(
   roles: Role[],
   playerCount: number,
+  expectedRoleCounts?: RoleCounts,
 ): boolean {
+  if (!Number.isInteger(playerCount) || playerCount < 0) return false;
+  if (!Array.isArray(roles) || roles.length !== playerCount) return false;
+
   const counts = roles.reduce(
     (acc, role) => {
       acc[role] = (acc[role] || 0) + 1;
@@ -96,7 +161,15 @@ export function isValidComposition(
   const cultLeaderCount = counts.CULT_LEADER || 0;
   const cultistCount = counts.CULTIST || 0;
 
-  // Cult Leader is ALWAYS exactly 1
+  if (expectedRoleCounts) {
+    if (!isValidRoleCounts(expectedRoleCounts, playerCount)) return false;
+
+    return ROLE_KEYS.every(
+      (role) => (counts[role] || 0) === expectedRoleCounts[role],
+    );
+  }
+
+  // Cult Leader is always exactly one in the standard rules.
   if (cultLeaderCount !== 1) return false;
 
   switch (playerCount) {
@@ -121,9 +194,17 @@ export function isValidComposition(
     case 12:
       return sailorCount === 6 && pirateCount === 4 && cultistCount === 1;
     default:
+      if (playerCount > 12) {
+        return isValidComposition(
+          roles,
+          playerCount,
+          getDefaultRoleCountsForPlayerCount(playerCount),
+        );
+      }
       return roles.length === playerCount;
   }
 }
+
 export function getRoleColor(role: Role | null): string {
   switch (role) {
     case "PIRATE":

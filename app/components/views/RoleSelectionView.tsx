@@ -5,7 +5,6 @@ import { useState } from "react";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import type { Role } from "../../types";
-import { getPossibleRolesForPlayerCount } from "../../utils/role-utils";
 import { Avatar } from "../Avatar";
 import { ConfirmationModal } from "../ConfirmationModal";
 import { InlineError } from "../InlineError";
@@ -120,7 +119,7 @@ export function RoleSelectionView() {
               </div>
             )}
             <div className="space-y-3">
-              {getPossibleRolesForPlayerCount(lobby.players.length).map(
+              {Array.from(new Set(roleSelectionStatus.availableRoles)).map(
                 (role) => {
                   const isSelected = mySelection?.role === role;
 

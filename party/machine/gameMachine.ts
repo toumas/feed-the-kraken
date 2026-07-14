@@ -11,11 +11,15 @@
 import { assign, setup } from "xstate";
 import { QUIZ_QUESTIONS } from "@/app/data/quiz";
 import {
-  getRolesForPlayerCount,
+  getDefaultRoleCountsForPlayerCount,
+  getRolesForRoleCounts,
+  getShuffledRolesForRoleCounts,
   isValidComposition,
+  isValidRoleCounts,
+  ROLE_KEYS,
 } from "@/app/utils/role-utils";
-import { MAX_PLAYERS, MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
-import type { GameContext, GameEvent, Player, Role } from "./types";
+import { MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
+import type { GameContext, GameEvent, Player, Role, RoleCounts } from "./types";
 
 // =============================================================================
 // Helper Functions
@@ -50,13 +54,35 @@ function generateBotName(): string {
   return `${adj} ${noun}`;
 }
 
-function shuffleArray<T>(array: T[]): T[] {
-  const shuffled = [...array];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+function adjustRoleCountsForPlayerCount(
+  roleCounts: RoleCounts,
+  playerCountDelta: number,
+): RoleCounts {
+  return {
+    ...roleCounts,
+    SAILOR: Math.max(0, roleCounts.SAILOR + playerCountDelta),
+  };
+}
+
+function getCurrentRoleCounts(context: GameContext): RoleCounts {
+  return (
+    context.roleCounts ??
+    getDefaultRoleCountsForPlayerCount(context.players.length)
+  );
+}
+
+function getRoleCountsForNextPlayerCount(
+  context: GameContext,
+  nextPlayerCount: number,
+): RoleCounts {
+  if (context.roleCountsCustomized) {
+    return adjustRoleCountsForPlayerCount(
+      getCurrentRoleCounts(context),
+      nextPlayerCount - context.players.length,
+    );
   }
-  return shuffled;
+
+  return getDefaultRoleCountsForPlayerCount(nextPlayerCount);
 }
 
 // =============================================================================
@@ -67,6 +93,13 @@ const initialContext: GameContext = {
   code: "",
   players: [],
   roleDistributionMode: "automatic",
+  roleCounts: {
+    SAILOR: 0,
+    PIRATE: 0,
+    CULT_LEADER: 1,
+    CULTIST: 0,
+  },
+  roleCountsCustomized: false,
   isFloggingUsed: false,
   isGunsStashUsed: false,
   isCultCabinSearchUsed: false,
@@ -93,7 +126,32 @@ export const gameMachine = setup({
       return player?.isHost === true;
     },
     hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
-    canJoinLobby: ({ context }) => context.players.length < MAX_PLAYERS,
+    canJoinLobby: () => true,
+    hasValidRoleCounts: ({ context }) =>
+      isValidRoleCounts(getCurrentRoleCounts(context), context.players.length),
+    canSetRoleCounts: ({ context, event }) => {
+      if (event.type !== "SET_ROLE_COUNTS") return false;
+      const player = context.players.find((p) => p.id === event.playerId);
+      if (player?.isHost !== true) return false;
+      if (!event.counts || typeof event.counts !== "object") return false;
+      if (Object.keys(event.counts).length !== ROLE_KEYS.length) return false;
+
+      return (
+        event.counts.CULT_LEADER === 1 &&
+        ROLE_KEYS.every(
+          (role) =>
+            Number.isInteger(event.counts[role]) && event.counts[role] >= 0,
+        ) &&
+        Object.values(event.counts).every(
+          (count) => Number.isInteger(count) && count >= 0,
+        )
+      );
+    },
+    canResetRoleCounts: ({ context, event }) => {
+      if (event.type !== "RESET_ROLE_COUNTS") return false;
+      const player = context.players.find((p) => p.id === event.playerId);
+      return player?.isHost === true;
+    },
     isManualMode: ({ context }) => context.roleDistributionMode === "manual",
     isAutomaticMode: ({ context }) =>
       context.roleDistributionMode === "automatic",
@@ -106,7 +164,11 @@ export const gameMachine = setup({
       if (!allConfirmed) return false;
       // Also check that the composition is valid
       const selectedRoles = Object.values(selections).map((s) => s.role);
-      return isValidComposition(selectedRoles, context.players.length);
+      return isValidComposition(
+        selectedRoles,
+        context.players.length,
+        getCurrentRoleCounts(context),
+      );
     },
     roleSelectionInvalid: ({ context }) => {
       if (!context.roleSelectionStatus) return false;
@@ -117,7 +179,11 @@ export const gameMachine = setup({
       if (!allConfirmed) return false;
       // Check that the composition is INVALID
       const selectedRoles = Object.values(selections).map((s) => s.role);
-      return !isValidComposition(selectedRoles, context.players.length);
+      return !isValidComposition(
+        selectedRoles,
+        context.players.length,
+        getCurrentRoleCounts(context),
+      );
     },
     conversionCancelled: ({ context }) =>
       context.conversionStatus?.state === "CANCELLED",
@@ -210,7 +276,10 @@ export const gameMachine = setup({
       return (
         player?.isHost === true &&
         context.players.length >= MIN_PLAYERS &&
-        context.players.length <= MAX_PLAYERS &&
+        isValidRoleCounts(
+          getCurrentRoleCounts(context),
+          context.players.length,
+        ) &&
         context.roleDistributionMode === "manual"
       );
     },
@@ -220,7 +289,10 @@ export const gameMachine = setup({
       return (
         player?.isHost === true &&
         context.players.length >= MIN_PLAYERS &&
-        context.players.length <= MAX_PLAYERS &&
+        isValidRoleCounts(
+          getCurrentRoleCounts(context),
+          context.players.length,
+        ) &&
         context.roleDistributionMode === "automatic"
       );
     },
@@ -244,17 +316,19 @@ export const gameMachine = setup({
     // Lobby actions - defined inline for type safety
     addHostPlayer: assign(({ context, event }) => {
       if (event.type !== "CREATE_LOBBY") return {};
+      const players = [
+        ...context.players,
+        createPlayer(event.playerId, event.playerName, event.playerPhoto, true),
+      ];
       return {
         code: event.code,
-        players: [
-          ...context.players,
-          createPlayer(
-            event.playerId,
-            event.playerName,
-            event.playerPhoto,
-            true,
-          ),
-        ],
+        players,
+        roleCounts:
+          context.players.length === 0
+            ? getDefaultRoleCountsForPlayerCount(players.length)
+            : getRoleCountsForNextPlayerCount(context, players.length),
+        roleCountsCustomized:
+          context.players.length === 0 ? false : context.roleCountsCustomized,
       };
     }),
 
@@ -275,16 +349,19 @@ export const gameMachine = setup({
         return { players: updated };
       }
 
+      const players = [
+        ...context.players,
+        createPlayer(
+          event.playerId,
+          event.playerName,
+          event.playerPhoto,
+          false,
+        ),
+      ];
+
       return {
-        players: [
-          ...context.players,
-          createPlayer(
-            event.playerId,
-            event.playerName,
-            event.playerPhoto,
-            false,
-          ),
-        ],
+        players,
+        roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
       };
     }),
 
@@ -300,13 +377,25 @@ export const gameMachine = setup({
         filtered[0] = { ...filtered[0], isHost: true };
       }
 
-      return { players: filtered };
+      return {
+        players: filtered,
+        roleCounts:
+          filtered.length === 0
+            ? getDefaultRoleCountsForPlayerCount(filtered.length)
+            : getRoleCountsForNextPlayerCount(context, filtered.length),
+        roleCountsCustomized:
+          filtered.length === 0 ? false : context.roleCountsCustomized,
+      };
     }),
 
     kickPlayer: assign(({ context, event }) => {
       if (event.type !== "KICK_PLAYER") return {};
+      const players = context.players.filter(
+        (p) => p.id !== event.targetPlayerId,
+      );
       return {
-        players: context.players.filter((p) => p.id !== event.targetPlayerId),
+        players,
+        roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
       };
     }),
 
@@ -321,23 +410,40 @@ export const gameMachine = setup({
       };
     }),
 
-    addBot: assign(({ context }) => ({
-      players: [
+    addBot: assign(({ context }) => {
+      const players = [
         ...context.players,
         createPlayer(`bot-${Date.now()}`, generateBotName(), null, false),
-      ],
-    })),
+      ];
+      return {
+        players,
+        roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
+      };
+    }),
 
     setRoleDistributionMode: assign(({ event }) => {
       if (event.type !== "SET_ROLE_DISTRIBUTION_MODE") return {};
       return { roleDistributionMode: event.mode };
     }),
 
+    setRoleCounts: assign(({ event }) => {
+      if (event.type !== "SET_ROLE_COUNTS") return {};
+      return {
+        roleCounts: { ...event.counts },
+        roleCountsCustomized: true,
+      };
+    }),
+
+    resetRoleCounts: assign(({ context }) => ({
+      roleCounts: getDefaultRoleCountsForPlayerCount(context.players.length),
+      roleCountsCustomized: false,
+    })),
+
     // Role assignment actions
     assignRolesAutomatic: assign(({ context }) => {
-      const playerCount = context.players.length;
-      const roles = getRolesForPlayerCount(playerCount);
-      const shuffled = shuffleArray(roles);
+      const shuffled = getShuffledRolesForRoleCounts(
+        getCurrentRoleCounts(context),
+      );
       const captainId =
         context.players[Math.floor(Math.random() * context.players.length)].id;
 
@@ -381,8 +487,7 @@ export const gameMachine = setup({
     }),
 
     initManualRoleSelection: assign(({ context }) => {
-      const playerCount = context.players.length;
-      const roles = getRolesForPlayerCount(playerCount);
+      const roles = getRolesForRoleCounts(getCurrentRoleCounts(context));
       return {
         roleSelectionStatus: {
           state: "SELECTING" as const,
@@ -1394,7 +1499,16 @@ export const gameMachine = setup({
               actions: "addBot",
             },
             SET_ROLE_DISTRIBUTION_MODE: {
+              guard: "isHost",
               actions: "setRoleDistributionMode",
+            },
+            SET_ROLE_COUNTS: {
+              guard: "canSetRoleCounts",
+              actions: "setRoleCounts",
+            },
+            RESET_ROLE_COUNTS: {
+              guard: "canResetRoleCounts",
+              actions: "resetRoleCounts",
             },
             START_GAME: [
               {

@@ -44,6 +44,7 @@ describe("GameView", () => {
     onOpenDenial: vi.fn(),
     onOpenResetGame: vi.fn(),
     onOpenBackToLobby: vi.fn(),
+    onOpenFeedback: vi.fn(),
   };
 
   // Helper to simulate 5 taps to reveal role

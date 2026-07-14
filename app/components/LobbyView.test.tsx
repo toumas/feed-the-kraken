@@ -1,5 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { LobbyState } from "../types";
 import { LobbyView } from "./LobbyView";
 
@@ -41,6 +49,8 @@ describe("LobbyView", () => {
     onAddBot: vi.fn(),
     onKickPlayer: vi.fn(),
     onSetRoleDistributionMode: vi.fn(),
+    onSetRoleCounts: vi.fn(),
+    onResetRoleCounts: vi.fn(),
     onOpenFeedback: vi.fn(),
     connectionStatus: "connected" as const,
   };
@@ -98,7 +108,7 @@ describe("LobbyView", () => {
       expect(onStart).toHaveBeenCalled();
     });
 
-    it("allows a full 12-player lobby to start", () => {
+    it("allows a 12-player lobby to start without a capacity warning", () => {
       const onStart = vi.fn();
       render(
         <LobbyView
@@ -108,11 +118,24 @@ describe("LobbyView", () => {
         />,
       );
 
-      expect(screen.getByText("Crew Manifest (12/12)")).toBeInTheDocument();
-      expect(
-        screen.getByText("Lobby Reached Max Capacity"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Crew Manifest (12)")).toBeInTheDocument();
+      expect(screen.queryByText("Lobby Reached Max Capacity")).toBeNull();
 
+      fireEvent.click(screen.getByText("Start Voyage"));
+      expect(onStart).toHaveBeenCalled();
+    });
+
+    it("allows a lobby larger than 12 players to start", () => {
+      const onStart = vi.fn();
+      render(
+        <LobbyView
+          lobby={createMockLobby(20)}
+          {...defaultProps}
+          onStart={onStart}
+        />,
+      );
+
+      expect(screen.getByText("Crew Manifest (20)")).toBeInTheDocument();
       fireEvent.click(screen.getByText("Start Voyage"));
       expect(onStart).toHaveBeenCalled();
     });
@@ -234,6 +257,73 @@ describe("LobbyView", () => {
       expect(onSetRoleDistributionMode).toHaveBeenCalledWith("manual");
     });
 
+    it("allows the host to edit role counts", () => {
+      const onSetRoleCounts = vi.fn();
+      const lobby = createMockLobby(5);
+      lobby.roleCounts = {
+        SAILOR: 3,
+        PIRATE: 1,
+        CULT_LEADER: 1,
+        CULTIST: 0,
+      };
+
+      render(
+        <LobbyView
+          lobby={lobby}
+          {...defaultProps}
+          onSetRoleCounts={onSetRoleCounts}
+        />,
+      );
+
+      fireEvent.change(screen.getByLabelText("Pirate"), {
+        target: { value: "2" },
+      });
+
+      expect(onSetRoleCounts).toHaveBeenCalledWith({
+        SAILOR: 3,
+        PIRATE: 2,
+        CULT_LEADER: 1,
+        CULTIST: 0,
+      });
+    });
+
+    it("renders role counts read-only for non-hosts", () => {
+      const lobby = createMockLobby(5);
+      lobby.roleCounts = {
+        SAILOR: 3,
+        PIRATE: 1,
+        CULT_LEADER: 1,
+        CULTIST: 0,
+      };
+
+      render(<LobbyView lobby={lobby} {...defaultProps} myPlayerId="p2" />);
+
+      expect(screen.getByLabelText("Pirate")).toBeDisabled();
+    });
+
+    it("lets the host reset customized role counts", () => {
+      const onResetRoleCounts = vi.fn();
+      const lobby = createMockLobby(5);
+      lobby.roleCounts = {
+        SAILOR: 1,
+        PIRATE: 1,
+        CULT_LEADER: 1,
+        CULTIST: 2,
+      };
+      lobby.roleCountsCustomized = true;
+
+      render(
+        <LobbyView
+          lobby={lobby}
+          {...defaultProps}
+          onResetRoleCounts={onResetRoleCounts}
+        />,
+      );
+
+      fireEvent.click(screen.getByText("Reset to automatic defaults"));
+      expect(onResetRoleCounts).toHaveBeenCalledOnce();
+    });
+
     it("shows offline status for players", () => {
       const lobby = createMockLobby(2);
       lobby.players[1].isOnline = false;
@@ -251,9 +341,7 @@ describe("LobbyView", () => {
       render(<LobbyView lobby={createMockLobby(5)} {...defaultProps} />);
 
       // The link should not be visible when language is English
-      expect(
-        screen.queryByRole("link", { name: /instructions/i }),
-      ).toBeNull();
+      expect(screen.queryByRole("link", { name: /instructions/i })).toBeNull();
     });
   });
 });
@@ -275,7 +363,7 @@ describe("LobbyView Finnish Language", () => {
       }),
       initReactI18next: {
         type: "3rdParty",
-        init: () => { },
+        init: () => {},
       },
     }));
 
@@ -308,6 +396,8 @@ describe("LobbyView Finnish Language", () => {
       onAddBot: vi.fn(),
       onKickPlayer: vi.fn(),
       onSetRoleDistributionMode: vi.fn(),
+      onSetRoleCounts: vi.fn(),
+      onResetRoleCounts: vi.fn(),
       onOpenFeedback: vi.fn(),
       connectionStatus: "connected" as const,
     };

@@ -67,7 +67,7 @@ describe("XState Game Machine", () => {
       expect(context.players[1].isHost).toBe(false);
     });
 
-    it("should allow 12 players but reject a 13th player", () => {
+    it("should allow more than 12 players", () => {
       const actor = createTestActor();
       actor.send({
         type: "CREATE_LOBBY",
@@ -89,7 +89,7 @@ describe("XState Game Machine", () => {
       expect(actor.getSnapshot().context.players).toHaveLength(12);
 
       actor.send({ type: "ADD_BOT" });
-      expect(actor.getSnapshot().context.players).toHaveLength(12);
+      expect(actor.getSnapshot().context.players).toHaveLength(13);
 
       actor.send({
         type: "JOIN_LOBBY",
@@ -99,8 +99,199 @@ describe("XState Game Machine", () => {
       });
 
       const context = actor.getSnapshot().context;
-      expect(context.players).toHaveLength(12);
-      expect(context.players.some((p) => p.id === "player_12")).toBe(false);
+      expect(context.players).toHaveLength(14);
+      expect(context.players.some((p) => p.id === "player_12")).toBe(true);
+    });
+
+    it("should adjust custom Sailor counts when players join or leave", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 4; i += 1) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "host_1",
+        counts: { SAILOR: 2, PIRATE: 1, CULT_LEADER: 1, CULTIST: 1 },
+      });
+      actor.send({
+        type: "JOIN_LOBBY",
+        playerId: "player_5",
+        playerName: "Player 5",
+        playerPhoto: null,
+      });
+
+      expect(actor.getSnapshot().context.roleCounts).toEqual({
+        SAILOR: 3,
+        PIRATE: 1,
+        CULT_LEADER: 1,
+        CULTIST: 1,
+      });
+
+      actor.send({ type: "LEAVE_LOBBY", playerId: "player_5" });
+      expect(actor.getSnapshot().context.roleCounts).toEqual({
+        SAILOR: 2,
+        PIRATE: 1,
+        CULT_LEADER: 1,
+        CULTIST: 1,
+      });
+    });
+
+    it("should reject role-count updates from non-host players", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      actor.send({
+        type: "JOIN_LOBBY",
+        playerId: "player_1",
+        playerName: "Player 1",
+        playerPhoto: null,
+      });
+      const before = actor.getSnapshot().context.roleCounts;
+
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "player_1",
+        counts: { SAILOR: 0, PIRATE: 0, CULT_LEADER: 1, CULTIST: 1 },
+      });
+
+      expect(actor.getSnapshot().context.roleCounts).toEqual(before);
+    });
+
+    it("should reject invalid role-count values and block invalid totals", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 4; i += 1) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      const before = actor.getSnapshot().context.roleCounts;
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "host_1",
+        counts: { SAILOR: -1, PIRATE: 4, CULT_LEADER: 1, CULTIST: 1 },
+      });
+      expect(actor.getSnapshot().context.roleCounts).toEqual(before);
+
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "host_1",
+        counts: { SAILOR: 0, PIRATE: 0, CULT_LEADER: 1, CULTIST: 0 },
+      });
+      actor.send({ type: "START_GAME", playerId: "host_1" });
+
+      expect(actor.getSnapshot().value).toEqual({ lobby: "waiting" });
+      expect(actor.getSnapshot().context.assignments).toBeUndefined();
+    });
+
+    it("should reset customized counts to the current player-count default", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 4; i += 1) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "host_1",
+        counts: { SAILOR: 1, PIRATE: 1, CULT_LEADER: 1, CULTIST: 2 },
+      });
+      actor.send({ type: "RESET_ROLE_COUNTS", playerId: "host_1" });
+
+      const context = actor.getSnapshot().context;
+      expect(context.roleCountsCustomized).toBe(false);
+      expect(
+        Object.values(context.roleCounts).reduce(
+          (sum, count) => sum + count,
+          0,
+        ),
+      ).toBe(5);
+      expect(context.roleCounts.CULT_LEADER).toBe(1);
+    });
+
+    it("should reset counts when a customized lobby is emptied and recreated", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 4; i += 1) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "host_1",
+        counts: { SAILOR: 1, PIRATE: 1, CULT_LEADER: 1, CULTIST: 2 },
+      });
+      for (let i = 1; i <= 4; i += 1) {
+        actor.send({ type: "LEAVE_LOBBY", playerId: `player_${i}` });
+      }
+      actor.send({ type: "LEAVE_LOBBY", playerId: "host_1" });
+
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "new_host",
+        playerName: "New Host",
+        playerPhoto: null,
+        code: "NEW123",
+      });
+
+      const context = actor.getSnapshot().context;
+      expect(context.roleCountsCustomized).toBe(false);
+      expect(context.roleCounts).toEqual({
+        SAILOR: 0,
+        PIRATE: 0,
+        CULT_LEADER: 1,
+        CULTIST: 0,
+      });
     });
 
     it("should transition to playing when START_GAME is sent with enough players", () => {
@@ -253,6 +444,88 @@ describe("XState Game Machine", () => {
       expect(roles.filter((r) => r === "CULT_LEADER")).toHaveLength(1);
     });
 
+    it("should assign a custom composition for more than 12 players", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 12; i += 1) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      const counts = {
+        SAILOR: 7,
+        PIRATE: 4,
+        CULT_LEADER: 1,
+        CULTIST: 1,
+      } as const;
+      actor.send({ type: "SET_ROLE_COUNTS", playerId: "host_1", counts });
+      actor.send({ type: "START_GAME", playerId: "host_1" });
+
+      const roles = Object.values(
+        actor.getSnapshot().context.assignments ?? {},
+      );
+      expect(roles.filter((role) => role === "SAILOR")).toHaveLength(7);
+      expect(roles.filter((role) => role === "PIRATE")).toHaveLength(4);
+      expect(roles.filter((role) => role === "CULTIST")).toHaveLength(1);
+      expect(roles.filter((role) => role === "CULT_LEADER")).toHaveLength(1);
+    });
+
+    it("should expose custom counts for manual role selection", () => {
+      const actor = createTestActor();
+      actor.send({
+        type: "CREATE_LOBBY",
+        playerId: "host_1",
+        playerName: "Host",
+        playerPhoto: null,
+        code: "ABC123",
+      });
+      for (let i = 1; i <= 4; i += 1) {
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: `player_${i}`,
+          playerName: `Player ${i}`,
+          playerPhoto: null,
+        });
+      }
+
+      actor.send({
+        type: "SET_ROLE_COUNTS",
+        playerId: "host_1",
+        counts: { SAILOR: 1, PIRATE: 1, CULT_LEADER: 1, CULTIST: 2 },
+      });
+      actor.send({
+        type: "SET_ROLE_DISTRIBUTION_MODE",
+        playerId: "host_1",
+        mode: "manual",
+      });
+      actor.send({ type: "START_GAME", playerId: "host_1" });
+
+      const availableRoles =
+        actor.getSnapshot().context.roleSelectionStatus?.availableRoles ?? [];
+      expect(availableRoles.filter((role) => role === "SAILOR")).toHaveLength(
+        1,
+      );
+      expect(availableRoles.filter((role) => role === "PIRATE")).toHaveLength(
+        1,
+      );
+      expect(
+        availableRoles.filter((role) => role === "CULT_LEADER"),
+      ).toHaveLength(1);
+      expect(availableRoles.filter((role) => role === "CULTIST")).toHaveLength(
+        2,
+      );
+    });
+
     it("should expose six Sailor roles for 12-player manual selection", () => {
       const actor = createTestActor();
       actor.send({
@@ -271,7 +544,11 @@ describe("XState Game Machine", () => {
         });
       }
 
-      actor.send({ type: "SET_ROLE_DISTRIBUTION_MODE", mode: "manual" });
+      actor.send({
+        type: "SET_ROLE_DISTRIBUTION_MODE",
+        playerId: "host_1",
+        mode: "manual",
+      });
       actor.send({ type: "START_GAME", playerId: "host_1" });
 
       const availableRoles =
@@ -308,7 +585,11 @@ describe("XState Game Machine", () => {
         });
       }
       // Set to manual mode
-      actor.send({ type: "SET_ROLE_DISTRIBUTION_MODE", mode: "manual" });
+      actor.send({
+        type: "SET_ROLE_DISTRIBUTION_MODE",
+        playerId: "host_1",
+        mode: "manual",
+      });
       // Start game in manual mode
       actor.send({ type: "START_GAME", playerId: "host_1" });
 

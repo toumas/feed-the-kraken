@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { anonymizeGameState } from "../../utils/anonymize-game-state";
-import { InlineError } from "../../components/InlineError";
-import { LobbyView } from "../../components/LobbyView";
 import { DevStateImporter } from "../../components/DevStateImporter";
 import { FeedbackModal } from "../../components/FeedbackModal";
+import { InlineError } from "../../components/InlineError";
+import { LobbyView } from "../../components/LobbyView";
 import { useGame } from "../../context/GameContext";
 import { useLocalizedRouter } from "../../hooks/useLocalizedRouter";
 import { useT } from "../../i18n/client";
+import { anonymizeGameState } from "../../utils/anonymize-game-state";
 
 export default function LobbyPage() {
   const router = useLocalizedRouter();
@@ -21,6 +21,8 @@ export default function LobbyPage() {
     addBotPlayer,
     kickPlayer,
     setRoleDistributionMode,
+    setRoleCounts,
+    resetRoleCounts,
     connectionStatus,
   } = useGame();
   const { t } = useT("common");
@@ -123,6 +125,8 @@ export default function LobbyPage() {
           onAddBot={addBotPlayer}
           onKickPlayer={kickPlayer}
           onSetRoleDistributionMode={setRoleDistributionMode}
+          onSetRoleCounts={setRoleCounts}
+          onResetRoleCounts={resetRoleCounts}
           onOpenFeedback={() => setShowFeedback(true)}
           connectionStatus={connectionStatus}
         />

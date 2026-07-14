@@ -8,20 +8,33 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../i18n/client";
-import type { Role } from "../types";
+import type { Role, RoleCounts } from "../types";
 import { cn } from "../utils";
 import { getRoleColor, getRolesForPlayerCount } from "../utils/role-utils";
 
 interface TeamCompositionProps {
   playerCount: number;
+  roleCounts?: RoleCounts;
 }
 
-export function TeamComposition({ playerCount }: TeamCompositionProps) {
+export function TeamComposition({
+  playerCount,
+  roleCounts,
+}: TeamCompositionProps) {
   const { t } = useT("common");
   const [isOpen, setIsOpen] = useState(false);
 
   // Helper to get counts
   const getCounts = () => {
+    if (roleCounts) {
+      return {
+        SAILOR: roleCounts.SAILOR.toString(),
+        PIRATE: roleCounts.PIRATE.toString(),
+        CULT_LEADER: roleCounts.CULT_LEADER.toString(),
+        CULTIST: roleCounts.CULTIST.toString(),
+      };
+    }
+
     if (playerCount === 5) {
       return {
         SAILOR: `3 ${t("game.teamComposition.or")} 2`,

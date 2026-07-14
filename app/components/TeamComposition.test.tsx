@@ -54,6 +54,20 @@ describe("TeamComposition", () => {
     expect(screen.getByText("roles.CULTIST")).toBeInTheDocument();
   });
 
+  it("renders the server-provided custom counts", () => {
+    render(
+      <TeamComposition
+        playerCount={20}
+        roleCounts={{ SAILOR: 12, PIRATE: 4, CULT_LEADER: 1, CULTIST: 3 }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(screen.getByText("12")).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+  });
+
   it("shows cultist count only when applicable (>= 11 players)", () => {
     render(<TeamComposition playerCount={11} />);
     fireEvent.click(screen.getByRole("button"));

@@ -2,7 +2,7 @@
 
 import type PartySocket from "partysocket";
 import { useCallback } from "react";
-import type { MessagePayload, Role } from "../types";
+import type { MessagePayload, Role, RoleCounts } from "../types";
 
 type SendMessageFn = (message: MessagePayload) => void;
 
@@ -308,11 +308,30 @@ export function useGameHandlers(config: GameHandlersConfig) {
     (mode: "automatic" | "manual") => {
       sendMessage({
         type: "SET_ROLE_DISTRIBUTION_MODE",
+        playerId: myPlayerId,
         mode,
       });
     },
-    [sendMessage],
+    [sendMessage, myPlayerId],
   );
+
+  const setRoleCounts = useCallback(
+    (counts: RoleCounts) => {
+      sendMessage({
+        type: "SET_ROLE_COUNTS",
+        playerId: myPlayerId,
+        counts,
+      });
+    },
+    [sendMessage, myPlayerId],
+  );
+
+  const resetRoleCounts = useCallback(() => {
+    sendMessage({
+      type: "RESET_ROLE_COUNTS",
+      playerId: myPlayerId,
+    });
+  }, [sendMessage, myPlayerId]);
 
   const selectRole = useCallback(
     (role: Role) => {
@@ -373,6 +392,8 @@ export function useGameHandlers(config: GameHandlersConfig) {
     handleOffWithTongueResponse,
     // Role selection
     setRoleDistributionMode,
+    setRoleCounts,
+    resetRoleCounts,
     selectRole,
     confirmRole,
     cancelRoleSelection,

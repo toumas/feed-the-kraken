@@ -30,7 +30,7 @@ describe("Automatic Role Assignment Validity", () => {
     return actor;
   };
 
-  const playerCounts = [5, 6, 7, 8, 9, 10, 11, 12];
+  const playerCounts = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 20, 21, 31];
 
   playerCounts.forEach((count) => {
     it(`should create a valid composition for ${count} players`, () => {
@@ -53,7 +53,7 @@ describe("Automatic Role Assignment Validity", () => {
 
         expect(roles).toHaveLength(count);
 
-        const isValid = isValidComposition(roles, count);
+        const isValid = isValidComposition(roles, count, context.roleCounts);
         if (!isValid) {
           console.error(`Invalid composition for ${count} players:`, roles);
         }

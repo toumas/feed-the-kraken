@@ -16,14 +16,19 @@ import { useT } from "../i18n/client";
 import {
   type ConnectionStatus,
   type LobbyState,
-  MAX_PLAYERS,
   MIN_PLAYERS,
+  type RoleCounts,
 } from "../types";
 import { cn } from "../utils";
+import {
+  getDefaultRoleCountsForPlayerCount,
+  isValidRoleCounts,
+} from "../utils/role-utils";
 import { Avatar } from "./Avatar";
 import { EditableProfile } from "./EditableProfile";
 import { InlineError } from "./InlineError";
 import { ProfileEditor } from "./ProfileEditor";
+import { RoleCountEditor } from "./RoleCountEditor";
 
 interface LobbyViewProps {
   lobby: LobbyState;
@@ -34,6 +39,8 @@ interface LobbyViewProps {
   onAddBot: () => void;
   onKickPlayer: (targetPlayerId: string) => void;
   onSetRoleDistributionMode: (mode: "automatic" | "manual") => void;
+  onSetRoleCounts: (counts: RoleCounts) => void;
+  onResetRoleCounts: () => void;
   onOpenFeedback: () => void;
   connectionStatus: ConnectionStatus;
 }
@@ -47,6 +54,8 @@ export function LobbyView({
   onAddBot,
   onKickPlayer,
   onSetRoleDistributionMode,
+  onSetRoleCounts,
+  onResetRoleCounts,
   onOpenFeedback,
   connectionStatus,
 }: LobbyViewProps) {
@@ -54,7 +63,10 @@ export function LobbyView({
   const myPlayer = lobby.players.find((p) => p.id === myPlayerId);
   const isHost = myPlayer?.isHost;
   const playerCount = lobby.players.length;
-  const canStart = playerCount >= MIN_PLAYERS && playerCount <= MAX_PLAYERS;
+  const roleCounts =
+    lobby.roleCounts ?? getDefaultRoleCountsForPlayerCount(playerCount);
+  const canStart =
+    playerCount >= MIN_PLAYERS && isValidRoleCounts(roleCounts, playerCount);
 
   const [copied, setCopied] = useState(false);
   const [showQR, setShowQR] = useState(false);
@@ -73,7 +85,11 @@ export function LobbyView({
 
   const handleStart = () => {
     if (!canStart) {
-      setError(t("lobby.minPlayers", { min: MIN_PLAYERS }));
+      setError(
+        playerCount < MIN_PLAYERS
+          ? t("lobby.minPlayers", { min: MIN_PLAYERS })
+          : t("lobby.invalidRoleCounts"),
+      );
       return;
     }
     onStart();
@@ -266,11 +282,20 @@ export function LobbyView({
         </div>
       )}
 
+      <RoleCountEditor
+        counts={roleCounts}
+        playerCount={playerCount}
+        isHost={Boolean(isHost)}
+        isCustomized={lobby.roleCountsCustomized === true}
+        onChange={onSetRoleCounts}
+        onReset={onResetRoleCounts}
+      />
+
       {/* Player Grid */}
       <div className="flex-1">
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider">
-            {t("lobby.crewManifest")} ({playerCount}/{MAX_PLAYERS})
+            {t("lobby.crewManifest")} ({playerCount})
           </h3>
           {/* DEV ONLY BUTTON - For demo purposes to test constraints */}
           {process.env.NODE_ENV === "development" && (
@@ -350,12 +375,6 @@ export function LobbyView({
 
       {/* Action Bar */}
       <div className="pt-4 border-t border-slate-800 mt-auto space-y-3">
-        {playerCount >= MAX_PLAYERS && (
-          <p className="text-center text-yellow-500 text-sm bg-yellow-950/30 py-2 rounded-lg border border-yellow-900/50">
-            {t("lobby.maxCapacity")}
-          </p>
-        )}
-
         {error && (
           <InlineError message={error} onDismiss={() => setError(null)} />
         )}

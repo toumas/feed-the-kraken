@@ -12,6 +12,7 @@
 
 export type Role = "SAILOR" | "PIRATE" | "CULT_LEADER" | "CULTIST";
 export type CabinRole = "CAPTAIN" | "NAVIGATOR" | "LIEUTENANT" | "CREW";
+export type RoleCounts = Record<Role, number>;
 
 // =============================================================================
 // Player Entity
@@ -141,6 +142,8 @@ export interface GameContext {
   code: string;
   players: Player[];
   roleDistributionMode: "automatic" | "manual";
+  roleCounts: RoleCounts;
+  roleCountsCustomized: boolean;
   roleSelectionStatus?: RoleSelectionStatus;
   assignments?: Record<string, Role>;
   originalRoles?: Record<string, Role>;
@@ -205,7 +208,17 @@ export type KickPlayerEvent = {
 export type AddBotEvent = { type: "ADD_BOT" };
 export type SetRoleDistributionModeEvent = {
   type: "SET_ROLE_DISTRIBUTION_MODE";
+  playerId: string;
   mode: "automatic" | "manual";
+};
+export type SetRoleCountsEvent = {
+  type: "SET_ROLE_COUNTS";
+  playerId: string;
+  counts: RoleCounts;
+};
+export type ResetRoleCountsEvent = {
+  type: "RESET_ROLE_COUNTS";
+  playerId: string;
 };
 
 // Game start events
@@ -355,6 +368,8 @@ export type GameEvent =
   | KickPlayerEvent
   | AddBotEvent
   | SetRoleDistributionModeEvent
+  | SetRoleCountsEvent
+  | ResetRoleCountsEvent
   | StartGameEvent
   | SelectRoleEvent
   | ConfirmRoleEvent

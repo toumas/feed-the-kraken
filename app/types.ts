@@ -20,6 +20,8 @@ export type LobbyState = {
   players: Player[];
   status: "WAITING" | "PLAYING";
   roleDistributionMode?: "automatic" | "manual"; // Defaults to "automatic"
+  roleCounts?: RoleCounts;
+  roleCountsCustomized?: boolean;
   roleSelectionStatus?: {
     state: "SELECTING" | "COMPLETED" | "CANCELLED";
     availableRoles: Role[]; // Pool of roles remaining to pick from
@@ -255,13 +257,20 @@ export type MessagePayload =
     }
   | { type: "OFF_WITH_TONGUE_RESULT"; targetPlayerId: string }
   | { type: "OFF_WITH_TONGUE_RESULT"; targetPlayerId: string }
-  | { type: "SET_ROLE_DISTRIBUTION_MODE"; mode: "automatic" | "manual" }
+  | {
+      type: "SET_ROLE_DISTRIBUTION_MODE";
+      playerId: string;
+      mode: "automatic" | "manual";
+    }
+  | { type: "SET_ROLE_COUNTS"; playerId: string; counts: RoleCounts }
+  | { type: "RESET_ROLE_COUNTS"; playerId: string }
   | { type: "SELECT_ROLE"; playerId: string; role: Role }
   | { type: "CONFIRM_ROLE"; playerId: string }
   | { type: "CANCEL_ROLE_SELECTION"; playerId: string };
 
+export type Role = "SAILOR" | "PIRATE" | "CULT_LEADER" | "CULTIST";
+
+export type RoleCounts = Record<Role, number>;
+
 // --- Constants ---
 export const MIN_PLAYERS = 5;
-export const MAX_PLAYERS = 12;
-
-export type Role = "SAILOR" | "PIRATE" | "CULT_LEADER" | "CULTIST";
