@@ -1535,6 +1535,12 @@ export const gameMachine = setup({
 
     playing: {
       on: {
+        PLAYER_DISCONNECTED: {
+          actions: "playerDisconnected",
+        },
+        PLAYER_RECONNECTED: {
+          actions: "playerReconnected",
+        },
         JOIN_LOBBY: {
           actions: "addPlayer",
         },
@@ -1617,12 +1623,6 @@ export const gameMachine = setup({
               guard: "isHost",
               target: "#game.lobby.waiting",
               actions: "backToLobby",
-            },
-            PLAYER_DISCONNECTED: {
-              actions: "playerDisconnected",
-            },
-            PLAYER_RECONNECTED: {
-              actions: "playerReconnected",
             },
             LEAVE_LOBBY: {
               actions: "removePlayer",

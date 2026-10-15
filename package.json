@@ -18,7 +18,8 @@
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
-    "test:worker": "node scripts/worker-smoke.mjs"
+    "test:worker": "node scripts/worker-smoke.mjs",
+    "test:multiplayer-presence": "node scripts/multiplayer-presence-check.mjs"
   },
   "dependencies": {
     "accept-language": "^3.0.20",

@@ -86,6 +86,10 @@ export class GameServer extends Server<Env> {
 
     this.connectionToPlayer.delete(conn.id);
 
+    // A player may have several tabs open. Only the final connection leaving
+    // makes the player offline.
+    if (Array.from(this.connectionToPlayer.values()).includes(playerId)) return;
+
     // Send disconnect event to the machine
     if (this.gameActor) {
       this.gameActor.send({

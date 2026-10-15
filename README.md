@@ -176,6 +176,13 @@ reconnection, and a game action:
 SMOKE_ROOM=migration-check npm run test:worker
 ```
 
+Check five-player presence with an extra tab, then disconnect, reconnect, and
+complete a pending game action against the local Worker:
+
+```bash
+npm run test:multiplayer-presence
+```
+
 Stop and restart the Worker, then verify the same game was restored:
 
 ```bash
