@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "xstate";
 import { getRolesForPlayerCount } from "../app/utils/role-utils";
-import { migratePersistedSnapshot } from "./index";
 import type { GameContext } from "./machine/types";
+import { migratePersistedSnapshot } from "./snapshot";
 
 describe("getRolesForPlayerCount", () => {
   it("should return correct roles for 5 players", () => {

@@ -1,49 +1,26 @@
 /**
- * PartyKit Server with XState v5 Integration
+ * PartyServer with XState v5 Integration
  *
  * This server uses an XState actor as the single source of truth for game state.
  * The actor is persisted to durable storage and rehydrated on server restart.
  */
 
-import type * as Party from "partykit/server";
+import {
+  type Connection,
+  type ConnectionContext,
+  routePartykitRequest,
+  Server,
+} from "partyserver";
 import { type Actor, createActor, type Snapshot } from "xstate";
-import { getDefaultRoleCountsForPlayerCount } from "../app/utils/role-utils";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
-import type { GameContext } from "./machine/types";
-
-export function migratePersistedSnapshot(
-  snapshot: Snapshot<unknown>,
-): Snapshot<unknown> {
-  const persisted = snapshot as unknown as Record<string, unknown> & {
-    context?: Partial<GameContext>;
-  };
-  const context = persisted.context;
-
-  if (
-    !context ||
-    (context.roleCounts && typeof context.roleCountsCustomized === "boolean")
-  ) {
-    return snapshot;
-  }
-
-  return {
-    ...persisted,
-    context: {
-      ...context,
-      roleCounts:
-        context.roleCounts ??
-        getDefaultRoleCountsForPlayerCount(context.players?.length ?? 0),
-      roleCountsCustomized: context.roleCountsCustomized ?? false,
-    },
-  } as unknown as Snapshot<unknown>;
-}
+import { migratePersistedSnapshot } from "./snapshot";
 
 // =============================================================================
 // Server Implementation
 // =============================================================================
 
-export default class Server implements Party.Server {
-  constructor(readonly room: Party.Room) {}
+export class GameServer extends Server<Env> {
+  static options = { hibernate: false };
 
   /**
    * XState actor - single source of truth for game state
@@ -61,7 +38,7 @@ export default class Server implements Party.Server {
   async onStart() {
     // Try to restore persisted snapshot from storage
     const persistedSnapshot =
-      await this.room.storage.get<Snapshot<unknown>>("gameSnapshot");
+      await this.ctx.storage.get<Snapshot<unknown>>("gameSnapshot");
 
     if (persistedSnapshot) {
       // Rehydrate actor from persisted snapshot
@@ -87,7 +64,7 @@ export default class Server implements Party.Server {
   /**
    * Handle new client connection
    */
-  async onConnect(conn: Party.Connection, _ctx: Party.ConnectionContext) {
+  async onConnect(conn: Connection, _ctx: ConnectionContext) {
     if (!this.gameActor) return;
 
     // Send current state to the connecting client
@@ -103,7 +80,7 @@ export default class Server implements Party.Server {
   /**
    * Handle client disconnection
    */
-  async onClose(conn: Party.Connection) {
+  async onClose(conn: Connection) {
     const playerId = this.connectionToPlayer.get(conn.id);
     if (!playerId) return;
 
@@ -124,11 +101,15 @@ export default class Server implements Party.Server {
    * All messages are forwarded to the XState actor as events.
    * The actor handles validation via guards and state transitions.
    */
-  async onMessage(message: string, sender: Party.Connection) {
+  async onMessage(sender: Connection, message: string | ArrayBuffer) {
     if (!this.gameActor) return;
 
     try {
-      const data = JSON.parse(message) as GameEvent;
+      const data = JSON.parse(
+        typeof message === "string"
+          ? message
+          : new TextDecoder().decode(message),
+      ) as GameEvent;
 
       // Track player-connection mapping for connection events
       if (
@@ -142,7 +123,7 @@ export default class Server implements Party.Server {
       if (data.type === "CREATE_LOBBY") {
         this.gameActor.send({
           ...data,
-          code: this.room.id.toUpperCase(),
+          code: this.name.toUpperCase(),
         });
       } else if (
         data.type === "CLAIM_CULT_CABIN_SEARCH_ROLE" &&
@@ -171,7 +152,7 @@ export default class Server implements Party.Server {
       // For game start, also send GAME_STARTED message for backward compatibility
       if (data.type === "START_GAME") {
         const snapshot = this.gameActor.getSnapshot();
-        this.room.broadcast(
+        this.broadcast(
           JSON.stringify({
             type: "GAME_STARTED",
             assignments: snapshot.context.assignments,
@@ -192,7 +173,7 @@ export default class Server implements Party.Server {
         const { hostId, confirmed } = data;
 
         // Find host's connection
-        const hostConnection = Array.from(this.room.getConnections()).find(
+        const hostConnection = Array.from(this.getConnections()).find(
           (conn) => this.connectionToPlayer.get(conn.id) === hostId,
         );
 
@@ -223,7 +204,7 @@ export default class Server implements Party.Server {
         const { searcherId, confirmed } = data;
 
         // Find searcher's connection
-        const searcherConnection = Array.from(this.room.getConnections()).find(
+        const searcherConnection = Array.from(this.getConnections()).find(
           (conn) => this.connectionToPlayer.get(conn.id) === searcherId,
         );
 
@@ -246,7 +227,7 @@ export default class Server implements Party.Server {
         const { captainId, confirmed } = data;
 
         // Find captain's connection
-        const captainConnection = Array.from(this.room.getConnections()).find(
+        const captainConnection = Array.from(this.getConnections()).find(
           (conn) => this.connectionToPlayer.get(conn.id) === captainId,
         );
 
@@ -265,7 +246,7 @@ export default class Server implements Party.Server {
         const { captainId, confirmed } = data;
 
         // Find captain's connection
-        const captainConnection = Array.from(this.room.getConnections()).find(
+        const captainConnection = Array.from(this.getConnections()).find(
           (conn) => this.connectionToPlayer.get(conn.id) === captainId,
         );
 
@@ -306,7 +287,7 @@ export default class Server implements Party.Server {
       snapshot: this.serializeSnapshot(snapshot),
     });
     console.log("Server: Broadcasting State Update:", snapshot.value);
-    this.room.broadcast(stateUpdateMessage);
+    this.broadcast(stateUpdateMessage);
   }
 
   /**
@@ -317,7 +298,7 @@ export default class Server implements Party.Server {
 
     try {
       const snapshot = this.gameActor.getPersistedSnapshot();
-      await this.room.storage.put("gameSnapshot", snapshot);
+      await this.ctx.storage.put("gameSnapshot", snapshot);
     } catch (error) {
       console.error("Error persisting snapshot:", error);
     }
@@ -336,3 +317,16 @@ export default class Server implements Party.Server {
     };
   }
 }
+
+interface Env {
+  Main: DurableObjectNamespace<GameServer>;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return (
+      (await routePartykitRequest(request, env)) ??
+      new Response("Not Found", { status: 404 })
+    );
+  },
+} satisfies ExportedHandler<Env>;

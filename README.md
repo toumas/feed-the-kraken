@@ -11,14 +11,14 @@ Install dependencies first:
 npm install
 ```
 
-The app and its PartyKit WebSocket server run as separate processes.
+The app and its PartyServer WebSocket server run as separate processes.
 
 ### Desktop development
 
-Start PartyKit in one terminal:
+Start PartyServer in one terminal:
 
 ```bash
-npm run partykit:dev
+npm run worker:dev
 ```
 
 Start Next.js in another:
@@ -31,7 +31,7 @@ Open [http://localhost:3000](http://localhost:3000). Camera access is
 available on `localhost` because browsers treat it as a secure development
 origin.
 
-The default local PartyKit host is configured in `.env`:
+The default local PartyServer host is configured in `.env`:
 
 ```dotenv
 NEXT_PUBLIC_PARTYKIT_HOST=localhost:1999
@@ -59,10 +59,10 @@ the LAN IP:
 npm run dev -- --hostname 192.168.1.110 --experimental-https
 ```
 
-Then start PartyKit over HTTPS using the same certificate in a second terminal:
+Then start PartyServer over HTTPS using the same certificate in a second terminal:
 
 ```bash
-npm run partykit:dev -- --https \
+npm run worker:dev -- --local-protocol https \
   --https-key-path certificates/localhost-key.pem \
   --https-cert-path certificates/localhost.pem
 ```
@@ -99,8 +99,7 @@ Opening the following URL once is a useful trust check:
 https://192.168.1.110:1999
 ```
 
-It may display `No onRequest handler`, because that endpoint expects a
-WebSocket upgrade. That response is harmless; the important part is that the
+It may display `Not Found`, because the root URL has no HTTP handler. That response is harmless; the important part is that the
 browser no longer reports a certificate warning.
 
 Firefox certificate guidance:
@@ -108,17 +107,17 @@ Firefox certificate guidance:
 - [Mozilla: Set up certificate authorities in Firefox](https://support.mozilla.org/en-US/kb/setting-certificate-authorities-firefox)
 - [Google: Add and remove certificates on Android](https://support.google.com/pixelphone/answer/2844832?hl=en)
 
-#### Using the deployed PartyKit server
+#### Using the deployed PartyServer server
 
-If local certificate trust is inconvenient, use the deployed PartyKit server
+If local certificate trust is inconvenient, use the deployed PartyServer server
 instead of the local `:1999` process:
 
 ```dotenv
-NEXT_PUBLIC_PARTYKIT_HOST=feed-the-kraken-companion.toumas.partykit.dev
+NEXT_PUBLIC_PARTYKIT_HOST=feed-the-kraken-companion.feed-the-kraken-companion-openspec.workers.dev
 ```
 
 Restart Next.js after changing `.env`. The deployed host already has a
-browser-trusted certificate, so the local PartyKit process is not needed for
+browser-trusted certificate, so the local PartyServer process is not needed for
 this mode.
 
 ### Connection troubleshooting
@@ -126,12 +125,12 @@ this mode.
 - `Yhteystila: error` or `Socket error` usually means the WebSocket endpoint
   cannot be reached or its certificate is not trusted.
 - On a phone, `localhost:1999` points to the phone, not the Mac.
-- When the app is served over HTTPS, the local PartyKit connection must also
+- When the app is served over HTTPS, the local PartyServer connection must also
   use HTTPS/WSS.
-- `101 Switching Protocols` in PartyKit's output means the WebSocket connected
+- `101 Switching Protocols` in PartyServer's output means the WebSocket connected
   successfully.
-- `No onRequest handler` with an ordinary HTTP `500` response is expected when
-  an HTTP client requests the WebSocket-only route without upgrading.
+- `Not Found` at the Worker root URL is expected; WebSockets use
+  `/parties/main/<room-code>`.
 - Restart Next.js whenever `NEXT_PUBLIC_PARTYKIT_HOST` changes; public
   environment variables are embedded into the client bundle.
 
@@ -139,6 +138,7 @@ this mode.
 
 ```bash
 npm run lint
+npm run typecheck
 npm run test:unit
 npm run test:e2e
 npm run build
@@ -146,11 +146,44 @@ npm run build
 
 ## Deployment
 
-Deploy the PartyKit server with:
+Authenticate to your Cloudflare account and deploy the PartyServer Worker:
+The first deployment creates fresh SQLite-backed Durable Object storage. Existing
+hosted PartyKit games are not imported.
 
 ```bash
-npm run partykit:deploy
+npx wrangler login
+```
+
+Deploy with:
+
+```bash
+npm run worker:deploy
 ```
 
 The Next.js app can then be deployed to a hosting provider such as Vercel with
-`NEXT_PUBLIC_PARTYKIT_HOST` set to the deployed PartyKit hostname.
+`NEXT_PUBLIC_PARTYKIT_HOST` set to the deployed PartyServer hostname.
+
+After setting `NEXT_PUBLIC_PARTYKIT_HOST` to the hostname printed by Wrangler,
+rebuild and redeploy the frontend. The variable name is retained for compatibility.
+The default `main` party route and game protocol remain unchanged.
+
+### Worker integration smoke test
+
+With `npm run worker:dev` running, test five clients, game start, broadcasts,
+reconnection, and a game action:
+
+```bash
+SMOKE_ROOM=migration-check npm run test:worker
+```
+
+Stop and restart the Worker, then verify the same game was restored:
+
+```bash
+SMOKE_ROOM=migration-check npm run test:worker -- --restore
+```
+
+Use a fresh room name for each new run. `SMOKE_HOST` overrides the default
+`localhost:1999`; use a dedicated test room when checking a deployed Worker.
+On Node versions that provide experimental web storage, run unit tests with
+`NODE_OPTIONS=--no-experimental-webstorage npm run test:unit` so jsdom supplies
+the browser storage implementation.
