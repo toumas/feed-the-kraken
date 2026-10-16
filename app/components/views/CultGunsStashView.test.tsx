@@ -50,6 +50,34 @@ describe("CultGunsStashView", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it("saves removal of the final allocated gun", () => {
+    mockMyRole = "CULT_LEADER";
+    mockLobby = {
+      players: [
+        { id: "player1", name: "Alice", isEliminated: false, isOnline: true },
+      ],
+      gunsStashStatus: { state: "DISTRIBUTION", endTime: Date.now() + 30_000 },
+    };
+    const { container, rerender } = render(
+      <CultGunsStashView onDismiss={() => {}} />,
+    );
+    const plus = container.querySelector("svg.lucide-plus")?.closest("button");
+    const minus = container
+      .querySelector("svg.lucide-minus")
+      ?.closest("button");
+    if (!plus || !minus) throw new Error("Missing allocation controls");
+    fireEvent.click(plus);
+    expect(mockSubmitGunsStashDistribution).toHaveBeenLastCalledWith({
+      player1: 1,
+    });
+    mockLobby.gunsStashStatus.distribution = { player1: 1 };
+    rerender(<CultGunsStashView onDismiss={() => {}} />);
+    fireEvent.click(minus);
+    expect(mockSubmitGunsStashDistribution).toHaveBeenLastCalledWith({
+      player1: 0,
+    });
+  });
+
   describe("COMPLETED phase", () => {
     const players = [
       {

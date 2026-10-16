@@ -47,10 +47,9 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   const gunsStashStatus = lobby?.gunsStashStatus;
   const isCultLeader = myRole === "CULT_LEADER";
 
-  // Auto-submit distribution whenever it changes (only if there are actual assignments)
+  // Zero allocations also need to reach the server when the last gun is removed.
   useEffect(() => {
-    const totalGuns = Object.values(distribution).reduce((a, b) => a + b, 0);
-    if (totalGuns > 0) {
+    if (Object.keys(distribution).length > 0) {
       submitGunsStashDistribution(distribution);
     }
   }, [distribution, submitGunsStashDistribution]);
