@@ -6,6 +6,7 @@ import { QUIZ_DURATION_MS } from "@/party/machine/constants";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
 import { useT } from "../../i18n/client";
+import { isEligibleConversionTarget } from "../../utils/conversion-targets";
 import { Avatar } from "../Avatar";
 import { FeedbackCard } from "../FeedbackCard";
 import { PlayerSelectionList } from "../PlayerSelectionList";
@@ -202,20 +203,9 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
             <div className="flex-1 min-h-0">
               <PlayerSelectionList.Root
                 players={lobby.players.map((p) => {
-                  // A player is unconvertible if:
-                  // - They have isUnconvertible flag set (e.g., cabin searched)
-                  // - They are the Cult Leader
-                  // - They were CONVERTED to Cultist (current assignment is CULTIST but original was not)
-                  // Note: Original Cultist IS targetable because Cult Leader doesn't know who they are
-                  const wasConvertedToCultist =
-                    lobby.assignments?.[p.id] === "CULTIST" &&
-                    lobby.originalRoles?.[p.id] !== "CULTIST";
                   return {
                     ...p,
-                    isUnconvertible:
-                      p.isUnconvertible ||
-                      wasConvertedToCultist ||
-                      lobby.assignments?.[p.id] === "CULT_LEADER",
+                    isUnconvertible: !isEligibleConversionTarget(lobby, p),
                   };
                 })}
                 myPlayerId={myPlayerId}

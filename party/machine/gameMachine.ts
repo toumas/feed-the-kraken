@@ -10,6 +10,7 @@
 
 import { assign, setup } from "xstate";
 import { QUIZ_QUESTIONS } from "@/app/data/quiz";
+import { isEligibleConversionTarget } from "@/app/utils/conversion-targets";
 import {
   getDefaultRoleCountsForPlayerCount,
   getRolesForRoleCounts,
@@ -242,23 +243,9 @@ export const gameMachine = setup({
       // Combined guard: check both count limit AND convertible players exist
       if ((context.conversionCount || 0) >= 3) return false;
 
-      // Check if there are any eligible targets for conversion:
-      // - Not eliminated
-      // - Not unconvertible
-      // - Not already converted to Cultist
-      // - Not Cult Leader
-      const wasConvertedToCultist = (playerId: string) =>
-        context.assignments?.[playerId] === "CULTIST" &&
-        context.originalRoles?.[playerId] !== "CULTIST";
-
-      const eligibleTargets = context.players.filter(
-        (p) =>
-          !p.isEliminated &&
-          !p.isUnconvertible &&
-          !wasConvertedToCultist(p.id) &&
-          context.assignments?.[p.id] !== "CULT_LEADER",
+      return context.players.some((player) =>
+        isEligibleConversionTarget(context, player),
       );
-      return eligibleTargets.length > 0;
     },
     feedTheKrakenNotAtLimit: ({ context }) =>
       (context.feedTheKrakenCount || 0) < 2,
@@ -712,6 +699,10 @@ export const gameMachine = setup({
         return {};
 
       if (event.action === "PICK_PLAYER" && event.targetId) {
+        const target = context.players.find(
+          (player) => player.id === event.targetId,
+        );
+        if (!target || !isEligibleConversionTarget(context, target)) return {};
         return {
           conversionStatus: {
             ...context.conversionStatus,
@@ -772,23 +763,16 @@ export const gameMachine = setup({
       // Get leader's choice, or pick randomly if not selected
       let targetId = context.conversionStatus.round.leaderChoice;
 
-      if (!targetId) {
-        // Find eligible targets:
-        // - Not eliminated
-        // - Not unconvertible
-        // - Not Cult Leader
-        // - Not a player who was CONVERTED to Cultist (original role !== CULTIST but current assignment === CULTIST)
-        // Note: Original Cultist IS targetable because Cult Leader doesn't know who they are
-        const wasConvertedToCultist = (playerId: string) =>
-          context.assignments?.[playerId] === "CULTIST" &&
-          context.originalRoles?.[playerId] !== "CULTIST";
-
-        const eligibleTargets = context.players.filter(
-          (p) =>
-            !p.isEliminated &&
-            !p.isUnconvertible &&
-            !wasConvertedToCultist(p.id) &&
-            context.assignments?.[p.id] !== "CULT_LEADER",
+      if (
+        !targetId ||
+        !context.players.some(
+          (player) =>
+            player.id === targetId &&
+            isEligibleConversionTarget(context, player),
+        )
+      ) {
+        const eligibleTargets = context.players.filter((player) =>
+          isEligibleConversionTarget(context, player),
         );
 
         if (eligibleTargets.length > 0) {

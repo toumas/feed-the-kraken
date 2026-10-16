@@ -17,6 +17,7 @@ import { RoleReveal } from "../components/RoleReveal";
 import { useT } from "../i18n/client";
 import type { LobbyState, Role } from "../types";
 import { cn } from "../utils";
+import { isEligibleConversionTarget } from "../utils/conversion-targets";
 import { getRoleColor } from "../utils/role-utils";
 
 import { TeamComposition } from "./TeamComposition";
@@ -121,15 +122,8 @@ export function GameView({
   };
 
   // Compute if conversion is disabled (at limit OR no convertible players)
-  const wasConvertedToCultist = (playerId: string) =>
-    lobby.assignments?.[playerId] === "CULTIST" &&
-    lobby.originalRoles?.[playerId] !== "CULTIST";
-  const hasConvertiblePlayers = lobby.players.some(
-    (p) =>
-      !p.isEliminated &&
-      !p.isUnconvertible &&
-      !wasConvertedToCultist(p.id) &&
-      lobby.assignments?.[p.id] !== "CULT_LEADER",
+  const hasConvertiblePlayers = lobby.players.some((player) =>
+    isEligibleConversionTarget(lobby, player),
   );
   const isConversionDisabled =
     (lobby.conversionCount || 0) >= 3 || !hasConvertiblePlayers;

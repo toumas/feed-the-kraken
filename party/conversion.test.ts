@@ -78,16 +78,20 @@ describe("Conversion Flow - XState", () => {
     )?.[0];
 
     if (cultLeaderId) {
-      // Cult leader picks a player
+      // Select an eligible target regardless of the shuffled leader's ID.
+      const targetId = context.players.find(
+        (player) => player.id !== cultLeaderId,
+      )?.id;
+      expect(targetId).toBeDefined();
       actor.send({
         type: "SUBMIT_CONVERSION_ACTION",
         playerId: cultLeaderId,
         action: "PICK_PLAYER",
-        targetId: "p2",
+        targetId,
       });
 
       const afterContext = actor.getSnapshot().context;
-      expect(afterContext.conversionStatus?.round?.leaderChoice).toBe("p2");
+      expect(afterContext.conversionStatus?.round?.leaderChoice).toBe(targetId);
     }
   });
 
