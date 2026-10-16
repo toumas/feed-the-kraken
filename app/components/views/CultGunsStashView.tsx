@@ -204,7 +204,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
     const valid = usedGuns === 3;
 
     return (
-      <div className="flex flex-col min-h-screen bg-slate-950 items-center justify-center p-6">
+      <div className="flex flex-col min-h-screen bg-slate-950 text-slate-100 items-center justify-center p-6">
         <div className="max-w-md w-full mx-auto space-y-6">
           {/* Header */}
           <div className="flex items-center justify-between">
