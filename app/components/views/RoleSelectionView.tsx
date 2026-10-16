@@ -119,20 +119,23 @@ export function RoleSelectionView() {
               </div>
             )}
             <div className="space-y-3">
-              {Array.from(new Set(roleSelectionStatus.availableRoles)).map(
-                (role) => {
-                  const isSelected = mySelection?.role === role;
+              {Array.from(
+                new Set([
+                  ...roleSelectionStatus.availableRoles,
+                  ...(mySelection ? [mySelection.role] : []),
+                ]),
+              ).map((role) => {
+                const isSelected = mySelection?.role === role;
 
-                  return (
-                    <RoleButton
-                      key={role}
-                      role={role}
-                      isSelected={isSelected}
-                      onSelect={() => handleRoleSelect(role)}
-                    />
-                  );
-                },
-              )}
+                return (
+                  <RoleButton
+                    key={role}
+                    role={role}
+                    isSelected={isSelected}
+                    onSelect={() => handleRoleSelect(role)}
+                  />
+                );
+              })}
             </div>
           </div>
         )}

@@ -504,6 +504,7 @@ export const gameMachine = setup({
       const currentSelection =
         context.roleSelectionStatus.selections[event.playerId];
       const previousRole = currentSelection?.role;
+      if (previousRole === event.role) return {};
 
       const availableRoles = [...context.roleSelectionStatus.availableRoles];
       if (previousRole && previousRole !== event.role) {
