@@ -34,7 +34,6 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   const { t } = useT("common");
 
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
-  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,6 +45,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   const gunsStashStatus = lobby?.gunsStashStatus;
   const isCultLeader = myRole === "CULT_LEADER";
   const distribution = gunsStashStatus?.distribution ?? {};
+  const selectedAnswer = gunsStashStatus?.playerAnswers?.[myPlayerId] ?? null;
 
   // Timer Logic
   useEffect(() => {
@@ -173,7 +173,6 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
             <Quiz.Root
               selectedAnswerId={selectedAnswer}
               onSelect={(optionId) => {
-                setSelectedAnswer(optionId);
                 submitGunsStashAction(optionId);
               }}
             >

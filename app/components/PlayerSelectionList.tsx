@@ -34,6 +34,7 @@ interface RootProps {
   myPlayerId: string;
   onSelect?: (id: string | null) => void;
   initialSelectedId?: string | null;
+  selectedId?: string | null;
 }
 
 function Root({
@@ -42,10 +43,13 @@ function Root({
   myPlayerId,
   onSelect,
   initialSelectedId,
+  selectedId: controlledSelectedId,
 }: RootProps) {
-  const [selectedId, setSelectedId] = useState<string | null>(
+  const [localSelectedId, setSelectedId] = useState<string | null>(
     initialSelectedId || null,
   );
+  const selectedId =
+    controlledSelectedId !== undefined ? controlledSelectedId : localSelectedId;
   const [error, setError] = useState<string | null>(null);
 
   const handleSelect = (id: string | null) => {

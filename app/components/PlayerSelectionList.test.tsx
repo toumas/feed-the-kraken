@@ -63,6 +63,25 @@ describe("PlayerSelectionList", () => {
     );
   };
 
+  it("updates the selected player when authoritative state changes", () => {
+    const view = (selectedId: string | null) => (
+      <PlayerSelectionList.Root
+        players={mockPlayers}
+        myPlayerId="p1"
+        selectedId={selectedId}
+      >
+        <PlayerSelectionList.Content />
+      </PlayerSelectionList.Root>
+    );
+    const { rerender } = render(view("p2"));
+    expect(screen.getByRole("radio", { name: "Player 2" })).toBeChecked();
+    rerender(view("p3"));
+    expect(screen.getByRole("radio", { name: "Player 3" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Player 2" })).not.toBeChecked();
+    rerender(view(null));
+    expect(screen.getByRole("radio", { name: "Player 3" })).not.toBeChecked();
+  });
+
   describe("Error Lifecycle", () => {
     it("does not show error initially", () => {
       renderComponent();

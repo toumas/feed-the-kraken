@@ -27,9 +27,9 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
   const { t } = useT("common");
 
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
-  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
 
   const cabinSearchStatus = lobby?.cabinSearchStatus;
+  const selectedAnswer = cabinSearchStatus?.playerAnswers?.[myPlayerId] ?? null;
   const isCultLeader = myRole === "CULT_LEADER";
   const myClaim = cabinSearchStatus?.claims?.[myPlayerId];
 
@@ -306,7 +306,6 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
           <Quiz.Root
             selectedAnswerId={selectedAnswer}
             onSelect={(optionId) => {
-              setSelectedAnswer(optionId);
               submitCabinSearchAction(optionId);
             }}
           >

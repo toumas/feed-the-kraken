@@ -19,19 +19,17 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
   const { lobby, myPlayerId, myRole, submitConversionAction } = useGame();
   const { t } = useT("common");
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
-  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
-  const [selectedAnswerId, setSelectedAnswerId] = useState<string | null>(null);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
   const conversionStatus = lobby?.conversionStatus;
   const round = conversionStatus?.round;
   const isCultLeader = myRole === "CULT_LEADER";
+  const selectedPlayerId = round?.leaderChoice ?? null;
+  const selectedAnswerId = round?.playerAnswers[myPlayerId] ?? null;
 
   // Reset local state when a new round starts (use startTime as key)
   useEffect(() => {
     if (round?.startTime) {
-      setSelectedPlayerId(null);
-      setSelectedAnswerId(null);
       setIsSubmitted(false);
       setTimeLeft(Math.ceil(round.duration / 1000));
     }
@@ -221,8 +219,8 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
                   };
                 })}
                 myPlayerId={myPlayerId}
+                selectedId={selectedPlayerId}
                 onSelect={(targetId) => {
-                  setSelectedPlayerId(targetId);
                   if (targetId) {
                     submitConversionAction("PICK_PLAYER", targetId);
                   }
@@ -240,7 +238,6 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
           <Quiz.Root
             selectedAnswerId={selectedAnswerId}
             onSelect={(optionId) => {
-              setSelectedAnswerId(optionId);
               submitConversionAction("ANSWER_QUIZ", undefined, optionId);
             }}
           >

@@ -43,6 +43,23 @@ describe("CultCabinSearchView", () => {
     mockError = null;
   });
 
+  it("restores the saved quiz answer after a reload", async () => {
+    mockLobby = {
+      players: [],
+      cabinSearchStatus: {
+        state: "ACTIVE",
+        claims: { player1: "CREW" },
+        endTime: Date.now() + 30_000,
+        playerQuestions: { player1: 0 },
+        playerAnswers: { player1: "q0-b" },
+      },
+    };
+    render(<CultCabinSearchView onDismiss={() => {}} />);
+    expect(
+      (await screen.findByText("quiz.q0_b")).closest("button"),
+    ).toHaveClass("border-cyan-500");
+  });
+
   it("renders loading state when lobby is null", () => {
     mockLobby = null;
     const onDismiss = vi.fn();
