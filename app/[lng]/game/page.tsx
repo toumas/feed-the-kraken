@@ -145,6 +145,26 @@ export default function GamePage() {
   };
 
   if (!lobby || lobby.status !== "PLAYING") {
+    if (!lobby && error) {
+      const returnHome = () => {
+        setError(null);
+        router.push("/");
+      };
+      return (
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-100 font-sans">
+          <div className="max-w-md p-6 space-y-4">
+            <InlineError message={error} onDismiss={returnHome} />
+            <button
+              type="button"
+              onClick={returnHome}
+              className="text-sm text-red-400 hover:text-red-300 underline"
+            >
+              {t("actions.cancel")}
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-100 font-sans">
         <div className="flex flex-col items-center space-y-4">

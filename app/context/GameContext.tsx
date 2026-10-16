@@ -199,6 +199,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Refs for socket handlers (avoid stale closures)
+  const currentLobbyCodeRef = useRef(currentLobbyCode);
   const myPlayerIdRef = useRef(myPlayerId);
   const myNameRef = useRef(myName);
   const myPhotoRef = useRef(myPhoto);
@@ -546,6 +547,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   // --- Message Handler (uses refs to avoid stale closures) ---
   const handleSocketMessage = useCallback((event: MessageEvent) => {
+    if (!currentLobbyCodeRef.current) return;
     try {
       const data = JSON.parse(event.data);
       const currentT = tRef.current;
@@ -667,6 +669,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           break;
 
         case "ERROR": {
+          if (data.joinRejected) {
+            currentLobbyCodeRef.current = null;
+            setCurrentLobbyCode(null);
+            localStorage.removeItem("kraken_lobby_code");
+            setLobby(null);
+            setMyRole(null);
+            wasInLobbyRef.current = false;
+          }
           // Parse potential parameters: "key|param1:val1|param2:val2"
           const [key, ...paramStrings] = data.message.split("|");
           const params: Record<string, string> = {};
@@ -704,6 +714,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     startClosed: !currentLobbyCode,
 
     onOpen() {
+      if (!currentLobbyCodeRef.current) {
+        socket.close();
+        return;
+      }
       console.log("Socket connected, sending", pendingMessageTypeRef.current);
       setConnectionStatus("connected");
 
@@ -765,6 +779,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   });
 
   const connectToLobby = useCallback((lobbyCode: string) => {
+    currentLobbyCodeRef.current = lobbyCode;
     // Set the lobby code - the usePartySocket hook will auto-connect
     setCurrentLobbyCode(lobbyCode);
     localStorage.setItem("kraken_lobby_code", lobbyCode);
@@ -797,6 +812,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const disconnectFromLobby = useCallback(() => {
+    currentLobbyCodeRef.current = null;
     setCurrentLobbyCode(null);
     localStorage.removeItem("kraken_lobby_code");
     setConnectionStatus("disconnected");

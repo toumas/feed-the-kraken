@@ -280,6 +280,16 @@ describe("GamePage", () => {
   });
 
   describe("Loading State", () => {
+    it("shows a rejected-join error instead of an endless game loader", () => {
+      mockedGameContext.lobby = null;
+      mockedGameContext.error = "The voyage has already started.";
+      render(<GamePage />);
+      expect(screen.getByText("The voyage has already started.")).toBeVisible();
+      expect(screen.queryByText("game.loading")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
+      expect(mockedGameContext.setError).toHaveBeenCalledWith(null);
+      expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
+    });
     it("shows loading state when lobby is null", () => {
       mockedGameContext.lobby = null;
       render(<GamePage />);

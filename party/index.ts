@@ -115,6 +115,21 @@ export class GameServer extends Server<Env> {
           : new TextDecoder().decode(message),
       ) as GameEvent;
 
+      if (data.type === "JOIN_LOBBY") {
+        const snapshot = this.gameActor.getSnapshot();
+        const missingLobby = snapshot.matches({ lobby: "empty" });
+        if (missingLobby) {
+          sender.send(
+            JSON.stringify({
+              type: "ERROR",
+              message: "errors.lobbyNotFound",
+              joinRejected: true,
+            }),
+          );
+          return;
+        }
+      }
+
       // Track player-connection mapping for connection events
       if (
         (data.type === "CREATE_LOBBY" || data.type === "JOIN_LOBBY") &&

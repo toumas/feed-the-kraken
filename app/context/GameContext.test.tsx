@@ -264,6 +264,7 @@ describe("GameContext Cross-Dismissal", () => {
   it("does not reset isGunsStashDismissed when loading with COMPLETED state (simulating refresh)", async () => {
     // 1. Mock localStorage to have dismissal: true
     localStorage.setItem("kraken_guns_stash_dismissed", "true");
+    localStorage.setItem("kraken_lobby_code", "REFRESH");
 
     let capturedState = {
       isGunsStashDismissed: false,
@@ -316,5 +317,52 @@ describe("GameContext Cross-Dismissal", () => {
     await waitFor(() => {
       expect(capturedState.isGunsStashDismissed).toBe(true);
     });
+  });
+
+  it("clears a rejected join and ignores subsequent disconnected-room messages", () => {
+    localStorage.setItem("kraken_lobby_code", "MISSING");
+    let captured: ReturnType<typeof useGame> | undefined;
+    function Probe() {
+      captured = useGame();
+      return null;
+    }
+    render(
+      <GameProvider>
+        <Probe />
+      </GameProvider>,
+    );
+    act(() => {
+      socketOnMessage?.({
+        data: JSON.stringify({
+          type: "ERROR",
+          message: "errors.lobbyNotFound",
+          joinRejected: true,
+        }),
+      } as MessageEvent);
+    });
+    expect(localStorage.getItem("kraken_lobby_code")).toBeNull();
+    expect(captured?.lobby).toBeNull();
+    expect(captured?.myRole).toBeNull();
+    const rejection = captured?.error;
+    expect(rejection).toBeTruthy();
+    act(() => {
+      socketOnMessage?.({
+        data: JSON.stringify({
+          type: "STATE_UPDATE",
+          snapshot: {
+            value: { lobby: "empty" },
+            context: { code: "", players: [] },
+          },
+        }),
+      } as MessageEvent);
+      socketOnMessage?.({
+        data: JSON.stringify({
+          type: "ERROR",
+          message: "unexpected-overwrite",
+        }),
+      } as MessageEvent);
+    });
+    expect(captured?.lobby).toBeNull();
+    expect(captured?.error).toBe(rejection);
   });
 });
