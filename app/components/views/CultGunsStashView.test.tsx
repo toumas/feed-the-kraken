@@ -50,6 +50,24 @@ describe("CultGunsStashView", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it("shows offline participants who still need to confirm readiness", () => {
+    mockMyRole = "CULT_LEADER";
+    mockLobby = {
+      players: [
+        { id: "player1", name: "Alice", isEliminated: false, isOnline: true },
+        { id: "player2", name: "Bob", isEliminated: false, isOnline: false },
+      ],
+      gunsStashStatus: {
+        state: "WAITING_FOR_PLAYERS",
+        readyPlayers: ["player1"],
+      },
+    };
+    render(<CultGunsStashView onDismiss={() => {}} />);
+    expect(screen.getByText("Bob")).toBeVisible();
+    expect(screen.getByText("game.offline")).toBeVisible();
+    expect(screen.getByText("game.waitingForOthers")).toBeVisible();
+  });
+
   it("saves removal of the final allocated gun", () => {
     mockMyRole = "CULT_LEADER";
     mockLobby = {

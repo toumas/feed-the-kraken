@@ -65,8 +65,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   if (gunsStashStatus.state === "WAITING_FOR_PLAYERS") {
     const isReady = gunsStashStatus.readyPlayers.includes(myPlayerId);
     // Calculate progress for Cult Leader
-    const activePlayers =
-      lobby?.players.filter((p) => !p.isEliminated && p.isOnline) || [];
+    const activePlayers = lobby?.players.filter((p) => !p.isEliminated) || [];
 
     // Sort active players to show myself first, then others
     const sortedPlayers = [...activePlayers].sort((a, b) => {
@@ -94,6 +93,9 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
             <ReadyCheckModal.PlayerItem
               key={p.id}
               player={p}
+              pendingLabel={
+                p.isOnline === false ? t("game.offline") : undefined
+              }
               isReady={gunsStashStatus.readyPlayers.includes(p.id)}
             />
           ))}

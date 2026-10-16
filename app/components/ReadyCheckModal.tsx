@@ -88,9 +88,14 @@ function PlayerList({ children }: PlayerListProps) {
 interface PlayerItemProps {
   player: Player;
   isReady: boolean;
+  pendingLabel?: string;
 }
 
-function PlayerItem({ player, isReady }: PlayerItemProps) {
+function PlayerItem({
+  player,
+  isReady,
+  pendingLabel: playerPendingLabel,
+}: PlayerItemProps) {
   const { readyLabel, pendingLabel } = useReadyCheckContext();
 
   return (
@@ -105,7 +110,7 @@ function PlayerItem({ player, isReady }: PlayerItemProps) {
         </span>
       ) : (
         <span className="text-slate-500 text-sm font-bold flex items-center gap-1">
-          {pendingLabel}
+          {playerPendingLabel ?? pendingLabel}
         </span>
       )}
     </div>
