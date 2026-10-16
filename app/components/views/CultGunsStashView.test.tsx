@@ -78,6 +78,30 @@ describe("CultGunsStashView", () => {
     });
   });
 
+  it("restores the saved allocation without overwriting it on mount", () => {
+    mockMyRole = "CULT_LEADER";
+    mockLobby = {
+      players: [
+        { id: "player1", name: "Alice", isEliminated: false, isOnline: true },
+      ],
+      gunsStashStatus: {
+        state: "DISTRIBUTION",
+        endTime: Date.now() + 30_000,
+        distribution: { player1: 2 },
+      },
+    };
+    const { rerender } = render(<CultGunsStashView onDismiss={() => {}} />);
+    expect(screen.getByText("cultGunsStash.usedCount:2")).toBeInTheDocument();
+    expect(mockSubmitGunsStashDistribution).not.toHaveBeenCalled();
+    mockLobby.gunsStashStatus = {
+      state: "DISTRIBUTION",
+      endTime: Date.now() + 60_000,
+    };
+    rerender(<CultGunsStashView onDismiss={() => {}} />);
+    expect(screen.getByText("cultGunsStash.usedCount:0")).toBeInTheDocument();
+    expect(mockSubmitGunsStashDistribution).not.toHaveBeenCalled();
+  });
+
   describe("COMPLETED phase", () => {
     const players = [
       {

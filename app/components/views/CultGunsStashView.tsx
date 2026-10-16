@@ -34,7 +34,6 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   const { t } = useT("common");
 
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
-  const [distribution, setDistribution] = useState<Record<string, number>>({});
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,13 +45,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
 
   const gunsStashStatus = lobby?.gunsStashStatus;
   const isCultLeader = myRole === "CULT_LEADER";
-
-  // Zero allocations also need to reach the server when the last gun is removed.
-  useEffect(() => {
-    if (Object.keys(distribution).length > 0) {
-      submitGunsStashDistribution(distribution);
-    }
-  }, [distribution, submitGunsStashDistribution]);
+  const distribution = gunsStashStatus?.distribution ?? {};
 
   // Timer Logic
   useEffect(() => {
@@ -264,10 +257,10 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
                         type="button"
                         onClick={() => {
                           const newCount = Math.max(0, count - 1);
-                          setDistribution((prev) => ({
-                            ...prev,
+                          submitGunsStashDistribution({
+                            ...distribution,
                             [player.id]: newCount,
-                          }));
+                          });
                         }}
                         disabled={count === 0}
                         className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-800 text-slate-300 disabled:opacity-30 active:bg-slate-700"
@@ -283,10 +276,10 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
                         type="button"
                         onClick={() => {
                           if (usedGuns < 3) {
-                            setDistribution((prev) => ({
-                              ...prev,
+                            submitGunsStashDistribution({
+                              ...distribution,
                               [player.id]: count + 1,
-                            }));
+                            });
                           }
                         }}
                         disabled={usedGuns >= 3}
