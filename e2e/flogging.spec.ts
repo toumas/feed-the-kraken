@@ -108,6 +108,22 @@ test("Flogging Flow: Host flogs Player 1", async ({ browser }) => {
   await expect(
     hostPage.getByRole("heading", { name: "Flogging Result" }),
   ).not.toBeVisible();
+
+  // A reset should let the same mounted action view be used again.
+  await hostPage
+    .getByRole("button", { name: "Reset Game?", exact: true })
+    .click();
+  await hostPage
+    .getByRole("button", { name: "Reset Game?", exact: true })
+    .last()
+    .click();
+  await hostPage.getByRole("button", { name: "Flogging", exact: true }).click();
+  await expect(
+    hostPage.getByText("Waiting for Confirmation", { exact: true }),
+  ).toBeHidden();
+  await expect(
+    hostPage.getByRole("button", { name: "Flog Player", exact: true }),
+  ).toBeVisible();
 });
 
 test("Flogging Flow: Player 1 denies flogging", async ({ browser }) => {

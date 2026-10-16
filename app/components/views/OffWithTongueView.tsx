@@ -1,7 +1,7 @@
 "use client";
 
 import { Scissors } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import { GameHeader } from "../GameHeader";
@@ -12,14 +12,7 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
   const { lobby, myPlayerId, handleOffWithTongueRequest, error, setError } =
     useGame();
   const { t } = useT("common");
-  const [isPending, setIsPending] = useState(false);
-
-  // Clear pending state if error occurs (e.g., denial)
-  useEffect(() => {
-    if (error && isPending) {
-      setIsPending(false);
-    }
-  }, [error, isPending]);
+  const isPending = lobby?.offWithTongueStatus?.state === "PENDING";
 
   // Dismiss when action is completed successfully
   useEffect(() => {
@@ -41,7 +34,6 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
       setError(null);
     }
     handleOffWithTongueRequest(targetId);
-    setIsPending(true);
   };
 
   return (

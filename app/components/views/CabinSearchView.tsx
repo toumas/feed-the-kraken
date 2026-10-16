@@ -28,23 +28,19 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
     setError,
   } = useGame();
   const { t } = useT("common");
-  const [isPending, setIsPending] = useState(false);
+  const isPending =
+    lobby?.captainCabinSearchStatus?.state === "PENDING" &&
+    lobby.captainCabinSearchStatus.searcherId === myPlayerId;
   const [hasRevealed, setHasRevealed] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
-  // Clear pending state if error occurs (e.g. denial)
+  // Each search needs its own reveal/close confirmation.
   useEffect(() => {
-    if (error && isPending) {
-      setIsPending(false);
+    if (isPending) {
+      setHasRevealed(false);
+      setShowCloseConfirm(false);
     }
-  }, [error, isPending]);
-
-  // Clear pending state when result is received
-  useEffect(() => {
-    if (cabinSearchResult && isPending) {
-      setIsPending(false);
-    }
-  }, [cabinSearchResult, isPending]);
+  }, [isPending]);
 
   const getRoleDetails = (role: Role) => {
     const color = getRoleColor(role);
@@ -93,7 +89,6 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
       setError(null);
     }
     handleCabinSearch(targetId);
-    setIsPending(true);
   };
 
   const targetPlayer = cabinSearchResult
@@ -177,7 +172,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
                 <RoleReveal.Revealed className="space-y-6">
                   {/* Show original role with Cultist badge if converted */}
                   {cabinSearchResult.role === "CULTIST" &&
-                    cabinSearchResult.originalRole ? (
+                  cabinSearchResult.originalRole ? (
                     <>
                       <RoleReveal.Icon>
                         {getRoleDetails(cabinSearchResult.originalRole).icon}

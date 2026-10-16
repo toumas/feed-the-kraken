@@ -1,7 +1,7 @@
 "use client";
 
 import { Gavel } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import { GameHeader } from "../GameHeader";
@@ -18,14 +18,7 @@ export function FloggingView({ onDismiss }: { onDismiss: () => void }) {
     floggingReveal,
   } = useGame();
   const { t } = useT("common");
-  const [isPending, setIsPending] = useState(false);
-
-  // Clear pending state if error occurs (e.g. denial)
-  useEffect(() => {
-    if (error && isPending) {
-      setIsPending(false);
-    }
-  }, [error, isPending]);
+  const isPending = lobby?.floggingStatus?.state === "PENDING";
 
   // Handle reveal completion
   useEffect(() => {
@@ -47,7 +40,6 @@ export function FloggingView({ onDismiss }: { onDismiss: () => void }) {
       setError(null);
     }
     handleFloggingRequest(targetId);
-    setIsPending(true);
   };
 
   return (
