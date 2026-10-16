@@ -68,6 +68,31 @@ describe("CultGunsStashView", () => {
     expect(screen.getByText("game.waitingForOthers")).toBeVisible();
   });
 
+  it("keeps an offline recipient's allocated guns editable", () => {
+    mockMyRole = "CULT_LEADER";
+    mockLobby = {
+      players: [
+        { id: "player1", name: "Alice", isEliminated: false, isOnline: true },
+        { id: "player2", name: "Bob", isEliminated: false, isOnline: false },
+      ],
+      gunsStashStatus: {
+        state: "DISTRIBUTION",
+        endTime: Date.now() + 30_000,
+        distribution: { player2: 3 },
+      },
+    };
+    render(<CultGunsStashView onDismiss={() => {}} />);
+    const row = screen.getByText("Bob").closest(".justify-between");
+    expect(screen.getByText("game.offline")).toBeVisible();
+    const minus = row?.querySelector("svg.lucide-minus")?.closest("button");
+    if (!minus)
+      throw new Error("Missing offline recipient's allocation controls");
+    fireEvent.click(minus);
+    expect(mockSubmitGunsStashDistribution).toHaveBeenLastCalledWith({
+      player2: 2,
+    });
+  });
+
   it("saves removal of the final allocated gun", () => {
     mockMyRole = "CULT_LEADER";
     mockLobby = {

@@ -196,8 +196,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
     }
 
     // Cult Leader View
-    const activePlayers =
-      lobby?.players.filter((p) => !p.isEliminated && p.isOnline) || [];
+    const activePlayers = lobby?.players.filter((p) => !p.isEliminated) || [];
     const usedGuns = Object.values(distribution).reduce(
       (sum, count) => sum + count,
       0,
@@ -250,7 +249,14 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
                         size="sm"
                         className="w-10 h-10"
                       />
-                      <span className="font-medium">{player.name}</span>
+                      <div>
+                        <span className="font-medium">{player.name}</span>
+                        {player.isOnline === false && (
+                          <p className="text-xs text-slate-400">
+                            {t("game.offline")}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-3">
