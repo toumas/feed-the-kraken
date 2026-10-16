@@ -21,9 +21,9 @@ import { Eye, Megaphone, Scissors, Skull } from "lucide-react";
 import { Avatar } from "../../components/Avatar";
 import { CancellationModal } from "../../components/CancellationModal";
 import { ConfirmationModal } from "../../components/ConfirmationModal";
-import { GameView } from "../../components/GameView";
 import { DevStateImporter } from "../../components/DevStateImporter";
 import { FeedbackModal } from "../../components/FeedbackModal";
+import { GameView } from "../../components/GameView";
 import { InlineError } from "../../components/InlineError";
 import { ReadyCheckModal } from "../../components/ReadyCheckModal";
 // Import Views
@@ -38,8 +38,8 @@ import { OffWithTongueView } from "../../components/views/OffWithTongueView";
 import { RoleSelectionView } from "../../components/views/RoleSelectionView";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
-import { getRoleColor, sortPlayersWithSelfFirst } from "../../utils/role-utils";
 import { anonymizeGameState } from "../../utils/anonymize-game-state";
+import { getRoleColor, sortPlayersWithSelfFirst } from "../../utils/role-utils";
 
 type LocalView =
   | "NONE"
@@ -60,6 +60,7 @@ export default function GamePage() {
     setError,
 
     cabinSearchPrompt,
+    cabinSearchResult,
     handleCabinSearchResponse,
 
     floggingConfirmationPrompt,
@@ -195,7 +196,34 @@ export default function GamePage() {
   ) {
     activeView = "CULT_GUNS_STASH";
   }
-  // 5. Local Views
+  // Restore requester views from the shared state after a refresh/reconnect.
+  else if (
+    !isEliminated &&
+    (cabinSearchResult ||
+      (lobby.captainCabinSearchStatus?.state === "PENDING" &&
+        lobby.captainCabinSearchStatus.searcherId === myPlayerId))
+  ) {
+    activeView = "CABIN_SEARCH";
+  } else if (
+    !isEliminated &&
+    lobby.floggingStatus?.state === "PENDING" &&
+    lobby.floggingStatus.initiatorId === myPlayerId
+  ) {
+    activeView = "FLOGGING";
+  } else if (
+    !isEliminated &&
+    lobby.feedTheKrakenStatus?.state === "PENDING" &&
+    lobby.feedTheKrakenStatus.initiatorId === myPlayerId
+  ) {
+    activeView = "FEED_KRAKEN";
+  } else if (
+    !isEliminated &&
+    lobby.offWithTongueStatus?.state === "PENDING" &&
+    lobby.offWithTongueStatus.initiatorId === myPlayerId
+  ) {
+    activeView = "OFF_WITH_TONGUE";
+  }
+  // Local views opened before a request is sent.
   else if (localView !== "NONE") {
     activeView = localView;
   }

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameContextValue } from "../../context/GameContext";
 import type { LobbyState, Player } from "../../types";
 
 // Mock next/navigation
@@ -209,6 +210,7 @@ const { mockedGameContext } = vi.hoisted(() => ({
     error: null as string | null,
     setError: vi.fn(),
     cabinSearchPrompt: null,
+    cabinSearchResult: null as GameContextValue["cabinSearchResult"],
     handleCabinSearchResponse: vi.fn(),
     floggingConfirmationPrompt: null,
     handleFloggingConfirmationResponse: vi.fn(),
@@ -258,6 +260,7 @@ describe("GamePage", () => {
     mockedGameContext.error = null;
     mockedGameContext.feedTheKrakenResult = null;
     mockedGameContext.cabinSearchPrompt = null;
+    mockedGameContext.cabinSearchResult = null;
     mockedGameContext.floggingConfirmationPrompt = null;
     mockedGameContext.floggingReveal = null;
     mockedGameContext.feedTheKrakenPrompt = null;
@@ -295,6 +298,79 @@ describe("GamePage", () => {
   });
 
   describe("Active View Routing", () => {
+    const pendingActions: [string, Partial<LobbyState>][] = [
+      [
+        "cabin-search-view",
+        {
+          captainCabinSearchStatus: {
+            state: "PENDING",
+            searcherId: "p1",
+            targetPlayerId: "p2",
+          },
+        },
+      ],
+      [
+        "flogging-view",
+        {
+          floggingStatus: {
+            state: "PENDING",
+            initiatorId: "p1",
+            targetPlayerId: "p2",
+          },
+        },
+      ],
+      [
+        "feed-kraken-view",
+        {
+          feedTheKrakenStatus: {
+            state: "PENDING",
+            initiatorId: "p1",
+            targetPlayerId: "p2",
+          },
+        },
+      ],
+      [
+        "off-with-tongue-view",
+        {
+          offWithTongueStatus: {
+            state: "PENDING",
+            initiatorId: "p1",
+            targetPlayerId: "p2",
+          },
+        },
+      ],
+    ];
+
+    it.each(pendingActions)(
+      "restores %s for the requester on page load",
+      (view, status) => {
+        Object.assign(mockedGameContext.lobby ?? {}, status);
+        render(<GamePage />);
+        expect(screen.getByTestId(view)).toBeVisible();
+        expect(screen.getByTestId("game-view")).not.toBeVisible();
+      },
+    );
+
+    it.each(pendingActions)(
+      "keeps %s private to the requester",
+      (view, status) => {
+        Object.assign(mockedGameContext.lobby ?? {}, status);
+        mockedGameContext.myPlayerId = "p3";
+        render(<GamePage />);
+        expect(screen.getByTestId(view)).not.toBeVisible();
+        expect(screen.getByTestId("game-view")).toBeVisible();
+      },
+    );
+
+    it("restores an undismissed cabin-search result after reloading", () => {
+      mockedGameContext.cabinSearchResult = {
+        targetPlayerId: "p2",
+        role: "PIRATE",
+      };
+      render(<GamePage />);
+      expect(screen.getByTestId("cabin-search-view")).toBeVisible();
+    });
+
     it("shows DASHBOARD view by default", () => {
       render(<GamePage />);
       expect(screen.getByTestId("game-view")).toBeDefined();
