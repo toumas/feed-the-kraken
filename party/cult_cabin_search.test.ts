@@ -67,7 +67,7 @@ describe("Cult Cabin Search Flow - XState", () => {
   });
 
   it.each(["CAPTAIN", "NAVIGATOR", "LIEUTENANT"] as const)(
-    "reserves %s for the first claimant when another player has stale state",
+    "cancels the ritual when multiple players claim %s",
     (role) => {
       actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: "p1" });
       actor.send({
@@ -80,17 +80,16 @@ describe("Cult Cabin Search Flow - XState", () => {
         playerId: "p2",
         role,
       });
-      expect(actor.getSnapshot().context.cabinSearchStatus?.claims).toEqual({
-        p1: role,
+      expect(actor.getSnapshot().context.cabinSearchStatus).toMatchObject({
+        state: "CANCELLED",
+        claims: { p1: role, p2: role },
+        cancellationReason: "errors.invalidRoleDistribution",
       });
-      actor.send({
-        type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
-        playerId: "p2",
-        role: "CREW",
-      });
-      expect(actor.getSnapshot().context.cabinSearchStatus?.claims).toEqual({
-        p1: role,
-        p2: "CREW",
+      expect(actor.getSnapshot().context.isCultCabinSearchUsed).toBe(false);
+      actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: "p1" });
+      expect(actor.getSnapshot().context.cabinSearchStatus).toMatchObject({
+        state: "SETUP",
+        claims: {},
       });
     },
   );

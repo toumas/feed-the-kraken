@@ -898,20 +898,26 @@ export const gameMachine = setup({
       )
         return {};
 
+      const newClaims = {
+        ...context.cabinSearchStatus.claims,
+        [event.playerId]: event.role,
+      };
       if (
         isCabinRoleClaimedByOther(
           context.cabinSearchStatus.claims,
           event.playerId,
           event.role,
         )
-      )
-        return {};
-
-      // Update claims with the new claim
-      const newClaims = {
-        ...context.cabinSearchStatus.claims,
-        [event.playerId]: event.role,
-      };
+      ) {
+        return {
+          cabinSearchStatus: {
+            ...context.cabinSearchStatus,
+            claims: newClaims,
+            state: "CANCELLED" as const,
+            cancellationReason: "errors.invalidRoleDistribution",
+          },
+        };
+      }
 
       // Get active players (not eliminated, online)
       const activePlayers = context.players.filter(

@@ -60,6 +60,23 @@ describe("CultCabinSearchView", () => {
     ).toHaveClass("border-cyan-500");
   });
 
+  it.each(["captain", "navigator", "lieutenant"])(
+    "submits a duplicate %s claim for server cancellation",
+    (role) => {
+      mockLobby = {
+        players: [{ id: "player2", name: "Other" }],
+        cabinSearchStatus: {
+          state: "SETUP",
+          claims: { player2: role.toUpperCase() },
+        },
+      };
+      render(<CultCabinSearchView onDismiss={() => {}} />);
+      fireEvent.click(screen.getByText(`cabinSearch.${role}`));
+      expect(mockClaimCabinSearchRole).toHaveBeenCalledWith(role.toUpperCase());
+      expect(mockSetError).not.toHaveBeenCalled();
+    },
+  );
+
   it("renders loading state when lobby is null", () => {
     mockLobby = null;
     const onDismiss = vi.fn();

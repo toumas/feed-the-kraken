@@ -21,7 +21,7 @@ test("Eleven players recover from competing cabin claims and disconnected gun re
   const capture = async (page: Page, bug: string, phase: string) => {
     await page.screenshot({
       path: `${evidenceDirectory}/${bug}-${phase}.png`,
-      fullPage: true,
+      fullPage: bug !== "duplicate-claims-cancelled",
       animations: "disabled",
     });
   };
@@ -171,35 +171,50 @@ test("Eleven players recover from competing cabin claims and disconnected gun re
       await pages[3]
         .getByRole("button", { name: "Captain", exact: true })
         .click();
-      // A subsequent claimant gives the first claim time to arrive at the server.
-      await pages[4]
-        .getByRole("button", { name: "Lieutenant", exact: true })
-        .click();
-      await expect(
-        host.getByText("Lieutenant", { exact: true }).filter({ visible: true }),
-      ).toBeVisible();
       delayCabinUpdates = false;
       for (const send of queuedUpdates.splice(0)) send();
-      if (process.env.KRAKEN_CLAIM_PHASE === "before") {
-        await capture(host, "duplicate-captain", "before");
-      }
-      await expect(
-        host.getByText("Captain", { exact: true }).filter({ visible: true }),
-      ).toHaveCount(1);
-      await expect(
-        pages[3].getByRole("button", { name: "Navigator", exact: true }),
-      ).toBeVisible();
+      const cancellation =
+        "Invalid role distribution: Must have exactly one Captain, one Navigator, and one Lieutenant.";
+      for (const page of pages)
+        await expect(
+          page.getByText(cancellation, { exact: true }),
+        ).toBeVisible();
+      await capture(host, "duplicate-claims-cancelled", "after");
+      await dismissResults();
+      // A cancelled ritual remains available for a new attempt.
+      await captain
+        .getByRole("button", { name: "Cult Cabin Search", exact: true })
+        .click();
+      // Also exercise an ordinary duplicate after the first claim is visible.
       await pages[3]
         .getByRole("button", { name: "Navigator", exact: true })
         .click();
       await expect(
-        host.getByText("Navigator", { exact: true }).filter({ visible: true }),
-      ).toHaveCount(1);
-      await capture(
-        host,
-        "duplicate-captain",
-        process.env.KRAKEN_CLAIM_PHASE ?? "current",
-      );
+        pages[4].getByRole("button", { name: /Navigator Claimed by/ }),
+      ).toBeVisible();
+      await pages[4]
+        .getByRole("button", { name: /Navigator Claimed by/ })
+        .click();
+      for (const page of pages)
+        await expect(
+          page.getByText(cancellation, { exact: true }),
+        ).toBeVisible();
+      await dismissResults();
+      await captain
+        .getByRole("button", { name: "Cult Cabin Search", exact: true })
+        .click();
+      await host
+        .getByRole("button", { name: "Crew Member", exact: true })
+        .click();
+      await captain
+        .getByRole("button", { name: "Captain", exact: true })
+        .click();
+      await pages[3]
+        .getByRole("button", { name: "Navigator", exact: true })
+        .click();
+      await pages[4]
+        .getByRole("button", { name: "Lieutenant", exact: true })
+        .click();
       for (const i of [1, 5, 7, 8, 9, 10])
         await pages[i]
           .getByRole("button", { name: "Crew Member", exact: true })
@@ -220,8 +235,12 @@ test("Eleven players recover from competing cabin claims and disconnected gun re
         host
           .locator("div.flex.items-center.justify-between.p-3.rounded-xl")
           .filter({ hasText: name(10) });
-      for (let i = 0; i < 3; i++)
+      for (let i = 0; i < 3; i++) {
         await recipientRow().locator("button").last().click();
+        await expect(
+          host.getByText(`${i + 1} / 3 Used`, { exact: true }),
+        ).toBeVisible();
+      }
       await expect(host.getByText("3 / 3 Used", { exact: true })).toBeVisible();
       await pages[10].close();
       // Wait until presence is actually updated, independently of the allocation list.
@@ -240,15 +259,23 @@ test("Eleven players recover from competing cabin claims and disconnected gun re
         process.env.KRAKEN_ALLOCATION_PHASE ?? "current",
       );
       await expect(recipientRow()).toBeVisible();
-      for (let i = 0; i < 3; i++)
+      for (let i = 3; i > 0; i--) {
         await recipientRow().locator("button").first().click();
+        await expect(
+          host.getByText(`${i - 1} / 3 Used`, { exact: true }),
+        ).toBeVisible();
+      }
       await expect(host.getByText("0 / 3 Used", { exact: true })).toBeVisible();
       const firstRecipient = host
         .locator("div.flex.items-center.justify-between.p-3.rounded-xl")
         .filter({ hasText: name(1) })
         .first();
-      for (let i = 0; i < 3; i++)
+      for (let i = 0; i < 3; i++) {
         await firstRecipient.locator("button").last().click();
+        await expect(
+          host.getByText(`${i + 1} / 3 Used`, { exact: true }),
+        ).toBeVisible();
+      }
       pages[10] = await contexts[10].newPage();
       pages[10].on("pageerror", (error) => errors.push(error.message));
       await pages[10].goto("/en/game");

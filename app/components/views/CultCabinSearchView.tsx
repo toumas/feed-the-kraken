@@ -126,13 +126,7 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
                   label={t("cabinSearch.captain")}
                   isSelected={false}
                   isDisabled={false}
-                  onSelect={() => {
-                    if (captainClaimed) {
-                      setError(t("cabinSearch.alreadyClaimed"));
-                      return;
-                    }
-                    claimCabinSearchRole("CAPTAIN");
-                  }}
+                  onSelect={() => claimCabinSearchRole("CAPTAIN")}
                   claimedBy={
                     captainClaimed
                       ? lobby.players.find((p) => claims[p.id] === "CAPTAIN")
@@ -144,13 +138,7 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
                   label={t("cabinSearch.navigator")}
                   isSelected={false}
                   isDisabled={false}
-                  onSelect={() => {
-                    if (navigatorClaimed) {
-                      setError(t("cabinSearch.alreadyClaimed"));
-                      return;
-                    }
-                    claimCabinSearchRole("NAVIGATOR");
-                  }}
+                  onSelect={() => claimCabinSearchRole("NAVIGATOR")}
                   claimedBy={
                     navigatorClaimed
                       ? lobby.players.find((p) => claims[p.id] === "NAVIGATOR")
@@ -162,13 +150,7 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
                   label={t("cabinSearch.lieutenant")}
                   isSelected={false}
                   isDisabled={false}
-                  onSelect={() => {
-                    if (lieutenantClaimed) {
-                      setError(t("cabinSearch.alreadyClaimed"));
-                      return;
-                    }
-                    claimCabinSearchRole("LIEUTENANT");
-                  }}
+                  onSelect={() => claimCabinSearchRole("LIEUTENANT")}
                   claimedBy={
                     lieutenantClaimed
                       ? lobby.players.find((p) => claims[p.id] === "LIEUTENANT")
