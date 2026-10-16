@@ -252,6 +252,7 @@ export type CabinSearchResponseEvent = {
 export type FloggingRequestEvent = {
   type: "FLOGGING_REQUEST";
   targetPlayerId: string;
+  playerId?: string;
 };
 export type FloggingConfirmationResponseEvent = {
   type: "FLOGGING_CONFIRMATION_RESPONSE";

@@ -129,6 +129,10 @@ export class GameServer extends Server<Env> {
           ...data,
           code: this.name.toUpperCase(),
         });
+      } else if (data.type === "FLOGGING_REQUEST") {
+        const playerId = this.connectionToPlayer.get(sender.id);
+        if (!playerId) return;
+        this.gameActor.send({ ...data, playerId });
       } else if (
         data.type === "CLAIM_CULT_CABIN_SEARCH_ROLE" &&
         data.role === "CAPTAIN"

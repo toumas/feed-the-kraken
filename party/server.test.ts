@@ -38,6 +38,24 @@ function setupPlayingGame() {
 }
 
 describe("Server - Denial of Command", () => {
+  it("records a non-host flogging requester instead of assuming the host", () => {
+    const actor = setupPlayingGame();
+    try {
+      actor.send({
+        type: "FLOGGING_REQUEST",
+        playerId: "player_2",
+        targetPlayerId: "player_3",
+      });
+      expect(actor.getSnapshot().context.floggingStatus).toMatchObject({
+        initiatorId: "player_2",
+        targetPlayerId: "player_3",
+        state: "PENDING",
+      });
+    } finally {
+      actor.stop();
+    }
+  });
+
   it("should handle DENIAL_OF_COMMAND event without crashing", () => {
     const actor = setupPlayingGame();
 

@@ -1209,8 +1209,11 @@ export const gameMachine = setup({
     // Flogging actions
     startFlogging: assign(({ context, event }) => {
       if (event.type !== "FLOGGING_REQUEST") return {};
-      // Find the initiator (the host/captain who initiated)
-      const initiator = context.players.find((p) => p.isHost);
+      // Live requests receive their actor ID from the connection. Keep the host
+      // fallback for legacy events that predate the requester field.
+      const initiator = context.players.find((p) =>
+        event.playerId ? p.id === event.playerId : p.isHost,
+      );
       return {
         floggingStatus: {
           initiatorId: initiator?.id ?? "",
