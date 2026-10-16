@@ -300,6 +300,7 @@
     "cannotTargetSelf": "You cannot target yourself.",
     "lobbyAlreadyExists": "Lobby already exists.",
     "lobbyNotFound": "Lobby not found.",
+    "voyageAlreadyStarted": "This voyage has already started. New players can join when the crew returns to the lobby.",
     "onlyHostCanChangeMode": "Only the host can change role distribution mode.",
     "cannotChangeModeAfterStart": "Cannot change mode after the game has started.",
     "roleSelectionCompleted": "Role selection has already completed.",

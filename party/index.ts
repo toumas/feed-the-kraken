@@ -118,11 +118,18 @@ export class GameServer extends Server<Env> {
       if (data.type === "JOIN_LOBBY") {
         const snapshot = this.gameActor.getSnapshot();
         const missingLobby = snapshot.matches({ lobby: "empty" });
-        if (missingLobby) {
+        const newPlayerInGame =
+          snapshot.matches("playing") &&
+          !snapshot.context.players.some(
+            (player) => player.id === data.playerId,
+          );
+        if (missingLobby || newPlayerInGame) {
           sender.send(
             JSON.stringify({
               type: "ERROR",
-              message: "errors.lobbyNotFound",
+              message: missingLobby
+                ? "errors.lobbyNotFound"
+                : "errors.voyageAlreadyStarted",
               joinRejected: true,
             }),
           );

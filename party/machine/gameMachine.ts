@@ -127,6 +127,9 @@ export const gameMachine = setup({
     },
     hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
     canJoinLobby: () => true,
+    isExistingPlayer: ({ context, event }) =>
+      event.type === "JOIN_LOBBY" &&
+      context.players.some((player) => player.id === event.playerId),
     hasValidRoleCounts: ({ context }) =>
       isValidRoleCounts(getCurrentRoleCounts(context), context.players.length),
     canSetRoleCounts: ({ context, event }) => {
@@ -1546,6 +1549,7 @@ export const gameMachine = setup({
           actions: "playerReconnected",
         },
         JOIN_LOBBY: {
+          guard: "isExistingPlayer",
           actions: "addPlayer",
         },
         // RESET_GAME should work from any playing state, not just idle
