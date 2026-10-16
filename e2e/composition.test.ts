@@ -43,7 +43,14 @@ test("Team Composition component appears in game", async ({ page }) => {
   // Expand
   await page.click("text=Team Composition Overview");
 
-  // Check content
-  await expect(page.locator("text=3 or 2")).toBeVisible();
-  await expect(page.locator("text=1 or 2")).toBeVisible();
+  // The overview displays this voyage's configured counts.
+  const counts = page.getByTestId("team-composition").locator("span.font-mono");
+  await expect(counts).toHaveCount(3);
+  const [sailors, pirates, leaders] = (await counts.allTextContents()).map(
+    Number,
+  );
+  expect([2, 3]).toContain(sailors);
+  expect([1, 2]).toContain(pirates);
+  expect(leaders).toBe(1);
+  expect(sailors + pirates + leaders).toBe(5);
 });

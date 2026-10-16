@@ -336,14 +336,12 @@ test("Silenced player cannot claim Captain in Cult Cabin Search", async ({
   await expect(page.getByText(/Crew Status/i)).toBeVisible();
 
   // 6. Start Cult Cabin Search
-  await hostPage
-    .getByRole("button", { name: /Cabin Search \(Cult\)/i })
-    .click();
+  await hostPage.getByRole("button", { name: /Cult Cabin Search/i }).click();
   await expect(
-    hostPage.getByRole("heading", { name: /Cabin Search \(Cult\)/i }),
+    hostPage.getByRole("heading", { name: /Cult Cabin Search/i }),
   ).toBeVisible({ timeout: 10000 });
   await expect(
-    page.getByRole("heading", { name: /Cabin Search \(Cult\)/i }),
+    page.getByRole("heading", { name: /Cult Cabin Search/i }),
   ).toBeVisible({ timeout: 10000 });
 
   // 7. Player 1 (silenced) tries to claim Captain

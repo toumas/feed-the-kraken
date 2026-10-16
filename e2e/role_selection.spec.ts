@@ -49,6 +49,11 @@ test.describe("Manual Role Selection", () => {
 
     // 3. Host starts game
     await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
+    await hostPage.getByLabel("Sailor", { exact: true }).fill("3");
+    await expect(hostPage.getByLabel("Sailor", { exact: true })).toHaveValue(
+      "3",
+    );
+    await hostPage.getByLabel("Pirate", { exact: true }).fill("1");
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
     // Wait for role selection view to appear (it's now a view on /game, not a separate URL)
     await expect(
@@ -96,7 +101,7 @@ test.describe("Manual Role Selection", () => {
     }
   });
 
-  test("5 Players: Failure and Reset when all pick Cult Leader", async ({
+  test("5 Players: Claimed roles are unavailable and selection can be cancelled", async ({
     browser,
   }) => {
     // 1. Setup
@@ -144,18 +149,21 @@ test.describe("Manual Role Selection", () => {
       hostPage.getByRole("heading", { name: "Choose Your Role", level: 1 }),
     ).toBeVisible({ timeout: 15000 });
 
-    // 2. Everyone picks Cult Leader
-    const allPages = [hostPage, ...players];
-    for (const p of allPages) {
+    // Claiming the only Cult Leader removes it from other players' choices.
+    await hostPage.getByRole("button", { name: /^Cult Leader/ }).click();
+    await hostPage
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+    for (const page of players) {
       await expect(
-        p.getByRole("heading", { name: "Choose Your Role", level: 1 }),
-      ).toBeVisible({ timeout: 15000 });
-      await p.getByRole("button", { name: /^Cult Leader/ }).click();
-      await p.getByRole("button", { name: "Confirm", exact: true }).click();
+        page.getByRole("button", { name: /^Cult Leader/ }),
+      ).toHaveCount(0);
     }
+    await players[0]
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
 
     // 3. Verify role selection is cancelled and they see the lobby again
-    // When all pick the same role, the selection should be cancelled
     // The state goes back to lobby but URL may not change, so check for lobby content
     await expect(
       hostPage.getByText("Crew Manifest", { exact: false }),

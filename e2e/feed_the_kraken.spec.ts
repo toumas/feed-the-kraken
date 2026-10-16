@@ -163,10 +163,13 @@ test("Feed the Kraken Flow: Host feeds Player 1", async ({ browser }) => {
   await hostPage.getByRole("button", { name: "Done" }).click();
   await expect(hostPage.getByText("Fed to the Kraken")).not.toBeVisible();
 
-  // 8. Verify Result on Player 1 (Eliminated screen)
+  // 8. Elimination is shown on the player's crew card for either outcome.
   await expect(page).toHaveURL(/\/game/, { timeout: 15000 });
   await expect(
-    page.locator(".fixed").getByText("Eliminated", { exact: true }),
+    page
+      .getByTestId("sailor-card")
+      .filter({ hasText: "Player 1" })
+      .getByText("Eliminated", { exact: true }),
   ).toBeVisible();
 });
 
