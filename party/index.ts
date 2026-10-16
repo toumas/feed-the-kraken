@@ -13,6 +13,7 @@ import {
 } from "partyserver";
 import { type Actor, createActor, type Snapshot } from "xstate";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
+import { isCabinRoleClaimedByOther } from "./machine/cabin-claims";
 import { migratePersistedSnapshot } from "./snapshot";
 
 // =============================================================================
@@ -155,16 +156,29 @@ export class GameServer extends Server<Env> {
         const playerId = this.connectionToPlayer.get(sender.id);
         if (!playerId) return;
         this.gameActor.send({ ...data, playerId });
-      } else if (
-        data.type === "CLAIM_CULT_CABIN_SEARCH_ROLE" &&
-        data.role === "CAPTAIN"
-      ) {
+      } else if (data.type === "CLAIM_CULT_CABIN_SEARCH_ROLE") {
         // Players who have lost their tongue cannot claim Captain in Cult Cabin Search
         const snapshot = this.gameActor.getSnapshot();
+        if (
+          snapshot.context.cabinSearchStatus?.state === "SETUP" &&
+          isCabinRoleClaimedByOther(
+            snapshot.context.cabinSearchStatus.claims,
+            data.playerId,
+            data.role,
+          )
+        ) {
+          sender.send(
+            JSON.stringify({
+              type: "ERROR",
+              message: "cabinSearch.alreadyClaimed",
+            }),
+          );
+          return;
+        }
         const player = snapshot.context.players.find(
           (p) => p.id === data.playerId,
         );
-        if (player && player.hasTongue === false) {
+        if (data.role === "CAPTAIN" && player?.hasTongue === false) {
           sender.send(
             JSON.stringify({
               type: "ERROR",

@@ -66,28 +66,34 @@ describe("Cult Cabin Search Flow - XState", () => {
     expect(context.cabinSearchStatus?.claims.p1).toBe("CAPTAIN");
   });
 
-  it("should track all role claims", () => {
-    actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: "p1" });
-
-    // P1 claims Captain
-    actor.send({
-      type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
-      playerId: "p1",
-      role: "CAPTAIN",
-    });
-
-    // P2 also claims Captain (machine tracks all claims)
-    actor.send({
-      type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
-      playerId: "p2",
-      role: "CAPTAIN",
-    });
-
-    const context = actor.getSnapshot().context;
-    // Machine tracks both claims (validation may happen at UI level)
-    expect(context.cabinSearchStatus?.claims.p1).toBe("CAPTAIN");
-    expect(context.cabinSearchStatus?.claims.p2).toBe("CAPTAIN");
-  });
+  it.each(["CAPTAIN", "NAVIGATOR", "LIEUTENANT"] as const)(
+    "reserves %s for the first claimant when another player has stale state",
+    (role) => {
+      actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: "p1" });
+      actor.send({
+        type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
+        playerId: "p1",
+        role,
+      });
+      actor.send({
+        type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
+        playerId: "p2",
+        role,
+      });
+      expect(actor.getSnapshot().context.cabinSearchStatus?.claims).toEqual({
+        p1: role,
+      });
+      actor.send({
+        type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
+        playerId: "p2",
+        role: "CREW",
+      });
+      expect(actor.getSnapshot().context.cabinSearchStatus?.claims).toEqual({
+        p1: role,
+        p2: "CREW",
+      });
+    },
+  );
 
   it("should allow multiple crew members", () => {
     actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: "p1" });

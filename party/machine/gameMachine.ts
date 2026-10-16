@@ -19,6 +19,7 @@ import {
   isValidRoleCounts,
   ROLE_KEYS,
 } from "@/app/utils/role-utils";
+import { isCabinRoleClaimedByOther } from "./cabin-claims";
 import { MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
 import type { GameContext, GameEvent, Player, Role, RoleCounts } from "./types";
 
@@ -894,6 +895,15 @@ export const gameMachine = setup({
       if (
         event.type !== "CLAIM_CULT_CABIN_SEARCH_ROLE" ||
         !context.cabinSearchStatus
+      )
+        return {};
+
+      if (
+        isCabinRoleClaimedByOther(
+          context.cabinSearchStatus.claims,
+          event.playerId,
+          event.role,
+        )
       )
         return {};
 
