@@ -473,14 +473,14 @@ export default function GamePage() {
       )}
 
       {floggingReveal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-md animate-in fade-in duration-500">
-          <div className="w-full max-w-md p-6 flex flex-col items-center">
-            <h2 className="text-2xl font-bold text-white mb-8 text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-md animate-in fade-in duration-500">
+          <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 flex flex-col items-center">
+            <h2 className="text-2xl font-bold text-white mb-6 text-center shrink-0">
               {t("flogging.resultTitle")}
             </h2>
 
-            <div className="mb-8">
-              <div className="h-[400px] w-full">
+            <div className="mb-6 shrink-0">
+              <div className="w-full">
                 <div className="space-y-6">
                   <div className="flex flex-col items-center">
                     <Avatar
@@ -518,7 +518,7 @@ export default function GamePage() {
             <button
               type="button"
               onClick={clearFloggingReveal}
-              className="px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition-colors"
+              className="shrink-0 px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition-colors"
             >
               {t("actions.done")}
             </button>
