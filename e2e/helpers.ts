@@ -30,10 +30,9 @@ export const checkRoleVisible = async (
     return false;
   }
 
-  // Click 5 times (no delay needed)
-  for (let i = 0; i < 5; i++) {
-    await revealBtn.click();
-  }
+  // Send one rapid sequence so per-call tracing overhead cannot stretch the
+  // five clicks beyond the application's two-second reveal window.
+  await revealBtn.click({ clickCount: 5, delay: 50 });
 
   // Wait for the close button to appear (indicates reveal is complete)
   const closeBtn = page.getByRole("button", { name: /close|sulje/i });
@@ -66,10 +65,9 @@ export const withRoleRevealed = async <T>(
     return null;
   }
 
-  // Click 5 times (no delay needed)
-  for (let i = 0; i < 5; i++) {
-    await revealBtn.click();
-  }
+  // Send one rapid sequence so per-call tracing overhead cannot stretch the
+  // five clicks beyond the application's two-second reveal window.
+  await revealBtn.click({ clickCount: 5, delay: 50 });
 
   // Wait for the close button to appear (indicates reveal is complete)
   // Works for both standalone Dialog/Overlay and embedded RoleReveal components
