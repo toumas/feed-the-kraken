@@ -41,8 +41,8 @@ interface RootProps {
 function Root({ children, readyLabel, pendingLabel }: RootProps) {
   return (
     <ReadyCheckContext.Provider value={{ readyLabel, pendingLabel }}>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm animate-in fade-in duration-300">
-        <div className="w-full max-w-md bg-slate-900 border border-amber-900/50 rounded-2xl shadow-2xl p-6 animate-in zoom-in-95 duration-300">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-sm animate-in fade-in duration-300">
+        <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col overflow-y-auto bg-slate-900 border border-amber-900/50 rounded-2xl shadow-2xl p-6 animate-in zoom-in-95 duration-300">
           {children}
         </div>
       </div>
@@ -57,7 +57,7 @@ interface HeaderProps {
 
 function Header({ title }: HeaderProps) {
   return (
-    <div className="flex items-center gap-3 mb-6">
+    <div className="flex items-center gap-3 mb-6 shrink-0">
       <Eye className="w-8 h-8 text-amber-500" />
       <h2 className="text-xl font-bold text-white">{title}</h2>
     </div>
@@ -70,7 +70,7 @@ interface DescriptionProps {
 }
 
 function Description({ children }: DescriptionProps) {
-  return <p className="text-slate-300 mb-6">{children}</p>;
+  return <p className="text-slate-300 mb-6 shrink-0">{children}</p>;
 }
 
 // --- PlayerList ---
@@ -80,7 +80,9 @@ interface PlayerListProps {
 
 function PlayerList({ children }: PlayerListProps) {
   return (
-    <div className="space-y-2 mb-8 max-h-60 overflow-y-auto">{children}</div>
+    <div className="space-y-2 mb-8 max-h-60 min-h-0 overflow-y-auto">
+      {children}
+    </div>
   );
 }
 
@@ -123,7 +125,11 @@ interface WaitingTextProps {
 }
 
 function WaitingText({ children }: WaitingTextProps) {
-  return <p className="text-center text-slate-500 italic mb-4">{children}</p>;
+  return (
+    <p className="text-center text-slate-500 italic mb-4 shrink-0">
+      {children}
+    </p>
+  );
 }
 
 // --- Actions ---
@@ -132,7 +138,7 @@ interface ActionsProps {
 }
 
 function Actions({ children }: ActionsProps) {
-  return <div className="flex flex-col gap-3">{children}</div>;
+  return <div className="flex flex-col gap-3 shrink-0">{children}</div>;
 }
 
 // --- ActionButtons ---

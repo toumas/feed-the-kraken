@@ -124,6 +124,32 @@ test("Eleven players complete rituals, original-cultist conversion, eliminations
       });
     });
 
+    await test.step("Keep eleven-player readiness usable in landscape", async () => {
+      await host.setViewportSize({ width: 932, height: 430 });
+      await host
+        .getByRole("button", { name: "Cult's Guns Stash", exact: true })
+        .click();
+      const cancel = host.getByRole("button", { name: "Cancel", exact: true });
+      await cancel.scrollIntoViewIfNeeded();
+      await host.screenshot({
+        path: `${evidenceDirectory}/landscape-readiness-${process.env.KRAKEN_LANDSCAPE_PHASE ?? "after"}.png`,
+        animations: "disabled",
+      });
+      await expect(cancel).toBeInViewport({ ratio: 1 });
+      await expect(
+        host.getByRole("heading", { name: "Cult's Guns Stash", exact: true }),
+      ).toBeInViewport({ ratio: 1 });
+      const lastPlayer = host
+        .locator(".max-h-60")
+        .getByText(name(10), { exact: true });
+      await lastPlayer.scrollIntoViewIfNeeded();
+      await expect(lastPlayer).toBeInViewport({ ratio: 1 });
+      await expect(cancel).toBeInViewport({ ratio: 1 });
+      await cancel.click();
+      await dismissResults();
+      await host.setViewportSize({ width: 430, height: 932 });
+    });
+
     await test.step("Explain why guns-stash readiness is blocked by an offline participant", async () => {
       await pages[10].close();
       await expect(
