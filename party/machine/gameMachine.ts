@@ -19,7 +19,10 @@ import {
   isValidRoleCounts,
   ROLE_KEYS,
 } from "@/app/utils/role-utils";
-import { isCabinRoleClaimedByOther } from "./cabin-claims";
+import {
+  isCabinRoleClaimedByOther,
+  isCabinSetupComplete,
+} from "./cabin-claims";
 import { MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
 import type { GameContext, GameEvent, Player, Role, RoleCounts } from "./types";
 
@@ -919,26 +922,21 @@ export const gameMachine = setup({
         };
       }
 
-      // Get active players (not eliminated, online)
-      const activePlayers = context.players.filter(
-        (p) => !p.isEliminated && p.isOnline,
-      );
+      return {
+        cabinSearchStatus: { ...context.cabinSearchStatus, claims: newClaims },
+      };
+    }),
 
-      // Check if all active players have claimed
-      const allClaimed = activePlayers.every((p) => newClaims[p.id]);
-
-      if (!allClaimed) {
-        // Not all players have claimed yet, just update claims
-        return {
-          cabinSearchStatus: {
-            ...context.cabinSearchStatus,
-            claims: newClaims,
-          },
-        };
-      }
+    resolveCabinSetup: assign(({ context }) => {
+      const status = context.cabinSearchStatus;
+      if (
+        status?.state !== "SETUP" ||
+        !isCabinSetupComplete(context.players, status.claims)
+      )
+        return {};
 
       // All players have claimed - validate role distribution
-      const claimValues = Object.values(newClaims);
+      const claimValues = Object.values(status.claims);
       const hasCaptain = claimValues.includes("CAPTAIN");
       const hasNavigator = claimValues.includes("NAVIGATOR");
       const hasLieutenant = claimValues.includes("LIEUTENANT");
@@ -952,8 +950,7 @@ export const gameMachine = setup({
 
         return {
           cabinSearchStatus: {
-            ...context.cabinSearchStatus,
-            claims: newClaims,
+            ...status,
             state: "CANCELLED" as const,
             cancellationReason: `Invalid role distribution|Missing required roles: ${missing.join(", ")}`,
           },
@@ -963,14 +960,15 @@ export const gameMachine = setup({
       // Valid distribution - transition to ACTIVE
       // Generate questions for all players
       const playerQuestions: Record<string, number> = {};
-      activePlayers.forEach((p) => {
-        playerQuestions[p.id] = Math.floor(Math.random() * 10);
-      });
+      context.players
+        .filter((p) => p.isOnline && !p.isEliminated)
+        .forEach((p) => {
+          playerQuestions[p.id] = Math.floor(Math.random() * 10);
+        });
 
       return {
         cabinSearchStatus: {
-          ...context.cabinSearchStatus,
-          claims: newClaims,
+          ...status,
           state: "ACTIVE" as const,
           startTime: Date.now(),
           endTime: Date.now() + 30000,
@@ -1725,12 +1723,15 @@ export const gameMachine = setup({
             setup: {
               on: {
                 CLAIM_CULT_CABIN_SEARCH_ROLE: {
-                  actions: "claimCabinSearchRole",
+                  actions: ["claimCabinSearchRole", "resolveCabinSetup"],
+                },
+                PLAYER_DISCONNECTED: {
+                  actions: ["playerDisconnected", "resolveCabinSetup"],
                 },
               },
               always: [
                 {
-                  // Transition to active when state becomes ACTIVE (set by claimCabinSearchRole action)
+                  // Transition to active when state becomes ACTIVE
                   guard: "cabinSearchActive",
                   target: "active",
                 },

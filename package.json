@@ -45,6 +45,7 @@
     "@cloudflare/workers-types": "^5.20261015.1",
     "@playwright/test": "^1.57.0",
     "@tailwindcss/postcss": "^4",
+    "@tanstack/oracles": "^0.0.7",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
@@ -55,10 +56,11 @@
     "@vitejs/plugin-react": "^5.1.1",
     "@vitest/coverage-v8": "^4.0.16",
     "babel-plugin-react-compiler": "1.0.0",
+    "fast-check": "^4.11.0",
     "jsdom": "^27.2.0",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^4.0.10",
+    "vitest": "^4.1.12",
     "wrangler": "^4.151.0"
   }
 }

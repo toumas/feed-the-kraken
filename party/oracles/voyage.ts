@@ -1,0 +1,126 @@
+import {
+  differs,
+  type GeneratedHistories,
+  type Observation,
+  pass,
+} from "@tanstack/oracles";
+import type { Arbitrary } from "fast-check";
+import { vi } from "vitest";
+import { createActor, SimulatedClock } from "xstate";
+import { gameMachine } from "../machine/gameMachine";
+
+export const decision =
+  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-12: ";
+export const id = (i: number) => `p${i}`;
+export const join = (playerId: string) => ({
+  type: "JOIN_LOBBY" as const,
+  playerId,
+  playerName: playerId,
+  playerPhoto: null,
+});
+type Actor = ReturnType<typeof createActor<typeof gameMachine>>;
+export type Observe = (checkpoint: string, value: unknown) => void;
+
+// Isolate each history. In particular, role shuffling and quiz selection must
+// not change a replay. Timers only advance when the driver advances the clock.
+export function voyage(
+  n: number,
+  manual: boolean,
+  observe: Observe,
+  run: (actor: Actor, clock: SimulatedClock) => void,
+  draw = 0.25,
+) {
+  const clock = new SimulatedClock();
+  const actor = createActor(gameMachine, { clock });
+  const random = vi.spyOn(Math, "random").mockReturnValue(draw);
+  actor.subscribe({ error: (error) => observe("error", String(error)) });
+  try {
+    actor.start();
+    actor.send({ ...join(id(0)), type: "CREATE_LOBBY", code: "TEST" });
+    for (let i = 1; i < n; i++) actor.send(join(id(i)));
+    if (manual)
+      actor.send({
+        type: "SET_ROLE_DISTRIBUTION_MODE",
+        playerId: id(0),
+        mode: "manual",
+      });
+    actor.send({ type: "START_GAME", playerId: id(0) });
+    run(actor, clock);
+  } catch (error) {
+    observe("error", String(error));
+  } finally {
+    actor.stop();
+    random.mockRestore();
+  }
+}
+
+export function histories<H>(
+  arbitrary: Arbitrary<H>,
+  cases: Record<string, H>,
+): GeneratedHistories<H> {
+  return {
+    arbitrary,
+    runs: 100,
+    fixedSeeds: [1212],
+    bases: 1,
+    states: Object.keys(cases),
+    constructed: Object.entries(cases).map(([name, value]) => ({
+      name,
+      enters: [name],
+      build: () => value,
+    })),
+  };
+}
+
+// Corrupt one public observation on a known clean history. The same check
+// that evaluates real traces must reject the wrong answer under this law.
+export function calibration(
+  law: string,
+  constructed: string,
+  checkpoint: string,
+  wrong: unknown,
+) {
+  return [
+    {
+      name: `incorrect ${checkpoint}`,
+      law,
+      history: { constructed },
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map((item) =>
+          item.checkpoint === checkpoint ? { checkpoint, value: wrong } : item,
+        ),
+    },
+  ];
+}
+export function check(
+  law: string,
+  trace: readonly Observation[],
+  checkpoint: string,
+  expected: unknown,
+) {
+  const errors = trace.filter((x) => x.checkpoint === "error");
+  return (
+    differs("error", law, errors, []) ??
+    differs(
+      checkpoint,
+      law,
+      trace.filter((x) => x.checkpoint === checkpoint).map((x) => x.value),
+      expected,
+    ) ??
+    pass
+  );
+}
+
+export function actorFailure(law: string, constructed: string) {
+  return [
+    {
+      name: "actor failure",
+      law,
+      history: { constructed },
+      corrupt: (trace: readonly Observation[]) => [
+        ...trace,
+        { checkpoint: "error", value: "failure" },
+      ],
+    },
+  ];
+}

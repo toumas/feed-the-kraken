@@ -1,4 +1,4 @@
-import type { CabinRole } from "./types";
+import type { CabinRole, Player } from "./types";
 
 export function isCabinRoleClaimedByOther(
   claims: Record<string, CabinRole>,
@@ -11,5 +11,15 @@ export function isCabinRoleClaimedByOther(
       ([claimantId, claimedRole]) =>
         claimantId !== playerId && claimedRole === role,
     )
+  );
+}
+
+// Offline officers retain their claims but only online survivors owe one.
+export function isCabinSetupComplete(
+  players: Player[],
+  claims: Record<string, CabinRole>,
+): boolean {
+  return players.every(
+    (p) => p.isEliminated || !p.isOnline || Object.hasOwn(claims, p.id),
   );
 }
