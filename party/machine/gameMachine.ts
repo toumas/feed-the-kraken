@@ -132,6 +132,8 @@ export const gameMachine = setup({
     },
     hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
     canJoinLobby: () => true,
+    hasInitialGameState: ({ context }) =>
+      context.initialGameState !== undefined,
     isExistingPlayer: ({ context, event }) =>
       event.type === "JOIN_LOBBY" &&
       context.players.some((player) => player.id === event.playerId),
@@ -1551,8 +1553,9 @@ export const gameMachine = setup({
           guard: "isExistingPlayer",
           actions: "addPlayer",
         },
-        // RESET_GAME should work from any playing state, not just idle
+        // An unfinished manual deal has no initial game state to restore.
         RESET_GAME: {
+          guard: "hasInitialGameState",
           target: ".idle",
           actions: "resetGame",
         },
