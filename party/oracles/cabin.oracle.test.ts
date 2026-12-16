@@ -178,6 +178,12 @@ for (const [field, statement, authority, wrong] of [
     "SETUP",
   ],
   [
+    "reason",
+    "For every cancelled setup the reason is a translation key: an invalid distribution names errors.invalidRoleDistribution and a cancel names who cancelled.",
+    "app/[lng]/game/page.tsx:364-373 and party/cult_cabin_search.test.ts:152-166",
+    "Invalid role distribution",
+  ],
+  [
     "timer",
     "For every search that starts, the quiz runs 30 seconds with no answers yet.",
     "party/machine/gameMachine.ts cultCabinSearch.active timer and party/cult_cabin_search.test.ts:253-290",
@@ -369,6 +375,11 @@ for (const [field, statement, authority, wrong] of [
     calibrations:
       field === "errors"
         ? actorFailure(law, "crew")
-        : calibration(law, "crew", checkpoint, wrong),
+        : calibration(
+            law,
+            field === "reason" ? "missing" : "crew",
+            checkpoint,
+            wrong,
+          ),
   });
 }

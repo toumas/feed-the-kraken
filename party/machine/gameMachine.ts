@@ -264,14 +264,15 @@ function resolveCabinSetup(
     return status;
 
   const claimed = Object.values(status.claims);
-  const missing = (["CAPTAIN", "NAVIGATOR", "LIEUTENANT"] as const)
-    .filter((role) => !claimed.includes(role))
-    .map((role) => role[0] + role.slice(1).toLowerCase());
-  if (missing.length)
+  if (
+    !["CAPTAIN", "NAVIGATOR", "LIEUTENANT"].every((role) =>
+      claimed.includes(role as CabinRole),
+    )
+  )
     return {
       ...status,
       state: "CANCELLED",
-      cancellationReason: `Invalid role distribution|Missing required roles: ${missing.join(", ")}`,
+      cancellationReason: "errors.invalidRoleDistribution",
     };
 
   // Generate questions for all players
