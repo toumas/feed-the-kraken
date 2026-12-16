@@ -474,7 +474,7 @@ describe("Cult Guns Stash Flow - XState", () => {
       expect(actor.getSnapshot().context.isGunsStashUsed).toBe(true);
 
       // Reset the game
-      actor.send({ type: "RESET_GAME" });
+      actor.send({ type: "RESET_GAME", playerId: "p1" });
       expect(actor.getSnapshot().context.isGunsStashUsed).toBe(false);
 
       vi.useRealTimers();

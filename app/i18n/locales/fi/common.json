@@ -301,6 +301,8 @@
     "lobbyAlreadyExists": "Aula on jo olemassa.",
     "lobbyNotFound": "Aulaa ei löytynyt.",
     "voyageAlreadyStarted": "Tämä matka on jo alkanut. Uudet pelaajat voivat liittyä, kun miehistö palaa aulaan.",
+    "seatTaken": "Toinen laite pitää jo tämän pelaajan paikkaa. Liity uudelleen samalta laitteelta, jolla liityit.",
+    "seatSecretRequired": "Selain ei pystynyt todistamaan paikkaasi. Lataa sivu uudelleen ja yritä uudestaan.",
     "onlyHostCanChangeMode": "Vain isäntä voi muuttaa roolien jakotapaa.",
     "cannotChangeModeAfterStart": "Jakotapaa ei voi muuttaa pelin alettua.",
     "roleSelectionCompleted": "Roolien valinta on jo päättynyt.",

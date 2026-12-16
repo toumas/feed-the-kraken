@@ -1,0 +1,75 @@
+import type { GameEvent } from "./machine/types";
+
+/** Which seat each connection holds, and the secret that claims each seat. */
+export interface Identity {
+  seats: Map<string, string>;
+  secrets: Map<string, string>;
+}
+
+export type Admission =
+  | { kind: "forward"; event: GameEvent }
+  | { kind: "reject"; error: string }
+  | { kind: "drop" };
+
+// Only the server reports connections coming and going.
+const SERVER_ONLY = new Set(["PLAYER_DISCONNECTED", "PLAYER_RECONNECTED"]);
+
+export function createIdentity(secrets: Record<string, string> = {}): Identity {
+  return { seats: new Map(), secrets: new Map(Object.entries(secrets)) };
+}
+
+/**
+ * Decide what the game receives for one client message. A player ID is
+ * public, so it never proves who sent a message: joining with the seat's
+ * secret binds the connection to a seat, and that seat is the sender of
+ * everything the connection sends afterwards.
+ */
+export function admit(
+  identity: Identity,
+  connectionId: string,
+  message: unknown,
+): Admission {
+  if (typeof message !== "object" || message === null) return { kind: "drop" };
+  const { secret, ...fields } = message as Record<string, unknown>;
+  const type = fields.type;
+  if (typeof type !== "string" || SERVER_ONLY.has(type))
+    return { kind: "drop" };
+
+  if (type === "CREATE_LOBBY" || type === "JOIN_LOBBY") {
+    const seat = fields.playerId;
+    if (typeof seat !== "string" || typeof secret !== "string" || !secret)
+      return { kind: "reject", error: "errors.seatSecretRequired" };
+    const known = identity.secrets.get(seat);
+    if (known !== undefined && known !== secret)
+      return { kind: "reject", error: "errors.seatTaken" };
+    identity.secrets.set(seat, secret);
+    identity.seats.set(connectionId, seat);
+    return { kind: "forward", event: fields as GameEvent };
+  }
+
+  const seat = identity.seats.get(connectionId);
+  if (!seat) return { kind: "drop" };
+  return {
+    kind: "forward",
+    event: {
+      ...fields,
+      playerId: seat,
+      ...("initiatorId" in fields ? { initiatorId: seat } : {}),
+    } as GameEvent,
+  };
+}
+
+/**
+ * Forget a closed connection. Returns the seat that went offline: a player may
+ * have several tabs open, and only the last one leaving makes them offline.
+ */
+export function release(
+  identity: Identity,
+  connectionId: string,
+): string | undefined {
+  const seat = identity.seats.get(connectionId);
+  identity.seats.delete(connectionId);
+  return seat && ![...identity.seats.values()].includes(seat)
+    ? seat
+    : undefined;
+}

@@ -22,7 +22,13 @@ async function connect(id, type = "JOIN_LOBBY") {
   });
   await waitFor(() => client.socket.readyState === 1);
   client.socket.send(
-    JSON.stringify({ type, playerId: id, playerName: id, playerPhoto: null }),
+    JSON.stringify({
+      type,
+      playerId: id,
+      playerName: id,
+      playerPhoto: null,
+      secret: `${id}-secret`,
+    }),
   );
   await waitFor(() =>
     client.snapshot?.context.players.some((p) => p.id === id),
@@ -49,9 +55,15 @@ try {
     );
     clients[1].socket.close();
     await connect("smoke-player-1");
-    hostClient.socket.send(
-      JSON.stringify({ type: "DENIAL_OF_COMMAND", playerId: "smoke-player-2" }),
-    );
+    // A player can only deny command for themselves.
+    clients
+      .find((c) => c.id === "smoke-player-2")
+      .socket.send(
+        JSON.stringify({
+          type: "DENIAL_OF_COMMAND",
+          playerId: "smoke-player-2",
+        }),
+      );
     await waitFor(() =>
       clients
         .filter((c) => c.socket.readyState === 1)

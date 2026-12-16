@@ -29,6 +29,7 @@ export function voyage(
   observe: Observe,
   run: (actor: Actor, clock: SimulatedClock) => void,
   draw = 0.25,
+  lobby = false,
 ) {
   const clock = new SimulatedClock();
   const actor = createActor(gameMachine, { clock });
@@ -44,7 +45,7 @@ export function voyage(
         playerId: id(0),
         mode: "manual",
       });
-    actor.send({ type: "START_GAME", playerId: id(0) });
+    if (!lobby) actor.send({ type: "START_GAME", playerId: id(0) });
     run(actor, clock);
   } catch (error) {
     observe("error", String(error));

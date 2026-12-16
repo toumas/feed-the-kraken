@@ -8,7 +8,7 @@
  * to ensure proper type inference.
  */
 
-import { assign, setup } from "xstate";
+import { and, assign, setup } from "xstate";
 import { QUIZ_QUESTIONS } from "@/app/data/quiz";
 import { isEligibleConversionTarget } from "@/app/utils/conversion-targets";
 import {
@@ -24,6 +24,7 @@ import {
   isCabinSetupComplete,
 } from "./cabin-claims";
 import { MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
+import { isPromptedPlayer } from "./prompts";
 import type { GameContext, GameEvent, Player, Role, RoleCounts } from "./types";
 
 // =============================================================================
@@ -125,11 +126,11 @@ export const gameMachine = setup({
     events: {} as GameEvent,
   },
   guards: {
-    isHost: ({ context, event }) => {
-      if (!("playerId" in event)) return false;
-      const player = context.players.find((p) => p.id === event.playerId);
-      return player?.isHost === true;
-    },
+    // The server sets playerId on every client event to the sending seat.
+    isHost: ({ context, event }) =>
+      context.players.some(
+        (p) => p.isHost && p.id === (event as { playerId?: string }).playerId,
+      ),
     hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
     canJoinLobby: () => true,
     hasInitialGameState: ({ context }) =>
@@ -262,6 +263,7 @@ export const gameMachine = setup({
       const remaining = context.players.filter((p) => p.id !== event.playerId);
       return remaining.length === 0;
     },
+    isPromptedPlayer: ({ context, event }) => isPromptedPlayer(context, event),
     isConfirmed: ({ event }) => {
       if (!("confirmed" in event)) return false;
       return event.confirmed === true;
@@ -1503,7 +1505,7 @@ export const gameMachine = setup({
               actions: "updateProfile",
             },
             ADD_BOT: {
-              guard: "canJoinLobby",
+              guard: and(["isHost", "canJoinLobby"]),
               actions: "addBot",
             },
             SET_ROLE_DISTRIBUTION_MODE: {
@@ -1555,7 +1557,7 @@ export const gameMachine = setup({
         },
         // An unfinished manual deal has no initial game state to restore.
         RESET_GAME: {
-          guard: "hasInitialGameState",
+          guard: and(["isHost", "hasInitialGameState"]),
           target: ".idle",
           actions: "resetGame",
         },
@@ -1682,11 +1684,12 @@ export const gameMachine = setup({
           on: {
             CABIN_SEARCH_RESPONSE: [
               {
-                guard: "isConfirmed",
+                guard: and(["isPromptedPlayer", "isConfirmed"]),
                 target: "idle",
                 actions: ["completeCaptainCabinSearch"],
               },
               {
+                guard: "isPromptedPlayer",
                 target: "idle",
                 actions: [
                   "cancelCaptainCabinSearch",
@@ -1701,11 +1704,12 @@ export const gameMachine = setup({
           on: {
             FLOGGING_CONFIRMATION_RESPONSE: [
               {
-                guard: "isConfirmed",
+                guard: and(["isPromptedPlayer", "isConfirmed"]),
                 target: "idle",
                 actions: ["executeFlogging"],
               },
               {
+                guard: "isPromptedPlayer",
                 target: "idle",
                 actions: "clearFloggingStatus",
               },
@@ -1810,11 +1814,12 @@ export const gameMachine = setup({
           on: {
             FEED_THE_KRAKEN_RESPONSE: [
               {
-                guard: "isConfirmed",
+                guard: and(["isPromptedPlayer", "isConfirmed"]),
                 target: "idle",
                 actions: ["executeFeedTheKraken"],
               },
               {
+                guard: "isPromptedPlayer",
                 target: "idle",
                 actions: "cancelFeedTheKraken",
               },
@@ -1826,11 +1831,12 @@ export const gameMachine = setup({
           on: {
             OFF_WITH_TONGUE_RESPONSE: [
               {
-                guard: "isConfirmed",
+                guard: and(["isPromptedPlayer", "isConfirmed"]),
                 target: "idle",
                 actions: ["executeOffWithTongue"],
               },
               {
+                guard: "isPromptedPlayer",
                 target: "idle",
                 actions: "clearOffWithTongueStatus",
               },

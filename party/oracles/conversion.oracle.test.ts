@@ -208,6 +208,7 @@ for (const [field, statement, authority] of [
           });
           actor.send({
             type: "CABIN_SEARCH_RESPONSE",
+            playerId: id(10),
             searcherId: id(0),
             confirmed: true,
           });

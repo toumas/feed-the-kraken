@@ -64,6 +64,7 @@ describe("Off With The Tongue - XState", () => {
     });
     actor.send({
       type: "OFF_WITH_TONGUE_RESPONSE",
+      playerId: "player_2",
       captainId: "captain",
       confirmed: true,
     });
@@ -81,6 +82,7 @@ describe("Off With The Tongue - XState", () => {
     });
     actor.send({
       type: "OFF_WITH_TONGUE_RESPONSE",
+      playerId: "player_2",
       captainId: "captain",
       confirmed: false,
     });
@@ -104,6 +106,7 @@ describe("Off With The Tongue - XState", () => {
     });
     actor.send({
       type: "OFF_WITH_TONGUE_RESPONSE",
+      playerId: "player_2",
       captainId: "captain",
       confirmed: true,
     });
@@ -137,6 +140,7 @@ describe("Off With The Tongue - XState", () => {
     });
     actor.send({
       type: "OFF_WITH_TONGUE_RESPONSE",
+      playerId: "player_2",
       captainId: "captain",
       confirmed: true,
     });

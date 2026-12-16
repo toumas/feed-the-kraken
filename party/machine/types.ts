@@ -205,7 +205,7 @@ export type KickPlayerEvent = {
   playerId: string; // Host performing the kick
   targetPlayerId: string; // Player being kicked
 };
-export type AddBotEvent = { type: "ADD_BOT" };
+export type AddBotEvent = { type: "ADD_BOT"; playerId: string };
 export type SetRoleDistributionModeEvent = {
   type: "SET_ROLE_DISTRIBUTION_MODE";
   playerId: string;
@@ -246,6 +246,7 @@ export type CabinSearchRequestEvent = {
 };
 export type CabinSearchResponseEvent = {
   type: "CABIN_SEARCH_RESPONSE";
+  playerId: string;
   searcherId: string;
   confirmed: boolean;
 };
@@ -256,6 +257,7 @@ export type FloggingRequestEvent = {
 };
 export type FloggingConfirmationResponseEvent = {
   type: "FLOGGING_CONFIRMATION_RESPONSE";
+  playerId: string;
   hostId: string;
   confirmed: boolean;
 };
@@ -330,6 +332,7 @@ export type FeedTheKrakenRequestEvent = {
 };
 export type FeedTheKrakenResponseEvent = {
   type: "FEED_THE_KRAKEN_RESPONSE";
+  playerId: string;
   captainId: string;
   confirmed: boolean;
 };
@@ -342,12 +345,13 @@ export type OffWithTongueRequestEvent = {
 };
 export type OffWithTongueResponseEvent = {
   type: "OFF_WITH_TONGUE_RESPONSE";
+  playerId: string;
   captainId: string;
   confirmed: boolean;
 };
 
 // Game management events
-export type ResetGameEvent = { type: "RESET_GAME" };
+export type ResetGameEvent = { type: "RESET_GAME"; playerId: string };
 export type BackToLobbyEvent = { type: "BACK_TO_LOBBY"; playerId: string };
 
 // Internal events

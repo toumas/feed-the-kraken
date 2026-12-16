@@ -98,6 +98,7 @@ describe("Feed the Kraken - XState", () => {
     });
     actor.send({
       type: "FEED_THE_KRAKEN_RESPONSE",
+      playerId: targetPlayerId,
       captainId: "captain",
       confirmed: true,
     });
@@ -137,6 +138,7 @@ describe("Feed the Kraken - XState", () => {
       });
       actor.send({
         type: "FEED_THE_KRAKEN_RESPONSE",
+        playerId: cultLeaderPlayerId,
         captainId: "captain",
         confirmed: true,
       });
@@ -170,6 +172,7 @@ describe("Feed the Kraken - XState", () => {
     });
     actor.send({
       type: "FEED_THE_KRAKEN_RESPONSE",
+      playerId: "sailor",
       captainId: "captain",
       confirmed: false,
     });

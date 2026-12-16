@@ -329,7 +329,7 @@ describe("Cult Cabin Search Flow - XState", () => {
       expect(actor.getSnapshot().context.isCultCabinSearchUsed).toBe(true);
 
       // Reset the game
-      actor.send({ type: "RESET_GAME" });
+      actor.send({ type: "RESET_GAME", playerId: "p1" });
       expect(actor.getSnapshot().context.isCultCabinSearchUsed).toBe(false);
 
       vi.useRealTimers();

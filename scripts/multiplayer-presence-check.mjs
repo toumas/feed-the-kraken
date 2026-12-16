@@ -20,7 +20,13 @@ async function connect(id, playerId, type = "JOIN_LOBBY") {
   });
   await waitFor(() => client.socket.readyState === 1);
   client.socket.send(
-    JSON.stringify({ type, playerId, playerName: playerId, playerPhoto: null }),
+    JSON.stringify({
+      type,
+      playerId,
+      playerName: playerId,
+      playerPhoto: null,
+      secret: `${playerId}-secret`,
+    }),
   );
   await waitFor(() =>
     client.snapshot?.context.players.some((p) => p.id === playerId),

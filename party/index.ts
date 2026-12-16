@@ -12,7 +12,9 @@ import {
   Server,
 } from "partyserver";
 import { type Actor, createActor, type Snapshot } from "xstate";
+import { admit, createIdentity, release } from "./identity";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
+import { denialNotice } from "./machine/prompts";
 import { migratePersistedSnapshot } from "./snapshot";
 
 // =============================================================================
@@ -28,14 +30,19 @@ export class GameServer extends Server<Env> {
   private gameActor: Actor<typeof gameMachine> | null = null;
 
   /**
-   * Map connection ID to player ID for connection management
+   * Which seat each connection holds
    */
-  private connectionToPlayer = new Map<string, string>();
+  private identity = createIdentity();
 
   /**
    * Initialize the server and restore state from storage
    */
   async onStart() {
+    // Seat secrets live outside the game state, which every client receives.
+    this.identity = createIdentity(
+      (await this.ctx.storage.get<Record<string, string>>("seatSecrets")) ?? {},
+    );
+
     // Try to restore persisted snapshot from storage
     const persistedSnapshot =
       await this.ctx.storage.get<Snapshot<unknown>>("gameSnapshot");
@@ -81,14 +88,8 @@ export class GameServer extends Server<Env> {
    * Handle client disconnection
    */
   async onClose(conn: Connection) {
-    const playerId = this.connectionToPlayer.get(conn.id);
+    const playerId = release(this.identity, conn.id);
     if (!playerId) return;
-
-    this.connectionToPlayer.delete(conn.id);
-
-    // A player may have several tabs open. Only the final connection leaving
-    // makes the player offline.
-    if (Array.from(this.connectionToPlayer.values()).includes(playerId)) return;
 
     // Send disconnect event to the machine
     if (this.gameActor) {
@@ -137,31 +138,39 @@ export class GameServer extends Server<Env> {
         }
       }
 
-      // Track player-connection mapping for connection events
-      if (
-        (data.type === "CREATE_LOBBY" || data.type === "JOIN_LOBBY") &&
-        "playerId" in data
-      ) {
-        this.connectionToPlayer.set(sender.id, data.playerId);
+      const admission = admit(this.identity, sender.id, data);
+      if (admission.kind === "drop") return;
+      if (admission.kind === "reject") {
+        sender.send(
+          JSON.stringify({
+            type: "ERROR",
+            message: admission.error,
+            joinRejected: true,
+          }),
+        );
+        return;
       }
+      const event = admission.event;
+      if (event.type === "CREATE_LOBBY" || event.type === "JOIN_LOBBY")
+        this.ctx.storage
+          .put("seatSecrets", Object.fromEntries(this.identity.secrets))
+          .catch((error) => console.error("Error persisting seats:", error));
+      // Read the open prompt before the answer closes it.
+      const notice = denialNotice(this.gameActor.getSnapshot().context, event);
 
       // Inject room code for CREATE_LOBBY events
-      if (data.type === "CREATE_LOBBY") {
+      if (event.type === "CREATE_LOBBY") {
         this.gameActor.send({
-          ...data,
+          ...event,
           code: this.name.toUpperCase(),
         });
-      } else if (data.type === "FLOGGING_REQUEST") {
-        const playerId = this.connectionToPlayer.get(sender.id);
-        if (!playerId) return;
-        this.gameActor.send({ ...data, playerId });
-      } else if (data.type === "CLAIM_CULT_CABIN_SEARCH_ROLE") {
+      } else if (event.type === "CLAIM_CULT_CABIN_SEARCH_ROLE") {
         // Players who have lost their tongue cannot claim Captain in Cult Cabin Search
         const snapshot = this.gameActor.getSnapshot();
         const player = snapshot.context.players.find(
-          (p) => p.id === data.playerId,
+          (p) => p.id === event.playerId,
         );
-        if (data.role === "CAPTAIN" && player?.hasTongue === false) {
+        if (event.role === "CAPTAIN" && player?.hasTongue === false) {
           sender.send(
             JSON.stringify({
               type: "ERROR",
@@ -170,14 +179,14 @@ export class GameServer extends Server<Env> {
           );
           return;
         }
-        this.gameActor.send(data);
+        this.gameActor.send(event);
       } else {
         // Forward other events directly to the XState actor
-        this.gameActor.send(data);
+        this.gameActor.send(event);
       }
 
       // For game start, also send GAME_STARTED message for backward compatibility
-      if (data.type === "START_GAME") {
+      if (event.type === "START_GAME") {
         const snapshot = this.gameActor.getSnapshot();
         this.broadcast(
           JSON.stringify({
@@ -187,105 +196,13 @@ export class GameServer extends Server<Env> {
         );
       }
 
-      // Send targeted FLOGGING_CONFIRMATION_REQUEST to target player
-      // Send targeted FLOGGING_CONFIRMATION_REQUEST to target player
-      // MOVED TO STATE DERIVATION - REMOVED IMPERATIVE MESSAGE
-      if (data.type === "FLOGGING_REQUEST") {
-        // No-op: client derives prompt from state
-      }
-
-      // Handle FLOGGING_CONFIRMATION_RESPONSE - send reveal/denied to host
-      if (data.type === "FLOGGING_CONFIRMATION_RESPONSE") {
-        const targetPlayerId = this.connectionToPlayer.get(sender.id);
-        const { hostId, confirmed } = data;
-
-        // Find host's connection
-        const hostConnection = Array.from(this.getConnections()).find(
-          (conn) => this.connectionToPlayer.get(conn.id) === hostId,
-        );
-
-        if (hostConnection && targetPlayerId) {
-          if (confirmed) {
-            // STATE DERIVATION HANDLES REVEAL - REMOVED IMPERATIVE MESSAGE
-          } else {
-            hostConnection.send(
-              JSON.stringify({
-                type: "ERROR",
-                message: "errors.floggingDenied",
-              }),
+      // Tell the asker when the prompted player declines.
+      if (notice)
+        for (const conn of this.getConnections())
+          if (this.identity.seats.get(conn.id) === notice.to)
+            conn.send(
+              JSON.stringify({ type: "ERROR", message: notice.message }),
             );
-          }
-        }
-      }
-
-      // Send targeted CABIN_SEARCH_PROMPT to target player
-      // Send targeted CABIN_SEARCH_PROMPT to target player
-      // MOVED TO STATE DERIVATION - REMOVED IMPERATIVE MESSAGE
-      if (data.type === "CABIN_SEARCH_REQUEST") {
-        // No-op: client derives prompt from state
-      }
-
-      // Handle CABIN_SEARCH_RESPONSE - send result/denied to searcher
-      if (data.type === "CABIN_SEARCH_RESPONSE") {
-        const targetPlayerId = this.connectionToPlayer.get(sender.id);
-        const { searcherId, confirmed } = data;
-
-        // Find searcher's connection
-        const searcherConnection = Array.from(this.getConnections()).find(
-          (conn) => this.connectionToPlayer.get(conn.id) === searcherId,
-        );
-
-        if (searcherConnection && targetPlayerId) {
-          if (confirmed) {
-            // STATE DERIVATION HANDLES RESULT - REMOVED IMPERATIVE MESSAGE
-          } else {
-            searcherConnection.send(
-              JSON.stringify({
-                type: "ERROR",
-                message: "errors.cabinSearchDenied",
-              }),
-            );
-          }
-        }
-      }
-
-      // Handle OFF_WITH_TONGUE_RESPONSE - send denied to captain
-      if (data.type === "OFF_WITH_TONGUE_RESPONSE") {
-        const { captainId, confirmed } = data;
-
-        // Find captain's connection
-        const captainConnection = Array.from(this.getConnections()).find(
-          (conn) => this.connectionToPlayer.get(conn.id) === captainId,
-        );
-
-        if (captainConnection && !confirmed) {
-          captainConnection.send(
-            JSON.stringify({
-              type: "ERROR",
-              message: "errors.offWithTongueDenied",
-            }),
-          );
-        }
-      }
-
-      // Handle FEED_THE_KRAKEN_RESPONSE - send denied to captain
-      if (data.type === "FEED_THE_KRAKEN_RESPONSE") {
-        const { captainId, confirmed } = data;
-
-        // Find captain's connection
-        const captainConnection = Array.from(this.getConnections()).find(
-          (conn) => this.connectionToPlayer.get(conn.id) === captainId,
-        );
-
-        if (captainConnection && !confirmed) {
-          captainConnection.send(
-            JSON.stringify({
-              type: "ERROR",
-              message: "errors.feedTheKrakenDenied",
-            }),
-          );
-        }
-      }
     } catch (error) {
       console.error("Error handling message:", error);
       sender.send(

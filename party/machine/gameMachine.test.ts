@@ -88,7 +88,7 @@ describe("XState Game Machine", () => {
 
       expect(actor.getSnapshot().context.players).toHaveLength(12);
 
-      actor.send({ type: "ADD_BOT" });
+      actor.send({ type: "ADD_BOT", playerId: "host_1" });
       expect(actor.getSnapshot().context.players).toHaveLength(13);
 
       actor.send({
@@ -696,6 +696,7 @@ describe("XState Game Machine", () => {
       actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: "player_1" });
       actor.send({
         type: "FLOGGING_CONFIRMATION_RESPONSE",
+        playerId: "player_1",
         hostId: "host_1",
         confirmed: true,
       });
@@ -711,6 +712,7 @@ describe("XState Game Machine", () => {
       actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: "player_1" });
       actor.send({
         type: "FLOGGING_CONFIRMATION_RESPONSE",
+        playerId: "player_1",
         hostId: "host_1",
         confirmed: false,
       });
@@ -750,6 +752,7 @@ describe("XState Game Machine", () => {
         actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: targetId });
         actor.send({
           type: "FLOGGING_CONFIRMATION_RESPONSE",
+          playerId: targetId,
           hostId: "host_1",
           confirmed: true,
         });
@@ -815,6 +818,7 @@ describe("XState Game Machine", () => {
       });
       actor.send({
         type: "CABIN_SEARCH_RESPONSE",
+        playerId: "player_1",
         searcherId: "host_1",
         confirmed: true,
       });
@@ -838,6 +842,7 @@ describe("XState Game Machine", () => {
       // Target denies the search
       actor.send({
         type: "CABIN_SEARCH_RESPONSE",
+        playerId: "player_1",
         searcherId: "host_1",
         confirmed: false,
       });
@@ -866,6 +871,7 @@ describe("XState Game Machine", () => {
       // Target denies
       actor.send({
         type: "CABIN_SEARCH_RESPONSE",
+        playerId: "player_1",
         searcherId: "host_1",
         confirmed: false,
       });
@@ -1039,7 +1045,7 @@ describe("XState Game Machine", () => {
       expect(context.floggingStatus?.targetPlayerId).toBe("player_1");
 
       // Reset the game
-      actor.send({ type: "RESET_GAME" });
+      actor.send({ type: "RESET_GAME", playerId: "host_1" });
 
       // floggingStatus should be cleared - this was the bug!
       context = actor.getSnapshot().context;
@@ -1395,7 +1401,7 @@ describe("XState Game Machine", () => {
         expect(snapshot.context.cabinSearchCount).toBe(0);
 
         // Send RESET_GAME
-        actor.send({ type: "RESET_GAME" });
+        actor.send({ type: "RESET_GAME", playerId: "host_1" });
         const afterReset = actor.getSnapshot();
 
         // Verify all flags and counts are reset

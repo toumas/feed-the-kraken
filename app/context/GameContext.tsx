@@ -173,6 +173,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return `player_${Math.random().toString(36).substr(2, 9)}`;
   });
 
+  // Proves this browser's claim to its seat. Unlike the player ID, the server
+  // never shares it with other players.
+  const mySecretRef = useRef<string>("");
+  if (!mySecretRef.current && typeof window !== "undefined") {
+    mySecretRef.current =
+      localStorage.getItem("kraken_player_secret") ?? crypto.randomUUID();
+    localStorage.setItem("kraken_player_secret", mySecretRef.current);
+  }
+
   const [myPhoto, setMyPhoto] = useState<string | null>(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem("kraken_player_photo");
@@ -728,6 +737,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           playerId: myPlayerIdRef.current,
           playerName: myNameRef.current || tRef.current("lobby.newSailor"),
           playerPhoto: myPhotoRef.current,
+          secret: mySecretRef.current,
         }),
       );
       // Reset to JOIN for subsequent reconnects

@@ -301,6 +301,8 @@
     "lobbyAlreadyExists": "Lobby already exists.",
     "lobbyNotFound": "Lobby not found.",
     "voyageAlreadyStarted": "This voyage has already started. New players can join when the crew returns to the lobby.",
+    "seatTaken": "Another device already holds this player's seat. Rejoin from the device you joined with.",
+    "seatSecretRequired": "This browser could not prove its seat. Reload the page and try again.",
     "onlyHostCanChangeMode": "Only the host can change role distribution mode.",
     "cannotChangeModeAfterStart": "Cannot change mode after the game has started.",
     "roleSelectionCompleted": "Role selection has already completed.",

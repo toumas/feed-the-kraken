@@ -130,7 +130,8 @@ for (const [field, statement, authority] of [
           if (event === "return")
             actor.send({ type: "PLAYER_DISCONNECTED", playerId });
           if (event === field) observe("before", deal());
-          if (event === "reset") actor.send({ type: "RESET_GAME" });
+          if (event === "reset")
+            actor.send({ type: "RESET_GAME", playerId: id(0) });
           else actor.send(join(event === "late" ? "late" : playerId));
           if (event === field) observe("after", deal());
           if (manual) {
