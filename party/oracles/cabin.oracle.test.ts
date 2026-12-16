@@ -35,21 +35,27 @@ import {
 } from "./voyage";
 
 const roles = ["CAPTAIN", "NAVIGATOR", "LIEUTENANT", "CREW"] as const;
-const arbitrary = fc.array(
-  fc.tuple(
-    fc.integer({ min: 0, max: 4 }),
-    fc.constantFrom(...roles, "away" as const, "back" as const),
+type Action = CabinRole | "away" | "back" | "cancel";
+type Steps = Array<[number, Action]>;
+// `out` is a seat eliminated before the search starts.
+type History = { out: number | null; steps: Steps };
+const arbitrary: fc.Arbitrary<History> = fc.record({
+  out: fc.option(fc.integer({ min: 0, max: 4 }), { nil: null }),
+  steps: fc.array(
+    fc.tuple(
+      fc.integer({ min: 0, max: 4 }),
+      fc.constantFrom<Action>(...roles, "away", "back", "cancel"),
+    ),
+    { maxLength: 18 },
   ),
-  { maxLength: 18 },
-);
-type History = Array<[number, CabinRole | "away" | "back"]>;
-const officers: History = [
+});
+const officers: Steps = [
   [0, "CAPTAIN"],
   [1, "NAVIGATOR"],
   [2, "LIEUTENANT"],
 ];
-const ready: History = [...officers, [3, "CREW"]];
-const cases: Record<string, History> = {
+const ready: Steps = [...officers, [3, "CREW"]];
+const sequences: Record<string, Steps> = {
   crew: [...ready, [4, "CREW"]],
   last: [...ready, [4, "away"]],
   early: [...officers, [4, "away"], [3, "CREW"]],
@@ -79,15 +85,44 @@ const cases: Record<string, History> = {
     [4, "CREW"],
   ],
   returned: [[4, "away"], [4, "back"], ...ready],
+  // The last claim completes the setup and duplicates an officer.
+  closing: [...ready, [4, "LIEUTENANT"]],
+  cancel: [...officers, [3, "cancel"]],
 };
-// Reduce to legal events using the plan alone. Never send a claim from an
-// offline seat or issue another setup command after completion.
-function plan(history: History) {
-  const online = new Set([0, 1, 2, 3, 4]);
+const cases: Record<string, History> = {
+  ...Object.fromEntries(
+    Object.entries(sequences).map(([name, steps]) => [
+      name,
+      { out: null, steps },
+    ]),
+  ),
+  eliminated: { out: 4, steps: ready },
+  // An eliminated seat's claim is not sent; the four survivors decide.
+  survivors: { out: 3, steps: [...officers, [4, "CREW"]] },
+};
+const invalid = "errors.invalidRoleDistribution";
+// Reduce to legal events using the plan alone. Never send an event from an
+// eliminated seat, a claim from an offline seat, or another setup command
+// after completion.
+function plan({ out, steps: history }: History) {
+  const online = new Set([0, 1, 2, 3, 4].filter((seat) => seat !== out));
   const claims = new Map<string, CabinRole>();
   const steps = [];
   for (const [seat, action] of history) {
     const playerId = id(seat);
+    if (seat === out) continue;
+    if (action === "cancel") {
+      steps.push({
+        playerId,
+        action,
+        claims: Object.fromEntries(claims),
+        phase: ["CANCELLED", "idle"],
+        duplicate: false,
+        reason: `actions.cancelledByPlayer|name:${playerId}`,
+        timer: undefined,
+      });
+      break;
+    }
     if (action === "back") online.add(seat);
     else if (action === "away") online.delete(seat);
     else if (online.has(seat)) claims.set(playerId, action);
@@ -115,6 +150,8 @@ function plan(history: History) {
             : "setup",
       ],
       duplicate,
+      reason: phase === "CANCELLED" ? invalid : undefined,
+      timer: phase === "ACTIVE" ? [30000, {}] : undefined,
     });
     if (phase !== "SETUP") break;
   }
@@ -141,6 +178,18 @@ for (const [field, statement, authority, wrong] of [
     "SETUP",
   ],
   [
+    "timer",
+    "For every search that starts, the quiz runs 30 seconds with no answers yet.",
+    "party/machine/gameMachine.ts cultCabinSearch.active timer and party/cult_cabin_search.test.ts:253-290",
+    [0, {}],
+  ],
+  [
+    "start",
+    "For every search, setup begins empty and names who started it; a cancelled search leaves the search unused and can start again.",
+    "party/cult_cabin_search.test.ts:152-166 and 245-251",
+    ["SETUP", "p0", {}, true],
+  ],
+  [
     "errors",
     "For every valid setup sequence no event throws.",
     "party/cult_cabin_search.test.ts:48-192",
@@ -155,21 +204,32 @@ for (const [field, statement, authority, wrong] of [
       "party/machine/cabin-claims.ts",
       "party/machine/gameMachine.ts#cabinSearchActive",
       "party/machine/gameMachine.ts#cabinSearchCancelled",
+      "party/machine/gameMachine.ts#startCultCabinSearch",
+      "party/machine/gameMachine.ts#claimCabinSearchRole",
+      "party/machine/gameMachine.ts#resolveCabinSetup",
+      "party/machine/gameMachine.ts#cancelCabinSearch",
     ],
     law: {
       statement,
       authority,
-      limits: "Five players during setup, excluding quiz answers.",
+      limits:
+        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled. Excludes quiz questions and answers, the search's completion and the timer's expiry.",
     },
     histories: histories(arbitrary, cases),
     reached: (history) => {
       const reached = new Set<string>();
       const steps = plan(history);
+      if (history.out !== null) {
+        reached.add("eliminated");
+        if (steps.some((step) => step.phase[0] === "ACTIVE"))
+          reached.add("survivors");
+      }
       const away = new Set<string>();
       for (const [index, step] of steps.entries()) {
         const { playerId, action, claims, duplicate, phase } = step;
         const prior = steps[index - 1]?.claims[playerId];
-        if (action === "away") {
+        if (action === "cancel") reached.add("cancel");
+        else if (action === "away") {
           away.add(playerId);
           if (prior) reached.add("reserved");
           if (phase[0] === "ACTIVE") reached.add("last");
@@ -177,10 +237,16 @@ for (const [field, statement, authority, wrong] of [
           if (away.delete(playerId)) reached.add("returned");
         } else {
           if (prior) reached.add(prior === action ? "repeat" : "changed");
-          if (duplicate)
+          if (duplicate) {
             reached.add(
               action === "NAVIGATOR" ? "conflict" : action.toLowerCase(),
             );
+            if (
+              Object.keys(claims).length ===
+              5 - (history.out === null ? 0 : 1)
+            )
+              reached.add("closing");
+          }
           if (phase[0] === "ACTIVE" && away.size) reached.add("early");
           if (Object.values(claims).filter((r) => r === "CREW").length >= 2)
             reached.add("crew");
@@ -189,11 +255,37 @@ for (const [field, statement, authority, wrong] of [
       }
       return reached;
     },
-    model: (h) =>
-      field === "errors" ? [] : plan(h).map((step) => step[field]),
+    model: (h) => {
+      if (field === "errors") return [];
+      const steps = plan(h);
+      if (field === "start")
+        return [
+          ["SETUP", id(0), {}, false],
+          ...(steps.at(-1)?.action === "cancel"
+            ? [["SETUP", id(1), {}, false]]
+            : []),
+        ];
+      return steps.map((step) => step[field]);
+    },
     driver(h, observe) {
       voyage(5, false, observe, (actor) => {
-        actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: id(0) });
+        if (h.out !== null)
+          actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(h.out) });
+        const start = (seat: number) => {
+          actor.send({
+            type: "START_CULT_CABIN_SEARCH",
+            initiatorId: id(seat),
+          });
+          const { cabinSearchStatus: status, isCultCabinSearchUsed } =
+            actor.getSnapshot().context;
+          observe("start", [
+            status?.state,
+            status?.initiatorId,
+            status?.claims,
+            isCultCabinSearchUsed,
+          ]);
+        };
+        start(0);
         if (field === "errors") {
           const saved = actor.getPersistedSnapshot() as ReturnType<
             typeof actor.getPersistedSnapshot
@@ -223,7 +315,9 @@ for (const [field, statement, authority, wrong] of [
           }
         }
         for (const { playerId, action } of plan(h)) {
-          if (action === "away" || action === "back")
+          if (action === "cancel")
+            actor.send({ type: "CANCEL_CULT_CABIN_SEARCH", playerId });
+          else if (action === "away" || action === "back")
             actor.send({
               type:
                 action === "away"
@@ -251,8 +345,23 @@ for (const [field, statement, authority, wrong] of [
           observe(
             "duplicate",
             status?.state === "CANCELLED" &&
-              status.cancellationReason === "errors.invalidRoleDistribution",
+              status.cancellationReason === invalid &&
+              action !== "cancel" &&
+              new Set(Object.values(status.claims).filter((r) => r !== "CREW"))
+                .size !==
+                Object.values(status.claims).filter((r) => r !== "CREW").length,
           );
+          observe("reason", status?.cancellationReason);
+          observe(
+            "timer",
+            status?.state === "ACTIVE"
+              ? [
+                  (status.endTime ?? 0) - (status.startTime ?? 0),
+                  status.playerAnswers,
+                ]
+              : undefined,
+          );
+          if (action === "cancel") start(1);
         }
       });
     },

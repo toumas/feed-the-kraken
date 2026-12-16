@@ -41,14 +41,19 @@ import {
 
 const seat = fc.integer({ min: 0, max: 10 });
 const arbitrary = fc.record({
+  leader: fc.integer({ min: 0, max: 8 }),
+  initiator: fc.integer({ min: 0, max: 10 }).filter((seat) => seat !== 9),
+  dead: fc.boolean(),
   first: fc.integer({ min: 1, max: 8 }),
   picks: fc.array(fc.tuple(seat, seat), { maxLength: 8 }),
   draw: fc.integer({ min: 0, max: 99 }),
 });
 type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;
+const at = { leader: 0, initiator: 0, dead: false };
 const cases: Record<string, History> = {
-  valid: { first: 1, picks: [[0, 2]], draw: 0 },
+  valid: { ...at, first: 1, picks: [[0, 2]], draw: 0 },
   sameTarget: {
+    ...at,
     first: 1,
     picks: [
       [0, 2],
@@ -57,6 +62,7 @@ const cases: Record<string, History> = {
     draw: 0,
   },
   override: {
+    ...at,
     first: 1,
     picks: [
       [0, 2],
@@ -64,9 +70,10 @@ const cases: Record<string, History> = {
     ],
     draw: 0,
   },
-  outsider: { first: 2, picks: [[3, 1]], draw: 99 },
-  fallback: { first: 1, picks: [], draw: 99 },
+  outsider: { ...at, first: 2, picks: [[3, 1]], draw: 99 },
+  fallback: { ...at, first: 1, picks: [], draw: 99 },
   forbidden: {
+    ...at,
     first: 1,
     picks: [
       [0, 0],
@@ -76,8 +83,9 @@ const cases: Record<string, History> = {
     ],
     draw: 0,
   },
-  original: { first: 3, picks: [[0, 1]], draw: 50 },
+  original: { ...at, first: 3, picks: [[0, 1]], draw: 50 },
   revised: {
+    ...at,
     first: 8,
     picks: [
       [0, 1],
@@ -85,24 +93,79 @@ const cases: Record<string, History> = {
     ],
     draw: 25,
   },
+  // The leader sits elsewhere and another seat starts the ritual, so a pick
+  // from seat 0 or from the initiator is not the leader's.
+  moved: {
+    leader: 4,
+    initiator: 2,
+    dead: false,
+    first: 1,
+    picks: [
+      [0, 3],
+      [2, 5],
+      [4, 3],
+    ],
+    draw: 0,
+  },
+  swapped: {
+    leader: 1,
+    initiator: 0,
+    dead: false,
+    first: 2,
+    picks: [[1, 0]],
+    draw: 50,
+  },
+  delegated: {
+    ...at,
+    initiator: 3,
+    first: 1,
+    picks: [
+      [3, 4],
+      [0, 2],
+    ],
+    draw: 0,
+  },
+  dead: { leader: 2, initiator: 2, dead: true, first: 1, picks: [], draw: 0 },
 };
-const roles: Role[] = [
+const deal: Role[] = [
   "CULT_LEADER",
   "CULTIST",
   ...Array(5).fill("SAILOR"),
   ...Array(4).fill("PIRATE"),
 ];
+// The leader's seat takes the leader's role and gives its own to seat 0.
+function layout({ leader, first }: History) {
+  const roles = [...deal];
+  [roles[0], roles[leader]] = [roles[leader], roles[0]];
+  const living = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((s) => s !== leader);
+  return {
+    roles,
+    cultist: roles.indexOf("CULTIST"),
+    converted: living[first - 1],
+  };
+}
 // Seats 9 and 10 are eliminated and protected respectively. Retain the
 // last authorized pick even when subsequent events name ineligible targets.
-function predict({ first, picks }: History) {
-  const eligible = new Set([1, 2, 3, 4, 5, 6, 7, 8]);
-  eligible.delete(first);
+// With an eliminated leader nobody is converted.
+function predict(history: History) {
+  const { leader, picks, dead } = history;
+  const { converted } = layout(history);
+  const eligible = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  eligible.delete(leader);
+  eligible.delete(converted);
   let choice: string | null = null;
   const choices = picks.map(([sender, target]) => {
-    if (sender === 0 && eligible.has(target)) choice = id(target);
+    if (sender === leader && eligible.has(target)) choice = id(target);
     return choice;
   });
-  return { choices, allowed: choice ? [choice] : Array.from(eligible, id) };
+  return {
+    choices,
+    allowed: (dead
+      ? [null]
+      : choice
+        ? [choice]
+        : Array.from(eligible, id)) as Array<string | null>,
+  };
 }
 for (const [field, statement, authority] of [
   [
@@ -122,8 +185,8 @@ for (const [field, statement, authority] of [
   ],
   [
     "result",
-    "For every completion honor the choice or use an eligible fallback.",
-    "party/conversion.test.ts:269-345",
+    "For every completion honor the choice or use an eligible fallback and show it as the choice, convert nobody once the leader is eliminated, and with no answers list nobody as correct.",
+    "party/conversion.test.ts:269-345 and party/cult_uprising_denial.test.ts:43",
   ],
   [
     "error",
@@ -134,20 +197,30 @@ for (const [field, statement, authority] of [
   const law = `conversion-${field}`;
   oracleProperty<History, ReturnType<typeof predict>>({
     id: law,
-    owns: ["app/utils/conversion-targets.ts#isEligibleConversionTarget"],
+    owns: [
+      "app/utils/conversion-targets.ts#isEligibleConversionTarget",
+      "party/machine/gameMachine.ts#pickConversionTarget",
+      "party/machine/gameMachine.ts#completeConversion",
+    ],
     law: {
       statement,
       authority,
       limits:
-        "Two rounds, eleven seats with a living leader. Partial lobby records checked only for errors.",
+        "Two rounds, eleven seats; the leader may be eliminated before the second. Choices are checked only while the leader lives. Partial lobby records checked only for errors.",
     },
     histories: histories(arbitrary, cases),
-    reached: ({ picks, first }, _, { choices }) => {
+    reached: (history, _, { choices }) => {
+      const { leader, initiator, dead, picks } = history;
+      const { cultist, converted } = layout(history);
       const reached = new Set<string>();
-      if (!choices.at(-1)) reached.add("fallback");
+      if (dead) reached.add("dead");
+      else if (!choices.at(-1)) reached.add("fallback");
+      if (leader !== 0) reached.add("moved");
+      if (cultist !== 1) reached.add("swapped");
+      if (initiator !== leader) reached.add("delegated");
       picks.forEach(([sender, target], i) => {
         const prior = choices[i - 1];
-        if (sender !== 0) {
+        if (sender !== leader) {
           reached.add(
             !prior
               ? "outsider"
@@ -155,18 +228,20 @@ for (const [field, statement, authority] of [
                 ? "sameTarget"
                 : "override",
           );
-        } else if (target === 0 || target === first || target >= 9)
+        } else if (target === leader || target === converted || target >= 9)
           reached.add("forbidden");
         else {
           reached.add("valid");
-          if (target === 1) reached.add("original");
+          if (target === cultist) reached.add("original");
           if (prior && prior !== id(target)) reached.add("revised");
         }
       });
       return reached;
     },
     model: predict,
-    driver({ first, picks, draw }, observe) {
+    driver(history, observe) {
+      const { leader, initiator, dead, picks, draw } = history;
+      const { roles, converted } = layout(history);
       voyage(
         11,
         true,
@@ -179,7 +254,7 @@ for (const [field, statement, authority] of [
           // A lobby can be read before the deal or before conversion history
           // is available. Vary each optional record independently.
           if (field === "error") {
-            const player = actor.getSnapshot().context.players[first];
+            const player = actor.getSnapshot().context.players[converted];
             for (const assignments of [
               undefined,
               { [player.id]: "CULTIST" as const },
@@ -212,10 +287,10 @@ for (const [field, statement, authority] of [
             searcherId: id(0),
             confirmed: true,
           });
-          const begin = () => {
-            actor.send({ type: "START_CONVERSION", initiatorId: id(0) });
-            for (let i = 1; i <= 10; i++)
-              if (i !== 9)
+          const begin = (starter: number, out: number[]) => {
+            actor.send({ type: "START_CONVERSION", initiatorId: id(starter) });
+            for (let i = 0; i <= 10; i++)
+              if (i !== starter && !out.includes(i))
                 actor.send({
                   type: "RESPOND_CONVERSION",
                   playerId: id(i),
@@ -230,11 +305,14 @@ for (const [field, statement, authority] of [
               action: "PICK_PLAYER",
               targetId: id(target),
             });
-          begin();
-          pick(0, first);
+          begin(initiator, [9]);
+          pick(leader, converted);
           clock.increment(31000);
           observe("first", context().convertedPlayerIds);
-          begin();
+          if (dead) {
+            actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(leader) });
+            begin(initiator === leader ? 10 : initiator, [9, leader]);
+          } else begin(initiator, [9]);
           for (const [sender, target] of picks) {
             pick(sender, target);
             observe("choice", context().conversionStatus?.round?.leaderChoice);
@@ -248,16 +326,24 @@ for (const [field, statement, authority] of [
             c.conversionCount,
             c.conversionStatus?.state,
             result && c.assignments?.[result],
+            c.conversionStatus?.round?.leaderChoice,
+            c.conversionStatus?.round?.result?.correctAnswers,
           ]);
         },
         draw / 100,
       );
     },
-    check: ({ first, picks }, trace, { choices, allowed }) => {
+    check: (history, trace, { choices, allowed }) => {
+      const { leader, dead, picks } = history;
+      const { cultist, converted } = layout(history);
       const errors = check(law, trace, "error", []);
       if (errors.kind === "violation" || field === "error") return errors;
       if (field === "result") {
         const result = trace.find((t) => t.checkpoint === "result")?.value;
+        if (dead)
+          return check(law, trace, "record", [
+            [[id(converted)], 1, "COMPLETED", null, null, []],
+          ]);
         if (typeof result !== "string" || !allowed.includes(result))
           return violation(
             "result",
@@ -265,18 +351,21 @@ for (const [field, statement, authority] of [
             law,
           );
         return check(law, trace, "record", [
-          [[id(first), result], 2, "COMPLETED", "CULTIST"],
+          [[id(converted), result], 2, "COMPLETED", "CULTIST", result, []],
         ]);
       }
       if (field === "original") {
-        const initial = check(law, trace, "first", [[id(first)]]);
+        const initial = check(law, trace, "first", [[id(converted)]]);
         if (initial.kind === "violation") return initial;
       }
       const applies = (i: number) =>
         field === "leader"
-          ? picks[i][0] !== 0
-          : picks[i][0] === 0 &&
-            (field === "original" ? picks[i][1] === 1 : picks[i][1] !== 1);
+          ? picks[i][0] !== leader
+          : !dead &&
+            picks[i][0] === leader &&
+            (field === "original"
+              ? picks[i][1] === cultist
+              : picks[i][1] !== cultist);
       const actual = trace
         .filter((t) => t.checkpoint === "choice")
         .filter((_, i) => applies(i));

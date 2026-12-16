@@ -38,7 +38,7 @@ const arbitrary = fc.record({
   size: fc.integer({ min: 5, max: 12 }),
   manual: fc.boolean(),
   seat: fc.nat(11),
-  events: fc.array(fc.constantFrom("late", "return", "reset"), {
+  events: fc.array(fc.constantFrom("late", "return", "again", "reset"), {
     minLength: 1,
     maxLength: 10,
   }),
@@ -52,6 +52,9 @@ const cases: Record<string, History> = {
     events: ["late", "return", "reset"],
   },
   selecting: { size: 5, manual: true, seat: 1, events: ["late", "return"] },
+  // The seat's connection is still open when the same player joins again.
+  again: { size: 5, manual: false, seat: 2, events: ["again", "return"] },
+  restart: { size: 6, manual: false, seat: 3, events: ["reset", "late"] },
   reset: { size: 5, manual: true, seat: 1, events: ["reset"] },
   reserved: {
     size: 12,
@@ -68,13 +71,13 @@ for (const [field, statement, authority] of [
   ],
   [
     "return",
-    "For every reconnection the original seat is online and the deal is unchanged.",
-    "party/machine/admission.test.ts:62",
+    "For every disconnection the seat goes offline, and every join by a known player, connected or not, brings the original seat online with the deal unchanged.",
+    "party/machine/admission.test.ts:62 and party/machine/presence.test.ts",
   ],
   [
     "reset",
-    "For every incomplete manual deal reset is ignored and selection remains usable.",
-    `${decision}Ignore reset until roles are finalized.`,
+    "For every incomplete manual deal reset is ignored and selection remains usable; for every dealt voyage the host's reset returns to play with the deal restored and every seat revived.",
+    `${decision}Ignore reset until roles are finalized. party/machine/gameMachine.test.ts:1391-1410`,
   ],
   [
     "error",
@@ -88,26 +91,42 @@ for (const [field, statement, authority] of [
     owns: [
       "party/machine/gameMachine.ts#isExistingPlayer",
       "party/machine/gameMachine.ts#hasInitialGameState",
+      "party/machine/gameMachine.ts#rejoin",
+      "party/machine/gameMachine.ts#setOnline",
     ],
     law: {
       statement,
       authority,
-      limits: "5–12 seats, stable IDs, no profile edits.",
+      limits:
+        "5–12 seats, stable IDs, no profile edits. A dealt voyage is an automatic deal; manual deals are not finalized.",
     },
     histories: histories(arbitrary, cases),
     reached: ({ manual, events }) => [
       ...(!manual ? ["automatic"] : ["selecting"]),
+      ...(events.includes("again") ? ["again"] : []),
+      ...(!manual && events.includes("reset") ? ["restart"] : []),
       ...(manual && events.includes("reset") ? ["reset"] : []),
       ...(manual && events.slice(1).includes("reset") ? ["reserved"] : []),
     ],
-    model: ({ events, size, manual }) =>
-      events
-        .filter((e) => (field === "reset" ? manual : e === field))
-        .map(() =>
-          field === "reset"
-            ? [true, "SELECTING", "SAILOR"]
-            : Array.from({ length: size }, (_, i) => [id(i), true]),
-        ),
+    model: ({ events, size, manual, seat }) => {
+      const roster = (away?: number) =>
+        Array.from({ length: size }, (_, i) => [id(i), i !== away]);
+      return events.flatMap((e): unknown[] => {
+        if (field === "reset")
+          return manual
+            ? [[true, "SELECTING", "SAILOR"]]
+            : e === "reset"
+              ? [[true, false]]
+              : [];
+        if (field === "return")
+          return e === "return"
+            ? [roster(seat % size), roster()]
+            : e === "again"
+              ? [roster()]
+              : [];
+        return e === field ? [roster()] : [];
+      });
+    },
     driver({ events, seat, size, manual }, observe) {
       voyage(size, manual, observe, (actor) => {
         const playerId = id(seat % size);
@@ -126,14 +145,26 @@ for (const [field, statement, authority] of [
             roleSelectionStatus,
           };
         };
+        const roster = () =>
+          snapshot().context.players.map((p) => [p.id, p.isOnline]);
+        const checkpoint = (event: string) =>
+          event === "again" ? "return" : event;
         for (const event of events) {
-          if (event === "return")
+          if (checkpoint(event) === field) observe("before", deal());
+          if (event === "return") {
             actor.send({ type: "PLAYER_DISCONNECTED", playerId });
-          if (event === field) observe("before", deal());
-          if (event === "reset")
+            observe("return", roster());
+          }
+          if (event === "reset") {
+            if (!manual) actor.send({ type: "DENIAL_OF_COMMAND", playerId });
             actor.send({ type: "RESET_GAME", playerId: id(0) });
-          else actor.send(join(event === "late" ? "late" : playerId));
-          if (event === field) observe("after", deal());
+            if (!manual)
+              observe("reset", [
+                snapshot().matches({ playing: "idle" }),
+                snapshot().context.players.some((p) => p.isEliminated),
+              ]);
+          } else actor.send(join(event === "late" ? "late" : playerId));
+          if (checkpoint(event) === field) observe("after", deal());
           if (manual) {
             actor.send({ type: "SELECT_ROLE", playerId, role: "SAILOR" });
             const status = snapshot().context.roleSelectionStatus;
@@ -143,11 +174,7 @@ for (const [field, statement, authority] of [
               status?.selections[playerId]?.role,
             ]);
           }
-          if (event !== "reset")
-            observe(
-              event,
-              snapshot().context.players.map((p) => [p.id, p.isOnline]),
-            );
+          if (event !== "reset") observe(checkpoint(event), roster());
         }
       });
     },

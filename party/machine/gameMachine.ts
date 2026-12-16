@@ -5,7 +5,8 @@
  * Server-side authoritative state management.
  *
  * In XState v5, we define actions inline in the setup() configuration
- * to ensure proper type inference.
+ * to ensure proper type inference. Rules an oracle owns are named functions
+ * above the setup, which narrows events before calling them.
  */
 
 import { and, assign, setup } from "xstate";
@@ -25,7 +26,18 @@ import {
 } from "./cabin-claims";
 import { MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
 import { isPromptedPlayer } from "./prompts";
-import type { GameContext, GameEvent, Player, Role, RoleCounts } from "./types";
+import type {
+  CabinRole,
+  CabinSearchStatus,
+  ConversionRound,
+  ConversionStatus,
+  GameContext,
+  GameEvent,
+  JoinLobbyEvent,
+  Player,
+  Role,
+  RoleCounts,
+} from "./types";
 
 // =============================================================================
 // Helper Functions
@@ -119,6 +131,178 @@ const initialContext: GameContext = {
 // =============================================================================
 // Machine Setup with Inline Actions for Type Safety
 // =============================================================================
+
+// Rules the oracles own are named functions, so the gap check can find them.
+// The setup below narrows events and statuses before calling them.
+
+/** Returns a known player's seat online with their latest profile. */
+function rejoin(players: Player[], event: JoinLobbyEvent): Player[] {
+  return players.map((p) =>
+    p.id === event.playerId
+      ? {
+          ...p,
+          name: event.playerName,
+          photoUrl: event.playerPhoto,
+          isOnline: true,
+        }
+      : p,
+  );
+}
+
+function setOnline(players: Player[], playerId: string, isOnline: boolean) {
+  return players.map((p) => (p.id === playerId ? { ...p, isOnline } : p));
+}
+
+/** Only the Cult Leader can choose, and only an eligible target. */
+function pickConversionTarget(
+  context: GameContext,
+  assignments: Record<string, Role>,
+  round: ConversionRound,
+  playerId: string,
+  targetId: string,
+): ConversionRound {
+  if (assignments[playerId] !== "CULT_LEADER") return round;
+  const target = context.players.find((player) => player.id === targetId);
+  if (!target || !isEligibleConversionTarget(context, target)) return round;
+  return { ...round, leaderChoice: targetId };
+}
+
+/**
+ * Converts the leader's choice, or a random eligible target when the choice
+ * is missing or no longer eligible. An eliminated leader converts nobody.
+ */
+function completeConversion(
+  context: GameContext,
+  assignments: Record<string, Role>,
+  status: ConversionStatus,
+  round: ConversionRound,
+  correctAnswers: string[],
+): Partial<GameContext> {
+  const leaderEliminated = context.players.some(
+    (p) => assignments[p.id] === "CULT_LEADER" && p.isEliminated,
+  );
+  const eligible = leaderEliminated
+    ? []
+    : context.players.filter((player) =>
+        isEligibleConversionTarget(context, player),
+      );
+  const target =
+    eligible.find((player) => player.id === round.leaderChoice) ??
+    eligible[Math.floor(Math.random() * eligible.length)];
+  if (!target)
+    return {
+      conversionStatus: {
+        ...status,
+        state: "COMPLETED",
+        round: {
+          ...round,
+          leaderChoice: null,
+          result: { convertedPlayerId: null, correctAnswers: [] },
+        },
+      },
+    };
+  return {
+    assignments: { ...assignments, [target.id]: "CULTIST" },
+    conversionCount: context.conversionCount + 1,
+    // Track all converted players (including original Cultists who now know the leader)
+    convertedPlayerIds: [...context.convertedPlayerIds, target.id],
+    conversionStatus: {
+      ...status,
+      state: "COMPLETED",
+      round: {
+        ...round,
+        leaderChoice: target.id, // Ensure leaderChoice is set for UI
+        result: { convertedPlayerId: target.id, correctAnswers },
+      },
+    },
+  };
+}
+
+/** The players whose answer matches the question they were given. */
+function scoreQuiz(
+  playerQuestions: Record<string, number>,
+  playerAnswers: Record<string, string>,
+) {
+  return Object.entries(playerAnswers)
+    .filter(
+      ([playerId, answerId]) =>
+        QUIZ_QUESTIONS[playerQuestions[playerId]]?.correctAnswer === answerId,
+    )
+    .map(([playerId]) => playerId);
+}
+
+function startCultCabinSearch(initiatorId: string): CabinSearchStatus {
+  return { initiatorId, claims: {}, state: "SETUP" };
+}
+
+/** Records the latest claim; a second claim on an officer role cancels. */
+function claimCabinSearchRole(
+  status: CabinSearchStatus,
+  playerId: string,
+  role: CabinRole,
+): CabinSearchStatus {
+  const claims = { ...status.claims, [playerId]: role };
+  if (isCabinRoleClaimedByOther(status.claims, playerId, role))
+    return {
+      ...status,
+      claims,
+      state: "CANCELLED",
+      cancellationReason: "errors.invalidRoleDistribution",
+    };
+  return { ...status, claims };
+}
+
+/**
+ * Once every online survivor has claimed, starts the search when each officer
+ * role is held, and cancels it otherwise.
+ */
+function resolveCabinSetup(
+  players: Player[],
+  status: CabinSearchStatus,
+): CabinSearchStatus {
+  if (status.state !== "SETUP" || !isCabinSetupComplete(players, status.claims))
+    return status;
+
+  const claimed = Object.values(status.claims);
+  const missing = (["CAPTAIN", "NAVIGATOR", "LIEUTENANT"] as const)
+    .filter((role) => !claimed.includes(role))
+    .map((role) => role[0] + role.slice(1).toLowerCase());
+  if (missing.length)
+    return {
+      ...status,
+      state: "CANCELLED",
+      cancellationReason: `Invalid role distribution|Missing required roles: ${missing.join(", ")}`,
+    };
+
+  // Generate questions for all players
+  const playerQuestions: Record<string, number> = {};
+  players
+    .filter((p) => p.isOnline && !p.isEliminated)
+    .forEach((p) => {
+      playerQuestions[p.id] = Math.floor(Math.random() * 10);
+    });
+
+  const startTime = Date.now();
+  return {
+    ...status,
+    state: "ACTIVE",
+    startTime,
+    endTime: startTime + 30000,
+    playerQuestions,
+    playerAnswers: {},
+  };
+}
+
+function cancelCabinSearch(
+  status: CabinSearchStatus,
+  name: string,
+): CabinSearchStatus {
+  return {
+    ...status,
+    state: "CANCELLED",
+    cancellationReason: `actions.cancelledByPlayer|name:${name}`,
+  };
+}
 
 export const gameMachine = setup({
   types: {
@@ -332,21 +516,8 @@ export const gameMachine = setup({
 
     addPlayer: assign(({ context, event }) => {
       if (event.type !== "JOIN_LOBBY") return {};
-      const existingIndex = context.players.findIndex(
-        (p) => p.id === event.playerId,
-      );
-
-      if (existingIndex >= 0) {
-        const updated = [...context.players];
-        updated[existingIndex] = {
-          ...updated[existingIndex],
-          name: event.playerName,
-          photoUrl: event.playerPhoto,
-          isOnline: true,
-        };
-        return { players: updated };
-      }
-
+      if (context.players.some((p) => p.id === event.playerId))
+        return { players: rejoin(context.players, event) };
       const players = [
         ...context.players,
         createPlayer(
@@ -356,7 +527,6 @@ export const gameMachine = setup({
           false,
         ),
       ];
-
       return {
         players,
         roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
@@ -700,143 +870,55 @@ export const gameMachine = setup({
     }),
 
     submitConversionAction: assign(({ context, event }) => {
+      const status = context.conversionStatus;
+      const round = status?.round;
       if (
         event.type !== "SUBMIT_CONVERSION_ACTION" ||
-        !context.conversionStatus?.round
+        !status ||
+        !round ||
+        !context.assignments
       )
         return {};
-
-      if (event.action === "PICK_PLAYER" && event.targetId) {
-        if (context.assignments?.[event.playerId] !== "CULT_LEADER") return {};
-        const target = context.players.find(
-          (player) => player.id === event.targetId,
-        );
-        if (!target || !isEligibleConversionTarget(context, target)) return {};
+      if (event.action === "PICK_PLAYER" && event.targetId)
         return {
           conversionStatus: {
-            ...context.conversionStatus,
-            round: {
-              ...context.conversionStatus.round,
-              leaderChoice: event.targetId,
-            },
+            ...status,
+            round: pickConversionTarget(
+              context,
+              context.assignments,
+              round,
+              event.playerId,
+              event.targetId,
+            ),
           },
         };
-      }
-
-      if (event.action === "ANSWER_QUIZ" && event.answer) {
+      if (event.action === "ANSWER_QUIZ" && event.answer)
         return {
           conversionStatus: {
-            ...context.conversionStatus,
+            ...status,
             round: {
-              ...context.conversionStatus.round,
+              ...round,
               playerAnswers: {
-                ...context.conversionStatus.round.playerAnswers,
+                ...round.playerAnswers,
                 [event.playerId]: event.answer,
               },
             },
           },
         };
-      }
-
       return {};
     }),
 
     completeConversion: assign(({ context }) => {
-      if (!context.conversionStatus?.round || !context.assignments) return {};
-
-      // Requirement: If Cult Leader is eliminated, no conversion happens.
-      const cultLeaderId = Object.entries(context.assignments).find(
-        ([_, role]) => role === "CULT_LEADER",
-      )?.[0];
-      const isCultLeaderEliminated = context.players.find(
-        (p) => p.id === cultLeaderId,
-      )?.isEliminated;
-
-      if (isCultLeaderEliminated) {
-        return {
-          conversionStatus: {
-            ...context.conversionStatus,
-            state: "COMPLETED" as const,
-            round: {
-              ...context.conversionStatus.round,
-              leaderChoice: null,
-              result: {
-                convertedPlayerId: null,
-                correctAnswers: [],
-              },
-            },
-          },
-        };
-      }
-
-      // Get leader's choice, or pick randomly if not selected
-      let targetId = context.conversionStatus.round.leaderChoice;
-
-      if (
-        !targetId ||
-        !context.players.some(
-          (player) =>
-            player.id === targetId &&
-            isEligibleConversionTarget(context, player),
-        )
-      ) {
-        const eligibleTargets = context.players.filter((player) =>
-          isEligibleConversionTarget(context, player),
-        );
-
-        if (eligibleTargets.length > 0) {
-          // Randomly select a target
-          targetId =
-            eligibleTargets[Math.floor(Math.random() * eligibleTargets.length)]
-              .id;
-        } else {
-          // No eligible targets - cancel conversion
-          return {
-            conversionStatus: {
-              ...context.conversionStatus,
-              state: "CANCELLED" as const,
-            },
-          };
-        }
-      }
-
-      const playerQuestions = context.conversionStatus.round.playerQuestions;
-      const playerAnswers = context.conversionStatus.round.playerAnswers;
-      const correctAnswers: string[] = [];
-
-      // Calculate correct answers
-      Object.entries(playerAnswers).forEach(([playerId, answerId]) => {
-        const questionIndex = playerQuestions[playerId];
-        if (
-          questionIndex !== undefined &&
-          QUIZ_QUESTIONS[questionIndex] &&
-          QUIZ_QUESTIONS[questionIndex].correctAnswer === answerId
-        ) {
-          correctAnswers.push(playerId);
-        }
-      });
-
-      return {
-        assignments: {
-          ...context.assignments,
-          [targetId]: "CULTIST" as Role,
-        },
-        conversionCount: context.conversionCount + 1,
-        // Track all converted players (including original Cultists who now know the leader)
-        convertedPlayerIds: [...context.convertedPlayerIds, targetId],
-        conversionStatus: {
-          ...context.conversionStatus,
-          state: "COMPLETED" as const,
-          round: {
-            ...context.conversionStatus.round,
-            leaderChoice: targetId, // Ensure leaderChoice is set for UI
-            result: {
-              convertedPlayerId: targetId,
-              correctAnswers,
-            },
-          },
-        },
-      };
+      const status = context.conversionStatus;
+      const round = status?.round;
+      if (!status || !round || !context.assignments) return {};
+      return completeConversion(
+        context,
+        context.assignments,
+        status,
+        round,
+        scoreQuiz(round.playerQuestions, round.playerAnswers),
+      );
     }),
 
     clearConversionStatus: assign({ conversionStatus: undefined }),
@@ -888,100 +970,34 @@ export const gameMachine = setup({
     }),
 
     // Cult cabin search actions
-    startCultCabinSearch: assign(({ event }) => {
-      if (event.type !== "START_CULT_CABIN_SEARCH") return {};
-      return {
-        cabinSearchStatus: {
-          initiatorId: event.initiatorId,
-          claims: {},
-          state: "SETUP" as const,
-        },
-      };
-    }),
+    startCultCabinSearch: assign(({ event }) =>
+      event.type === "START_CULT_CABIN_SEARCH"
+        ? { cabinSearchStatus: startCultCabinSearch(event.initiatorId) }
+        : {},
+    ),
 
-    claimCabinSearchRole: assign(({ context, event }) => {
-      if (
-        event.type !== "CLAIM_CULT_CABIN_SEARCH_ROLE" ||
-        !context.cabinSearchStatus
-      )
-        return {};
+    claimCabinSearchRole: assign(({ context, event }) =>
+      event.type === "CLAIM_CULT_CABIN_SEARCH_ROLE" && context.cabinSearchStatus
+        ? {
+            cabinSearchStatus: claimCabinSearchRole(
+              context.cabinSearchStatus,
+              event.playerId,
+              event.role,
+            ),
+          }
+        : {},
+    ),
 
-      const newClaims = {
-        ...context.cabinSearchStatus.claims,
-        [event.playerId]: event.role,
-      };
-      if (
-        isCabinRoleClaimedByOther(
-          context.cabinSearchStatus.claims,
-          event.playerId,
-          event.role,
-        )
-      ) {
-        return {
-          cabinSearchStatus: {
-            ...context.cabinSearchStatus,
-            claims: newClaims,
-            state: "CANCELLED" as const,
-            cancellationReason: "errors.invalidRoleDistribution",
-          },
-        };
-      }
-
-      return {
-        cabinSearchStatus: { ...context.cabinSearchStatus, claims: newClaims },
-      };
-    }),
-
-    resolveCabinSetup: assign(({ context }) => {
-      const status = context.cabinSearchStatus;
-      if (
-        status?.state !== "SETUP" ||
-        !isCabinSetupComplete(context.players, status.claims)
-      )
-        return {};
-
-      // All players have claimed - validate role distribution
-      const claimValues = Object.values(status.claims);
-      const hasCaptain = claimValues.includes("CAPTAIN");
-      const hasNavigator = claimValues.includes("NAVIGATOR");
-      const hasLieutenant = claimValues.includes("LIEUTENANT");
-
-      if (!hasCaptain || !hasNavigator || !hasLieutenant) {
-        // Invalid role distribution - cancel with reason
-        const missing = [];
-        if (!hasCaptain) missing.push("Captain");
-        if (!hasNavigator) missing.push("Navigator");
-        if (!hasLieutenant) missing.push("Lieutenant");
-
-        return {
-          cabinSearchStatus: {
-            ...status,
-            state: "CANCELLED" as const,
-            cancellationReason: `Invalid role distribution|Missing required roles: ${missing.join(", ")}`,
-          },
-        };
-      }
-
-      // Valid distribution - transition to ACTIVE
-      // Generate questions for all players
-      const playerQuestions: Record<string, number> = {};
-      context.players
-        .filter((p) => p.isOnline && !p.isEliminated)
-        .forEach((p) => {
-          playerQuestions[p.id] = Math.floor(Math.random() * 10);
-        });
-
-      return {
-        cabinSearchStatus: {
-          ...status,
-          state: "ACTIVE" as const,
-          startTime: Date.now(),
-          endTime: Date.now() + 30000,
-          playerQuestions,
-          playerAnswers: {},
-        },
-      };
-    }),
+    resolveCabinSetup: assign(({ context }) =>
+      context.cabinSearchStatus
+        ? {
+            cabinSearchStatus: resolveCabinSetup(
+              context.players,
+              context.cabinSearchStatus,
+            ),
+          }
+        : {},
+    ),
 
     submitCabinSearchAnswer: assign(({ context, event }) => {
       if (
@@ -1003,21 +1019,10 @@ export const gameMachine = setup({
     completeCabinSearch: assign(({ context }) => {
       if (!context.cabinSearchStatus) return {};
 
-      const playerQuestions = context.cabinSearchStatus.playerQuestions || {};
-      const playerAnswers = context.cabinSearchStatus.playerAnswers || {};
-      const correctAnswers: string[] = [];
-
-      // Calculate correct answers
-      Object.entries(playerAnswers).forEach(([playerId, answerId]) => {
-        const questionIndex = playerQuestions[playerId];
-        if (
-          questionIndex !== undefined &&
-          QUIZ_QUESTIONS[questionIndex] &&
-          QUIZ_QUESTIONS[questionIndex].correctAnswer === answerId
-        ) {
-          correctAnswers.push(playerId);
-        }
-      });
+      const correctAnswers = scoreQuiz(
+        context.cabinSearchStatus.playerQuestions || {},
+        context.cabinSearchStatus.playerAnswers || {},
+      );
 
       return {
         isCultCabinSearchUsed: true,
@@ -1035,15 +1040,11 @@ export const gameMachine = setup({
         !context.cabinSearchStatus
       )
         return {};
-      const playerName =
+      const name =
         context.players.find((p) => p.id === event.playerId)?.name ??
         event.playerId;
       return {
-        cabinSearchStatus: {
-          ...context.cabinSearchStatus,
-          state: "CANCELLED" as const,
-          cancellationReason: `actions.cancelledByPlayer|name:${playerName}`,
-        },
+        cabinSearchStatus: cancelCabinSearch(context.cabinSearchStatus, name),
       };
     }),
 
@@ -1428,23 +1429,17 @@ export const gameMachine = setup({
     })),
 
     // Connection handling
-    playerDisconnected: assign(({ context, event }) => {
-      if (event.type !== "PLAYER_DISCONNECTED") return {};
-      return {
-        players: context.players.map((p) =>
-          p.id === event.playerId ? { ...p, isOnline: false } : p,
-        ),
-      };
-    }),
+    playerDisconnected: assign(({ context, event }) =>
+      event.type === "PLAYER_DISCONNECTED"
+        ? { players: setOnline(context.players, event.playerId, false) }
+        : {},
+    ),
 
-    playerReconnected: assign(({ context, event }) => {
-      if (event.type !== "PLAYER_RECONNECTED") return {};
-      return {
-        players: context.players.map((p) =>
-          p.id === event.playerId ? { ...p, isOnline: true } : p,
-        ),
-      };
-    }),
+    playerReconnected: assign(({ context, event }) =>
+      event.type === "PLAYER_RECONNECTED"
+        ? { players: setOnline(context.players, event.playerId, true) }
+        : {},
+    ),
 
     eliminatePlayer: assign(({ context, event }) => {
       if (event.type !== "DENIAL_OF_COMMAND") return {};
