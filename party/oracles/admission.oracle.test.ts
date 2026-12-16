@@ -71,8 +71,8 @@ for (const [field, statement, authority] of [
   ],
   [
     "return",
-    "For every disconnection the seat goes offline, and every join by a known player, connected or not, brings the original seat online with the deal unchanged.",
-    "party/machine/admission.test.ts:62 and party/machine/presence.test.ts",
+    "For every disconnection the seat goes offline, and every join by a known player, connected or not, brings the original seat online with its profile and the deal unchanged.",
+    `party/machine/admission.test.ts:62 and party/machine/presence.test.ts. ${decision.replace("2026-12-12", "2026-12-16")}A rejoin does not change the name or photo.`,
   ],
   [
     "reset",
@@ -91,14 +91,13 @@ for (const [field, statement, authority] of [
     owns: [
       "party/machine/gameMachine.ts#isExistingPlayer",
       "party/machine/gameMachine.ts#hasInitialGameState",
-      "party/machine/gameMachine.ts#rejoin",
       "party/machine/gameMachine.ts#setOnline",
     ],
     law: {
       statement,
       authority,
       limits:
-        "5–12 seats, stable IDs, no profile edits. A dealt voyage is an automatic deal; manual deals are not finalized.",
+        "5–12 seats, stable IDs, no profile edits in the lobby. A dealt voyage is an automatic deal; manual deals are not finalized.",
     },
     histories: histories(arbitrary, cases),
     reached: ({ manual, events }) => [
@@ -110,7 +109,12 @@ for (const [field, statement, authority] of [
     ],
     model: ({ events, size, manual, seat }) => {
       const roster = (away?: number) =>
-        Array.from({ length: size }, (_, i) => [id(i), i !== away]);
+        Array.from({ length: size }, (_, i) => [
+          id(i),
+          i !== away,
+          id(i),
+          null,
+        ]);
       return events.flatMap((e): unknown[] => {
         if (field === "reset")
           return manual
@@ -146,7 +150,12 @@ for (const [field, statement, authority] of [
           };
         };
         const roster = () =>
-          snapshot().context.players.map((p) => [p.id, p.isOnline]);
+          snapshot().context.players.map((p) => [
+            p.id,
+            p.isOnline,
+            p.name,
+            p.photoUrl,
+          ]);
         const checkpoint = (event: string) =>
           event === "again" ? "return" : event;
         for (const event of events) {
@@ -163,7 +172,14 @@ for (const [field, statement, authority] of [
                 snapshot().matches({ playing: "idle" }),
                 snapshot().context.players.some((p) => p.isEliminated),
               ]);
-          } else actor.send(join(event === "late" ? "late" : playerId));
+          } else if (event === "late") actor.send(join("late"));
+          // A returning player may arrive with a different profile.
+          else
+            actor.send({
+              ...join(playerId),
+              playerName: "Renamed",
+              playerPhoto: "data:image/png;base64,",
+            });
           if (checkpoint(event) === field) observe("after", deal());
           if (manual) {
             actor.send({ type: "SELECT_ROLE", playerId, role: "SAILOR" });

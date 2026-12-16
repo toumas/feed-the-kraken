@@ -33,7 +33,6 @@ import type {
   ConversionStatus,
   GameContext,
   GameEvent,
-  JoinLobbyEvent,
   Player,
   Role,
   RoleCounts,
@@ -134,20 +133,6 @@ const initialContext: GameContext = {
 
 // Rules the oracles own are named functions, so the gap check can find them.
 // The setup below narrows events and statuses before calling them.
-
-/** Returns a known player's seat online with their latest profile. */
-function rejoin(players: Player[], event: JoinLobbyEvent): Player[] {
-  return players.map((p) =>
-    p.id === event.playerId
-      ? {
-          ...p,
-          name: event.playerName,
-          photoUrl: event.playerPhoto,
-          isOnline: true,
-        }
-      : p,
-  );
-}
 
 function setOnline(players: Player[], playerId: string, isOnline: boolean) {
   return players.map((p) => (p.id === playerId ? { ...p, isOnline } : p));
@@ -518,7 +503,8 @@ export const gameMachine = setup({
     addPlayer: assign(({ context, event }) => {
       if (event.type !== "JOIN_LOBBY") return {};
       if (context.players.some((p) => p.id === event.playerId))
-        return { players: rejoin(context.players, event) };
+        // A rejoin keeps the seat's profile; UPDATE_PROFILE changes it.
+        return { players: setOnline(context.players, event.playerId, true) };
       const players = [
         ...context.players,
         createPlayer(
