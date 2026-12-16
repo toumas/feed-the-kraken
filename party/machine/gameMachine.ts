@@ -260,10 +260,17 @@ function resolveCabinSetup(
       cancellationReason: "errors.invalidRoleDistribution",
     };
 
-  // Generate questions for all players
+  // Every survivor gets a question, except offline players without an
+  // officer claim. An officer may reconnect during the quiz.
   const playerQuestions: Record<string, number> = {};
   players
-    .filter((p) => p.isOnline && !p.isEliminated)
+    .filter(
+      (p) =>
+        !p.isEliminated &&
+        (p.isOnline ||
+          (status.claims[p.id] !== undefined &&
+            status.claims[p.id] !== "CREW")),
+    )
     .forEach((p) => {
       playerQuestions[p.id] = Math.floor(Math.random() * 10);
     });

@@ -120,6 +120,7 @@ function plan({ out, steps: history }: History) {
         duplicate: false,
         reason: `actions.cancelledByPlayer|name:${playerId}`,
         timer: undefined,
+        questions: undefined,
       });
       break;
     }
@@ -152,6 +153,16 @@ function plan({ out, steps: history }: History) {
       duplicate,
       reason: phase === "CANCELLED" ? invalid : undefined,
       timer: phase === "ACTIVE" ? [30000, {}] : undefined,
+      questions:
+        phase === "ACTIVE"
+          ? [0, 1, 2, 3, 4]
+              .filter(
+                (i) =>
+                  online.has(i) ||
+                  (claims.has(id(i)) && claims.get(id(i)) !== "CREW"),
+              )
+              .map((i) => [id(i), true])
+          : undefined,
     });
     if (phase !== "SETUP") break;
   }
@@ -190,6 +201,12 @@ for (const [field, statement, authority, wrong] of [
     [0, {}],
   ],
   [
+    "questions",
+    "For every search that starts, each survivor who is online or holds an officer claim gets one quiz question.",
+    `${decision.replace("2026-12-12", "2026-12-16")}An offline officer who keeps a claim gets a question.`,
+    [],
+  ],
+  [
     "start",
     "For every search, setup begins empty and names who started it; a cancelled search leaves the search unused and can start again.",
     "party/cult_cabin_search.test.ts:152-166 and 245-251",
@@ -219,7 +236,7 @@ for (const [field, statement, authority, wrong] of [
       statement,
       authority,
       limits:
-        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled. Excludes quiz questions and answers, the search's completion and the timer's expiry.",
+        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled. Excludes which question each player gets, quiz answers, the search's completion and the timer's expiry.",
     },
     histories: histories(arbitrary, cases),
     reached: (history) => {
@@ -365,6 +382,17 @@ for (const [field, statement, authority, wrong] of [
                   (status.endTime ?? 0) - (status.startTime ?? 0),
                   status.playerAnswers,
                 ]
+              : undefined,
+          );
+          observe(
+            "questions",
+            status?.state === "ACTIVE"
+              ? Object.entries(status.playerQuestions ?? {})
+                  .sort()
+                  .map(([player, index]) => [
+                    player,
+                    Number.isInteger(index) && index >= 0 && index < 10,
+                  ])
               : undefined,
           );
           if (action === "cancel") start(1);
