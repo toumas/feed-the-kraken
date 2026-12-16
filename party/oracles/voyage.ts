@@ -30,6 +30,7 @@ export function voyage(
   run: (actor: Actor, clock: SimulatedClock) => void,
   draw = 0.25,
   lobby = false,
+  name = id,
 ) {
   const clock = new SimulatedClock();
   const actor = createActor(gameMachine, { clock });
@@ -37,15 +38,15 @@ export function voyage(
   actor.subscribe({ error: (error) => observe("error", String(error)) });
   try {
     actor.start();
-    actor.send({ ...join(id(0)), type: "CREATE_LOBBY", code: "TEST" });
-    for (let i = 1; i < n; i++) actor.send(join(id(i)));
+    actor.send({ ...join(name(0)), type: "CREATE_LOBBY", code: "TEST" });
+    for (let i = 1; i < n; i++) actor.send(join(name(i)));
     if (manual)
       actor.send({
         type: "SET_ROLE_DISTRIBUTION_MODE",
-        playerId: id(0),
+        playerId: name(0),
         mode: "manual",
       });
-    if (!lobby) actor.send({ type: "START_GAME", playerId: id(0) });
+    if (!lobby) actor.send({ type: "START_GAME", playerId: name(0) });
     run(actor, clock);
   } catch (error) {
     observe("error", String(error));

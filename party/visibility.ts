@@ -7,11 +7,18 @@ import type {
 
 type State = { value: unknown; context: GameContext };
 
-/** What one seat may see: the game state with others' hidden roles removed. */
+/**
+ * What one seat may see: the game state with others' hidden roles removed.
+ * A role the seat may not know is absent; an entry left undefined never
+ * reaches the client, because the view travels as JSON.
+ */
+type Known = Partial<Record<string, Role>>;
 export type SeatContext = Omit<
   GameContext,
-  "initialGameState" | "roleSelectionStatus"
+  "initialGameState" | "roleSelectionStatus" | "assignments" | "originalRoles"
 > & {
+  assignments?: Known;
+  originalRoles?: Known;
   roleSelectionStatus?: Omit<RoleSelectionStatus, "selections"> & {
     selections: Record<string, { role?: Role; confirmed: boolean }>;
   };
@@ -28,7 +35,7 @@ export type SeatView = { value: GameSnapshot["value"]; context: SeatContext };
  *   roles;
  * - a converted player: the Cult Leader and their own conversion;
  * - the searcher of a Captain's Cabin Search: its result.
- * A connection without a seat sees no role. The initial deal kept for resets
+ * A connection without a seat, or whose player left the roster, sees no role. The initial deal kept for resets
  * never leaves the server.
  */
 export function viewFor(seat: string | undefined, snapshot: State): SeatView {
@@ -48,14 +55,11 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
   const leads = role === "CULT_LEADER";
   const turned = me !== undefined && convertedPlayerIds.includes(me);
 
-  const current: Record<string, Role> = {};
-  const original: Record<string, Role> = {};
-  const reveal =
-    (from: Record<string, Role> | undefined, to: typeof current) =>
-    (id: string) => {
-      const r = from?.[id];
-      if (r) to[id] = r;
-    };
+  const current: Known = {};
+  const original: Known = {};
+  const reveal = (from: Known | undefined, to: Known) => (id: string) => {
+    to[id] = from?.[id];
+  };
   const learn = reveal(assignments, current);
   const recall = reveal(originalRoles, original);
 

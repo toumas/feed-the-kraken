@@ -18,9 +18,12 @@
  * their pick in the ritual, the ritual's result and, while a Cult Cabin
  * Search is active or completed, the roles of the Captain, Navigator and
  * Lieutenant claimants; a converted player the Cult Leader and their own
- * conversion; the searcher of a Captain's Cabin Search its result. Nobody
- * receives the initial deal kept for resets, and GAME_STARTED names no role.
- * For every seat, everything else in the view equals the game state.
+ * conversion; the searcher of a Captain's Cabin Search its result. A
+ * connection without a seat, or whose player has left the voyage, learns no
+ * role, whatever the players are called. Nobody receives the initial deal
+ * kept for resets, and GAME_STARTED carries its type and no role.
+ * For every seat, everything else in the view, the state value included,
+ * equals the game state.
  * Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-16: these
  * visibility rules, approved as proposed.
  *
@@ -29,6 +32,7 @@
  * each seat may hold. The driver reads every role fact out of each view,
  * whatever field carries it. Flogging results, Feed the Kraken's verdict and
  * the roster are public by the rules and stay outside the hidden fields.
+ * The driver judges each view as JSON, because that is all a client gets.
  * GameServer imports cloudflare:workers, so its sends are not driven here.
  */
 import { oracleProperty } from "@tanstack/oracles";
@@ -37,6 +41,7 @@ import type { GameContext, Role } from "../machine/types";
 import { gameStarted, viewFor } from "../visibility";
 import { calibration, check, histories, id, voyage } from "./voyage";
 
+const started = { type: "GAME_STARTED" };
 const decision = "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-16: ";
 const SEATS = 11;
 const roles: Role[] = [
@@ -54,7 +59,15 @@ type Step =
   | { kind: "convert"; target: number }
   | { kind: "search"; searcher: number; offset: number }
   | { kind: "cult"; officers: number[] };
-type History = { deal: number[]; steps: Step[] };
+// alias names seat 3 "undefined": a player ID is whatever string the client
+// sends. leaver leaves the voyage after the steps, and their connection keeps
+// the seat it joined with.
+type History = {
+  deal: number[];
+  steps: Step[];
+  alias: boolean;
+  leaver: number | null;
+};
 
 const seat = fc.integer({ min: 0, max: SEATS - 1 });
 const step: fc.Arbitrary<Step> = fc.oneof(
@@ -75,6 +88,8 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
     { minLength: SEATS, maxLength: SEATS },
   ),
   steps: fc.array(step, { maxLength: 6 }),
+  alias: fc.boolean(),
+  leaver: fc.option(seat, { nil: null }),
 });
 
 // Seat 0 leads, seat 1 is the original Cultist, 2-6 sail, 7-10 are Pirates.
@@ -86,29 +101,38 @@ const search = (searcher: number, offset: number): Step => ({
   offset,
 });
 const cult = (...officers: number[]): Step => ({ kind: "cult", officers });
+const plan = (steps: Step[], deal = dealt): History => ({
+  deal,
+  steps,
+  alias: false,
+  leaver: null,
+});
 const cases: Record<string, History> = {
-  selecting: { deal: [...dealt].reverse(), steps: [] },
-  converted: { deal: dealt, steps: [convert(2)] },
-  original: { deal: dealt, steps: [convert(1)] },
-  turncoat: { deal: dealt, steps: [convert(8)] },
-  fallback: { deal: dealt, steps: [convert(0)] },
-  searched: { deal: dealt, steps: [search(2, 4)] },
-  protected: { deal: dealt, steps: [search(4, 8), convert(2)] },
-  cult: { deal: dealt, steps: [convert(5), cult(3, 5, 9), cult(1, 2, 4)] },
-  limit: {
-    deal: dealt,
-    steps: [convert(2), convert(3), convert(4), convert(5), search(5, 0)],
-  },
+  selecting: plan([], [...dealt].reverse()),
+  converted: plan([convert(2)]),
+  original: plan([convert(1)]),
+  turncoat: plan([convert(8)]),
+  fallback: plan([convert(0)]),
+  searched: plan([search(2, 4)]),
+  protected: plan([search(4, 8), convert(2)]),
+  cult: plan([convert(5), cult(3, 5, 9), cult(1, 2, 4)]),
+  limit: plan([convert(2), convert(3), convert(4), convert(5), search(5, 0)]),
+  alias: { ...plan([convert(3)]), alias: true },
+  left: { ...plan([convert(2), search(0, 1)]), leaver: 0 },
 };
 
-const at = (i: number | undefined) => (i === undefined ? "-" : id(i));
+const naming = (alias: boolean) => (i: number) =>
+  alias && i === 3 ? "undefined" : id(i);
 const viewers: Array<number | undefined> = [
   ...Array.from({ length: SEATS }, (_, i) => i),
   undefined,
 ];
 
 // The model: the truth after each step, and the facts each seat may hold.
-function predict({ deal, steps }: History) {
+function predict({ deal, steps, alias, leaver }: History) {
+  const id = naming(alias);
+  const at = (i: number | undefined) => (i === undefined ? "-" : id(i));
+  let left: number | null = null;
   const role = deal.map((d) => roles[d]);
   const original = [...role];
   const leader = role.indexOf("CULT_LEADER");
@@ -124,7 +148,7 @@ function predict({ deal, steps }: History) {
   const views: unknown[] = [];
 
   const knows = (v: number | undefined, selecting: boolean) => {
-    if (v === undefined) return [];
+    if (v === undefined || v === left) return [];
     const facts = new Set([`pick ${id(v)} ${original[v]}`]);
     if (!selecting) {
       facts.add(`role ${id(v)} ${role[v]}`);
@@ -213,6 +237,12 @@ function predict({ deal, steps }: History) {
       point("refused");
     }
   }
+  if (leaver !== null) {
+    left = leaver;
+    reached.add("left");
+    point("left");
+  }
+  if (alias) reached.add("alias");
   if (steps.length === 0) reached.add("selecting");
   return { views, reached };
 }
@@ -245,7 +275,8 @@ function facts(view: unknown) {
 
 // The game state without the fields that can carry a hidden role.
 function shared(view: unknown) {
-  const { context } = JSON.parse(JSON.stringify(view)) as {
+  const { value, context } = JSON.parse(JSON.stringify(view)) as {
+    value: unknown;
     context: Record<string, unknown> & Partial<GameContext>;
   };
   delete context.assignments;
@@ -263,19 +294,24 @@ function shared(view: unknown) {
   }
   delete context.captainCabinSearchStatus?.result;
   // Key order carries no meaning for a client.
-  return JSON.stringify(context, (_, value) =>
-    value && typeof value === "object" && !Array.isArray(value)
+  return JSON.stringify({ value, context }, (_, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
       ? Object.fromEntries(
-          Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+          Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)),
         )
-      : value,
+      : x,
   );
 }
 
+// What a client receives: the message as it crosses the socket.
+const wire = (message: unknown) => JSON.parse(JSON.stringify(message));
+
 function play(
-  { deal, steps }: History,
+  { deal, steps, alias, leaver }: History,
   observe: (c: string, v: unknown) => void,
 ) {
+  const id = naming(alias);
+  const at = (i: number | undefined) => (i === undefined ? "-" : id(i));
   voyage(
     SEATS,
     true,
@@ -287,7 +323,7 @@ function play(
         const snapshot = actor.getSnapshot();
         for (const v of viewers) {
           const view = viewFor(v === undefined ? undefined : id(v), snapshot);
-          observe("view", [name, at(v), facts(view)]);
+          observe("view", [name, at(v), facts(wire(view))]);
           observe("shared", [name, at(v), shared(view) === shared(snapshot)]);
         }
       };
@@ -296,7 +332,7 @@ function play(
       point("selecting");
       for (let i = 0; i < SEATS; i++)
         send({ type: "CONFIRM_ROLE", playerId: id(i) });
-      observe("started", facts(gameStarted(actor.getSnapshot())));
+      observe("started", wire(gameStarted(actor.getSnapshot())));
       point("dealt");
       const leader = id(deal.indexOf(0));
       for (const s of steps) {
@@ -362,12 +398,18 @@ function play(
           point("cultDone");
         }
       }
+      if (leaver !== null) {
+        send({ type: "LEAVE_LOBBY", playerId: id(leaver) } as Event);
+        point("left");
+      }
     },
     DRAW,
+    false,
+    id,
   );
   // An automatic deal assigns every role at START_GAME.
   voyage(SEATS, false, observe, (actor) =>
-    observe("started", facts(gameStarted(actor.getSnapshot()))),
+    observe("started", wire(gameStarted(actor.getSnapshot()))),
   );
 }
 
@@ -388,9 +430,9 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
   ],
   [
     "started",
-    "For every game start, GAME_STARTED names no role.",
+    "For every game start, GAME_STARTED carries its type and no role.",
     `${decision}GAME_STARTED loses its assignments.`,
-    ["role p0 CULT_LEADER"],
+    { type: "GAME_STARTED", assignments: { p0: "CULT_LEADER" } },
     "selecting",
   ],
 ] as const) {
@@ -402,7 +444,7 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
       statement,
       authority,
       limits:
-        "Eleven seats on a manual deal, up to six conversions, searches or Cult Cabin Searches; the automatic deal only for GAME_STARTED. Socket sends in GameServer are not driven.",
+        "Eleven seats on a manual deal, up to six conversions, searches or Cult Cabin Searches, then at most one player leaving; the automatic deal only for GAME_STARTED. Views are judged as JSON, as a client receives them. Socket sends in GameServer are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (_, __, { reached }) => reached,
@@ -417,7 +459,7 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
           ? views
           : checkpoint === "shared"
             ? views.map((v) => [...(v as unknown[]).slice(0, 2), true])
-            : [[], []],
+            : [started, started],
       ),
     calibrations: calibration(law, constructed, checkpoint, wrong),
   });
