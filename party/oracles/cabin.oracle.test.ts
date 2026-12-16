@@ -21,6 +21,8 @@
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
+import { createActor } from "xstate";
+import { gameMachine } from "../machine/gameMachine";
 import type { CabinRole } from "../machine/types";
 import {
   actorFailure,
@@ -192,6 +194,34 @@ for (const [field, statement, authority, wrong] of [
     driver(h, observe) {
       voyage(5, false, observe, (actor) => {
         actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: id(0) });
+        if (field === "errors") {
+          const saved = actor.getPersistedSnapshot() as ReturnType<
+            typeof actor.getPersistedSnapshot
+          > & {
+            context: typeof actor.getSnapshot extends never
+              ? never
+              : Record<string, unknown>;
+          };
+          const restored = createActor(gameMachine, {
+            snapshot: {
+              ...saved,
+              context: { ...saved.context, cabinSearchStatus: undefined },
+            } as typeof saved,
+          });
+          restored.subscribe({
+            error: (error) => observe("error", String(error)),
+          });
+          try {
+            restored.start();
+            restored.send({
+              type: "CLAIM_CULT_CABIN_SEARCH_ROLE",
+              playerId: id(0),
+              role: "CAPTAIN",
+            });
+          } finally {
+            restored.stop();
+          }
+        }
         for (const { playerId, action } of plan(h)) {
           if (action === "away" || action === "back")
             actor.send({
