@@ -48,10 +48,9 @@ try {
     hostClient.socket.send(
       JSON.stringify({ type: "START_GAME", playerId: hostClient.id }),
     );
+    // Each seat receives its own role.
     await waitFor(() =>
-      clients.every(
-        (c) => Object.keys(c.snapshot?.context.assignments ?? {}).length === 5,
-      ),
+      clients.every((c) => c.snapshot?.context.assignments?.[c.id]),
     );
     clients[1].socket.close();
     await connect("smoke-player-1");
@@ -75,10 +74,7 @@ try {
     );
   } else {
     assert.equal(hostClient.snapshot.context.players.length, 5);
-    assert.equal(
-      Object.keys(hostClient.snapshot.context.assignments).length,
-      5,
-    );
+    assert.ok(hostClient.snapshot.context.assignments[hostClient.id]);
     assert.equal(
       hostClient.snapshot.context.players.find((p) => p.id === "smoke-player-2")
         ?.isEliminated,
