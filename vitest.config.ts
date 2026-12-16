@@ -1,6 +1,6 @@
 import path from "node:path";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
@@ -13,6 +13,8 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     include: ["**/*.test.tsx", "**/*.test.ts"],
+    // Agent worktrees hold full copies of the repository.
+    exclude: [...configDefaults.exclude, ".claude/**"],
     setupFiles: ["./vitest.setup.tsx"],
     coverage: {
       provider: "v8",
