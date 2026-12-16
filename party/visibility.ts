@@ -1,3 +1,4 @@
+import { getRolesForRoleCounts } from "../app/utils/role-utils";
 import type {
   GameContext,
   GameSnapshot,
@@ -28,7 +29,9 @@ export type SeatView = { value: GameSnapshot["value"]; context: SeatContext };
 /**
  * The snapshot one seat receives. Every client reads its own socket, so a
  * role appears here only when the rules let that player know it:
- * - everyone: their own current and original role and their own manual pick;
+ * - everyone: their own current and original role and their own manual pick,
+ *   the whole composition of a manual deal and who has confirmed (not what
+ *   others picked or which roles remain);
  * - a Pirate: who the original Pirates are;
  * - the Cult Leader: every convert, their pick and the ritual's result, and,
  *   while a Cult Cabin Search is active or completed, the officer claimants'
@@ -94,13 +97,21 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
       convertedPlayerIds: leads
         ? convertedPlayerIds
         : convertedPlayerIds.filter((id) => id === me),
+      // Another player's pick changes nothing a seat receives: the pool is
+      // the whole composition, and others appear only once they confirm.
       roleSelectionStatus: roleSelectionStatus && {
         ...roleSelectionStatus,
+        availableRoles: getRolesForRoleCounts(shared.roleCounts),
         selections: Object.fromEntries(
-          Object.entries(roleSelectionStatus.selections).map(([id, s]) => [
-            id,
-            id === me ? s : { confirmed: s.confirmed },
-          ]),
+          Object.entries(roleSelectionStatus.selections).flatMap<
+            [string, { role?: Role; confirmed: boolean }]
+          >(([id, s]) =>
+            id === me
+              ? [[id, s]]
+              : s.confirmed
+                ? [[id, { confirmed: true }]]
+                : [],
+          ),
         ),
       },
       conversionStatus: round

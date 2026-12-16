@@ -26,6 +26,9 @@
  * equals the game state.
  * Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-16: these
  * visibility rules, approved as proposed.
+ * For every seat during a manual deal, the view shows the whole composition,
+ * its own pick and who has confirmed, so another player's pick changes
+ * nothing it receives. Decision, same day: hide picks during selection.
  *
  * The model deals the eleven roles from the plan, replays conversions,
  * Captain's Cabin Searches and a Cult Cabin Search, and lists the role facts
@@ -187,6 +190,25 @@ function predict({ deal, steps, alias, leaver }: History) {
 
   point("selecting", true);
   point("dealt");
+  // What each seat sees of the manual deal while it runs and once it ends.
+  const pool = [...roles].sort();
+  const selection: unknown[] = [];
+  for (const [stage, confirmed, state] of [
+    ["open", -1, "SELECTING"],
+    ["picked", 0, "SELECTING"],
+    ["half", 5, "SELECTING"],
+    ["dealt", SEATS, "COMPLETED"],
+  ] as const) {
+    for (const v of viewers) {
+      const selections: Record<string, unknown> = {};
+      for (let p = 0; p < SEATS; p++) {
+        if (p === v && confirmed >= 0)
+          selections[id(p)] = { role: original[p], confirmed: p < confirmed };
+        else if (p < confirmed) selections[id(p)] = { confirmed: true };
+      }
+      selection.push([stage, at(v), { state, pool, selections }]);
+    }
+  }
   for (const s of steps) {
     if (s.kind === "convert") {
       const open = eligible();
@@ -244,7 +266,7 @@ function predict({ deal, steps, alias, leaver }: History) {
   }
   if (alias) reached.add("alias");
   if (steps.length === 0) reached.add("selecting");
-  return { views, reached };
+  return { views, selection, reached };
 }
 
 // Every role fact a view carries, whichever field holds it.
@@ -283,8 +305,12 @@ function shared(view: unknown) {
   delete context.originalRoles;
   delete context.initialGameState;
   delete context.convertedPlayerIds;
-  for (const s of Object.values(context.roleSelectionStatus?.selections ?? {}))
-    delete (s as { role?: Role }).role;
+  // The selection law judges what each seat sees of the deal.
+  if (context.roleSelectionStatus) {
+    delete (context.roleSelectionStatus as { availableRoles?: unknown })
+      .availableRoles;
+    delete (context.roleSelectionStatus as { selections?: unknown }).selections;
+  }
   const round = context.conversionStatus?.round;
   if (round) {
     delete (round as { leaderChoice?: unknown }).leaderChoice;
@@ -327,13 +353,35 @@ function play(
           observe("shared", [name, at(v), shared(view) === shared(snapshot)]);
         }
       };
+      const deck = (stage: string) => {
+        const snapshot = actor.getSnapshot();
+        for (const v of viewers) {
+          const status = wire(
+            viewFor(v === undefined ? undefined : id(v), snapshot),
+          ).context.roleSelectionStatus;
+          observe("selection", [
+            stage,
+            at(v),
+            status && {
+              state: status.state,
+              pool: [...status.availableRoles].sort(),
+              selections: status.selections,
+            },
+          ]);
+        }
+      };
+      deck("open");
       for (const [i, d] of deal.entries())
         send({ type: "SELECT_ROLE", playerId: id(i), role: roles[d] });
       point("selecting");
-      for (let i = 0; i < SEATS; i++)
+      deck("picked");
+      for (let i = 0; i < SEATS; i++) {
+        if (i === 5) deck("half");
         send({ type: "CONFIRM_ROLE", playerId: id(i) });
+      }
       observe("started", wire(gameStarted(actor.getSnapshot())));
       point("dealt");
+      deck("dealt");
       const leader = id(deal.indexOf(0));
       for (const s of steps) {
         if (s.kind === "convert") {
@@ -429,6 +477,13 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
     "cult",
   ],
   [
+    "selection",
+    "For every seat during and after a manual deal, the view shows the whole composition of roles, the seat's own pick and which other players have confirmed, never another player's unconfirmed pick or which roles remain.",
+    `${decision}hide picks during manual role selection.`,
+    ["picked", "p0", { state: "SELECTING", pool: [], selections: {} }],
+    "selecting",
+  ],
+  [
     "started",
     "For every game start, GAME_STARTED carries its type and no role.",
     `${decision}GAME_STARTED loses its assignments.`,
@@ -450,16 +505,18 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
     reached: (_, __, { reached }) => reached,
     model: predict,
     driver: play,
-    check: (_, trace, { views }) =>
+    check: (_, trace, { views, selection }) =>
       check(
         law,
         trace,
         checkpoint,
         checkpoint === "view"
           ? views
-          : checkpoint === "shared"
-            ? views.map((v) => [...(v as unknown[]).slice(0, 2), true])
-            : [started, started],
+          : checkpoint === "selection"
+            ? selection
+            : checkpoint === "shared"
+              ? views.map((v) => [...(v as unknown[]).slice(0, 2), true])
+              : [started, started],
       ),
     calibrations: calibration(law, constructed, checkpoint, wrong),
   });
