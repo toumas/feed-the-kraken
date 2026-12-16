@@ -289,8 +289,9 @@ export function GameView({
       {/* Team Composition */}
       <TeamComposition
         playerCount={
-          lobby.assignments
-            ? Object.keys(lobby.assignments).length
+          // Each player sees only the roles they know, so count the deal.
+          lobby.roleCounts
+            ? Object.values(lobby.roleCounts).reduce((n, c) => n + c, 0)
             : lobby.players.length
         }
         roleCounts={lobby.roleCounts}

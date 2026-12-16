@@ -16,6 +16,7 @@ import { admit, createIdentity, release } from "./identity";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
 import { denialNotice } from "./machine/prompts";
 import { migratePersistedSnapshot } from "./snapshot";
+import { gameStarted, viewFor } from "./visibility";
 
 // =============================================================================
 // Server Implementation
@@ -79,7 +80,7 @@ export class GameServer extends Server<Env> {
     conn.send(
       JSON.stringify({
         type: "STATE_UPDATE",
-        snapshot: this.serializeSnapshot(snapshot),
+        snapshot: viewFor(this.identity.seats.get(conn.id), snapshot),
       }),
     );
   }
@@ -185,14 +186,23 @@ export class GameServer extends Server<Env> {
         this.gameActor.send(event);
       }
 
+      // A joining tab may hold a seat whose state did not change: it still
+      // needs that seat's view in place of the public one it got on connect.
+      if (event.type === "CREATE_LOBBY" || event.type === "JOIN_LOBBY")
+        sender.send(
+          JSON.stringify({
+            type: "STATE_UPDATE",
+            snapshot: viewFor(
+              this.identity.seats.get(sender.id),
+              this.gameActor.getSnapshot(),
+            ),
+          }),
+        );
+
       // For game start, also send GAME_STARTED message for backward compatibility
       if (event.type === "START_GAME") {
-        const snapshot = this.gameActor.getSnapshot();
         this.broadcast(
-          JSON.stringify({
-            type: "GAME_STARTED",
-            assignments: snapshot.context.assignments,
-          }),
+          JSON.stringify(gameStarted(this.gameActor.getSnapshot())),
         );
       }
 
@@ -219,19 +229,20 @@ export class GameServer extends Server<Env> {
   // ===========================================================================
 
   /**
-   * Broadcast state update to all connected clients
+   * Send each connection the view of the seat it holds
    */
   private broadcastStateUpdate(snapshot: {
     value: unknown;
     context: GameSnapshot["context"];
   }) {
-    // Send STATE_UPDATE with full XState snapshot (new format)
-    const stateUpdateMessage = JSON.stringify({
-      type: "STATE_UPDATE",
-      snapshot: this.serializeSnapshot(snapshot),
-    });
     console.log("Server: Broadcasting State Update:", snapshot.value);
-    this.broadcast(stateUpdateMessage);
+    for (const conn of this.getConnections())
+      conn.send(
+        JSON.stringify({
+          type: "STATE_UPDATE",
+          snapshot: viewFor(this.identity.seats.get(conn.id), snapshot),
+        }),
+      );
   }
 
   /**
@@ -246,19 +257,6 @@ export class GameServer extends Server<Env> {
     } catch (error) {
       console.error("Error persisting snapshot:", error);
     }
-  }
-
-  /**
-   * Serialize snapshot for transmission to clients
-   */
-  private serializeSnapshot(snapshot: {
-    value: unknown;
-    context: GameSnapshot["context"];
-  }): GameSnapshot {
-    return {
-      value: snapshot.value as GameSnapshot["value"],
-      context: snapshot.context,
-    };
   }
 }
 
