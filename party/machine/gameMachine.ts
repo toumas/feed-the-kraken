@@ -703,6 +703,7 @@ export const gameMachine = setup({
         return {};
 
       if (event.action === "PICK_PLAYER" && event.targetId) {
+        if (context.assignments?.[event.playerId] !== "CULT_LEADER") return {};
         const target = context.players.find(
           (player) => player.id === event.targetId,
         );
