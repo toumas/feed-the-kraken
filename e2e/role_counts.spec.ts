@@ -164,9 +164,11 @@ test.describe("Role count configuration", () => {
       ).toBeVisible();
 
       await addBots(host.page, 2, 5);
+      // Five players default to either 3/1 or 2/2 at random, so a Cultist
+      // guarantees these counts differ from the default.
       await setRoleCounts(
         host.page,
-        { sailor: 2, pirate: 2, cultLeader: 1, cultist: 0 },
+        { sailor: 2, pirate: 1, cultLeader: 1, cultist: 1 },
         5,
       );
       await expect(
@@ -183,14 +185,14 @@ test.describe("Role count configuration", () => {
         "10",
       );
       await expect(host.page.getByLabel("Pirate", { exact: true })).toHaveValue(
-        "2",
+        "1",
       );
       await expect(
         host.page.getByLabel("Cult Leader", { exact: true }),
       ).toHaveValue("1");
       await expect(
         host.page.getByLabel("Cultist", { exact: true }),
-      ).toHaveValue("0");
+      ).toHaveValue("1");
       await expect(host.page.getByText("13/13", { exact: true })).toBeVisible();
 
       await host.page.getByLabel("Pirate", { exact: true }).fill("3");
