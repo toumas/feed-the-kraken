@@ -13,8 +13,9 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     include: ["**/*.test.tsx", "**/*.test.ts"],
-    // Agent worktrees hold full copies of the repository.
-    exclude: [...configDefaults.exclude, ".claude/**"],
+    // Agent worktrees hold full copies of the repository, and Playwright
+    // runs the e2e folder.
+    exclude: [...configDefaults.exclude, ".claude/**", "e2e/**"],
     setupFiles: ["./vitest.setup.tsx"],
     coverage: {
       provider: "v8",
