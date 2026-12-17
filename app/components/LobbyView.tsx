@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
+import { debugTools } from "@/app/utils/debug-tools";
 import { useT } from "../i18n/client";
 import {
   type ConnectionStatus,
@@ -298,7 +299,7 @@ export function LobbyView({
             {t("lobby.crewManifest")} ({playerCount})
           </h3>
           {/* DEV ONLY BUTTON - For demo purposes to test constraints */}
-          {process.env.NODE_ENV === "development" && (
+          {debugTools() && (
             <button
               onClick={onAddBot}
               type="button"

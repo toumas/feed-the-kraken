@@ -17,6 +17,8 @@
     "test:visual:update": "playwright test e2e/visual.spec.ts --project=chromium --update-snapshots",
     "worker:dev": "wrangler dev",
     "worker:e2e": "wrangler dev --var QUIZ_DURATION_MS:15000",
+    "build:e2e": "NEXT_PUBLIC_PARTYKIT_HOST=localhost:1999 NEXT_PUBLIC_DEBUG_TOOLS=true next build",
+    "web:e2e": "next start -p 3001",
     "worker:deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "test:worker": "node scripts/worker-smoke.mjs",

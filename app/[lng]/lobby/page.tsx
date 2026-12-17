@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { debugTools } from "@/app/utils/debug-tools";
 import { DevStateImporter } from "../../components/DevStateImporter";
 import { FeedbackModal } from "../../components/FeedbackModal";
 import { InlineError } from "../../components/InlineError";
@@ -153,7 +154,7 @@ export default function LobbyPage() {
         onClose={() => setShowFeedback(false)}
         anonymizedGameState={anonymizedGameState}
       />
-      {process.env.NODE_ENV === "development" && <DevStateImporter />}
+      {debugTools() && <DevStateImporter />}
     </div>
   );
 }

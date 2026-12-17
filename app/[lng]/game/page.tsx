@@ -18,6 +18,7 @@ const Activity = (React.Activity || React.unstable_Activity) as ComponentType<{
 }>;
 
 import { Eye, Megaphone, Scissors, Skull } from "lucide-react";
+import { debugTools } from "@/app/utils/debug-tools";
 import { Avatar } from "../../components/Avatar";
 import { CancellationModal } from "../../components/CancellationModal";
 import { ConfirmationModal } from "../../components/ConfirmationModal";
@@ -837,7 +838,7 @@ export default function GamePage() {
         onClose={() => setShowFeedback(false)}
         anonymizedGameState={anonymizedGameState}
       />
-      {process.env.NODE_ENV === "development" && <DevStateImporter />}
+      {debugTools() && <DevStateImporter />}
     </>
   );
 }

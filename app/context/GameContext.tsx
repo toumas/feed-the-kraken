@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { debugTools } from "@/app/utils/debug-tools";
 import { useT } from "../i18n/client";
 import {
   type ConnectionStatus,
@@ -963,7 +964,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   );
 
   const importDevState = useCallback((json: string) => {
-    if (process.env.NODE_ENV !== "development") return;
+    if (!debugTools()) return;
 
     try {
       const anonymizedState: AnonymizedGameState = JSON.parse(json);

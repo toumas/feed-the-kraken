@@ -4,6 +4,7 @@ import { Download, X, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { useGame } from "../context/GameContext";
 import { cn } from "../utils";
+import { debugTools } from "@/app/utils/debug-tools";
 
 export function DevStateImporter() {
     const [isOpen, setIsOpen] = useState(false);
@@ -13,7 +14,7 @@ export function DevStateImporter() {
     const { importDevState } = useGame();
 
     // Only render in development
-    if (process.env.NODE_ENV !== "development") return null;
+    if (!debugTools()) return null;
 
     const handleImport = () => {
         try {
