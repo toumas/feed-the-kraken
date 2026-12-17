@@ -187,7 +187,10 @@ test.describe("Cult Uprising Denial - Parallel E2E", () => {
           const readyBtn = session.page.getByRole("button", {
             name: "I'm Ready",
           });
-          if (await readyBtn.isVisible()) {
+          if (session.name !== gunInitiator.name) {
+            await readyBtn.waitFor({ state: "visible", timeout: 15000 });
+            await readyBtn.click();
+          } else if (await readyBtn.isVisible()) {
             await readyBtn.click();
           }
         }
