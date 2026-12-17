@@ -44,7 +44,26 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
 
   const gunsStashStatus = lobby?.gunsStashStatus;
   const isCultLeader = myRole === "CULT_LEADER";
-  const distribution = gunsStashStatus?.distribution ?? {};
+  const saved = gunsStashStatus?.distribution;
+  // The allocation this screen last sent, until the server echoes it. Each
+  // tap builds on it, so quick taps made before the server answers all count
+  // and a late echo of an earlier tap does not undo a later one.
+  const [sent, setSent] = useState<Record<string, number> | null>(null);
+  const distribution = sent ?? saved ?? {};
+  const savedKey = JSON.stringify(saved ?? {});
+  useEffect(() => {
+    if (sent && JSON.stringify(sent) === savedKey) setSent(null);
+  }, [sent, savedKey]);
+  // Drop it if the server never confirms, e.g. when the ritual ended first.
+  useEffect(() => {
+    if (!sent) return;
+    const timer = setTimeout(() => setSent(null), 3000);
+    return () => clearTimeout(timer);
+  }, [sent]);
+  const allocate = (next: Record<string, number>) => {
+    setSent(next);
+    submitGunsStashDistribution(next);
+  };
   const selectedAnswer = gunsStashStatus?.playerAnswers?.[myPlayerId] ?? null;
 
   // Timer Logic
@@ -264,7 +283,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
                         type="button"
                         onClick={() => {
                           const newCount = Math.max(0, count - 1);
-                          submitGunsStashDistribution({
+                          allocate({
                             ...distribution,
                             [player.id]: newCount,
                           });
@@ -283,7 +302,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
                         type="button"
                         onClick={() => {
                           if (usedGuns < 3) {
-                            submitGunsStashDistribution({
+                            allocate({
                               ...distribution,
                               [player.id]: count + 1,
                             });

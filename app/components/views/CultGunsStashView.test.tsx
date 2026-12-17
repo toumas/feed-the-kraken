@@ -121,6 +121,38 @@ describe("CultGunsStashView", () => {
     });
   });
 
+  it("counts quick taps made before the server confirms the first", () => {
+    mockMyRole = "CULT_LEADER";
+    mockLobby = {
+      players: [
+        { id: "player1", name: "Alice", isEliminated: false, isOnline: true },
+      ],
+      gunsStashStatus: { state: "DISTRIBUTION", endTime: Date.now() + 30_000 },
+    };
+    const { container, rerender } = render(
+      <CultGunsStashView onDismiss={() => {}} />,
+    );
+    const plus = () => {
+      const button = container
+        .querySelector("svg.lucide-plus")
+        ?.closest("button");
+      if (!button) throw new Error("Missing allocation controls");
+      return button;
+    };
+    fireEvent.click(plus());
+    fireEvent.click(plus());
+    expect(mockSubmitGunsStashDistribution).toHaveBeenLastCalledWith({
+      player1: 2,
+    });
+    // The server's late echo of the first tap does not undo the second.
+    mockLobby.gunsStashStatus.distribution = { player1: 1 };
+    rerender(<CultGunsStashView onDismiss={() => {}} />);
+    fireEvent.click(plus());
+    expect(mockSubmitGunsStashDistribution).toHaveBeenLastCalledWith({
+      player1: 3,
+    });
+  });
+
   it("restores the saved allocation without overwriting it on mount", () => {
     mockMyRole = "CULT_LEADER";
     mockLobby = {
