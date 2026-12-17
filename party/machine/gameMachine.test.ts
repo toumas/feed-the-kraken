@@ -1223,138 +1223,26 @@ describe("XState Game Machine", () => {
         );
       });
 
-      it("should block START_CONVERSION when no convertible players exist", () => {
-        const snapshot = actor.getSnapshot();
-        const guards = gameMachine.implementations?.guards as GuardsRecord;
-
-        // Create a context with convertible players (should allow)
-        const contextWithConvertible = {
-          ...snapshot.context,
-          assignments: {
-            host: "SAILOR" as const,
-            p1: "SAILOR" as const,
-            p2: "CULTIST" as const,
-            p3: "CULT_LEADER" as const,
-            p4: "PIRATE" as const,
-          },
-          originalRoles: {
-            host: "SAILOR" as const,
-            p1: "SAILOR" as const,
-            p2: "CULTIST" as const,
-            p3: "CULT_LEADER" as const,
-            p4: "PIRATE" as const,
-          },
-        };
-        expect(
-          guards.canStartConversion({ context: contextWithConvertible }),
-        ).toBe(true);
-
-        // Create a context where all non-Cult-Leader players are unconvertible (should block)
-        const contextNoConvertible = {
-          ...snapshot.context,
-          players: snapshot.context.players.map((p) => ({
-            ...p,
-            isUnconvertible: p.id !== "p3", // All except Cult Leader are unconvertible
-          })),
-          assignments: {
-            host: "SAILOR" as const,
-            p1: "SAILOR" as const,
-            p2: "CULTIST" as const,
-            p3: "CULT_LEADER" as const,
-            p4: "PIRATE" as const,
-          },
-          originalRoles: {
-            host: "SAILOR" as const,
-            p1: "SAILOR" as const,
-            p2: "CULTIST" as const,
-            p3: "CULT_LEADER" as const,
-            p4: "PIRATE" as const,
-          },
-        };
-        expect(
-          guards.canStartConversion({ context: contextNoConvertible }),
-        ).toBe(false);
-
-        // Create a context where all eligible players have been converted to Cultist (should block)
-        const contextAllConverted = {
-          ...snapshot.context,
-          assignments: {
-            host: "CULTIST" as const, // converted
-            p1: "CULTIST" as const, // converted
-            p2: "CULTIST" as const, // original cultist - still targetable
-            p3: "CULT_LEADER" as const,
-            p4: "CULTIST" as const, // converted
-          },
-          originalRoles: {
-            host: "SAILOR" as const,
-            p1: "PIRATE" as const,
-            p2: "CULTIST" as const, // original cultist
-            p3: "CULT_LEADER" as const,
-            p4: "SAILOR" as const,
-          },
-          // Every conversion is recorded.
-          convertedPlayerIds: ["host", "p1", "p4"],
-        };
-        // Original cultist (p2) is still targetable since Cult Leader doesn't know who they are
-        expect(
-          guards.canStartConversion({ context: contextAllConverted }),
-        ).toBe(true);
-
-        // Create a context where original cultist is also unconvertible (should block)
-        const contextAllConvertedWithUnconvertibleOriginal = {
-          ...contextAllConverted,
-          players: snapshot.context.players.map((p) => ({
-            ...p,
-            isUnconvertible: p.id === "p2", // Original cultist is unconvertible
-          })),
-        };
-        expect(
-          guards.canStartConversion({
-            context: contextAllConvertedWithUnconvertibleOriginal,
-          }),
-        ).toBe(false);
-
-        // Test at conversion count limit (should block)
-        const contextAtLimit = {
-          ...contextWithConvertible,
-          conversionCount: 3,
-        };
-        expect(guards.canStartConversion({ context: contextAtLimit })).toBe(
-          false,
+      it("should start a conversion with no convertible players, blocking only at the limit", () => {
+        // Whether anyone is left to convert is secret, so a ritual starts
+        // whenever fewer than three conversions have happened.
+        const context = actor.getSnapshot().context;
+        actor.send({ type: "START_CONVERSION", initiatorId: "host_1" });
+        expect(actor.getSnapshot().matches({ playing: "conversion" })).toBe(
+          true,
         );
-
-        // Test with all eligible players eliminated (should block)
-        const contextAllEliminated = {
-          ...contextWithConvertible,
-          conversionCount: 0,
-          players: snapshot.context.players.map((p) => ({
-            ...p,
-            isEliminated: p.id !== "p3", // All except Cult Leader are eliminated
-          })),
+        const guards = gameMachine.implementations?.guards as GuardsRecord;
+        const allEliminated = {
+          ...context,
+          conversionCount: 2,
+          players: context.players.map((p) => ({ ...p, isEliminated: true })),
         };
+        expect(guards.conversionNotAtLimit({ context: allEliminated })).toBe(
+          true,
+        );
         expect(
-          guards.canStartConversion({ context: contextAllEliminated }),
-        ).toBe(false);
-
-        // Test with only Cult Leader not eliminated/unconvertible (should block)
-        const contextOnlyCultLeaderAvailable = {
-          ...contextWithConvertible,
-          conversionCount: 0,
-          players: snapshot.context.players.map((p) => ({
-            ...p,
-            isEliminated: p.id !== "p3", // All except Cult Leader are eliminated
-          })),
-          assignments: {
-            host: "SAILOR" as const,
-            p1: "SAILOR" as const,
-            p2: "CULTIST" as const,
-            p3: "CULT_LEADER" as const,
-            p4: "PIRATE" as const,
-          },
-        };
-        expect(
-          guards.canStartConversion({
-            context: contextOnlyCultLeaderAvailable,
+          guards.conversionNotAtLimit({
+            context: { ...allEliminated, conversionCount: 3 },
           }),
         ).toBe(false);
       });

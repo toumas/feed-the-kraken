@@ -17,7 +17,6 @@ import { RoleReveal } from "../components/RoleReveal";
 import { useT } from "../i18n/client";
 import type { LobbyState, Role } from "../types";
 import { cn } from "../utils";
-import { isEligibleConversionTarget } from "../utils/conversion-targets";
 import { getRoleColor } from "../utils/role-utils";
 
 import { TeamComposition } from "./TeamComposition";
@@ -121,12 +120,9 @@ export function GameView({
     callback();
   };
 
-  // Compute if conversion is disabled (at limit OR no convertible players)
-  const hasConvertiblePlayers = lobby.players.some((player) =>
-    isEligibleConversionTarget(lobby, player),
-  );
-  const isConversionDisabled =
-    (lobby.conversionCount || 0) >= 3 || !hasConvertiblePlayers;
+  // Only the public limit disables conversion. Whether anyone is left to
+  // convert is secret, so a ritual runs either way.
+  const isConversionDisabled = (lobby.conversionCount || 0) >= 3;
 
   return (
     <div
@@ -530,10 +526,8 @@ export function GameView({
             type="button"
             onClick={() => {
               handleAction(() => {
-                if ((lobby.conversionCount || 0) >= 3) {
+                if (isConversionDisabled) {
                   window.alert(t("conversion.limitReached"));
-                } else if (!hasConvertiblePlayers) {
-                  window.alert(t("conversion.noConvertiblePlayers"));
                 } else {
                   onStartConversion();
                 }

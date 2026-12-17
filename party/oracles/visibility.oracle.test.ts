@@ -227,7 +227,13 @@ function predict({ deal, steps, alias, leaver }: History) {
     if (s.kind === "convert") {
       const open = eligible();
       if (unconvertible.has(s.target)) reached.add("protected");
-      if (conversions < 3 && open.length > 0) {
+      if (conversions < 3 && open.length === 0) {
+        // The ritual runs and converts nobody, so it still counts.
+        ritual = { choice: null, turned: null };
+        point("ritual");
+        conversions++;
+        point("converted");
+      } else if (conversions < 3) {
         const choice = open.includes(s.target) ? s.target : null;
         ritual = { choice, turned: null };
         point("ritual");

@@ -866,7 +866,7 @@ describe("GameView", () => {
     alertMock.mockRestore();
   });
 
-  it("shows alert when clicking Conversion with no convertible players", () => {
+  it("starts a conversion even when no one can be converted", () => {
     const onStartConversion = vi.fn();
     const alertMock = vi.spyOn(window, "alert").mockImplementation(() => {});
 
@@ -914,23 +914,17 @@ describe("GameView", () => {
         onStartConversion={onStartConversion}
       />,
     );
-    const textElement = screen.getByText("Conversion to Cult (Used)");
-    const button = textElement.closest("button");
-
-    expect(button).not.toBeNull();
+    // Whether anyone is left to convert is secret, so the button stays
+    // enabled and the ritual runs.
+    const button = screen.getByText("Conversion to Cult").closest("button");
     if (!button) throw new Error("Button not found");
-
-    // Button should be styled as disabled
-    expect(button.className).toContain("bg-slate-800/50");
-    expect(button.className).toContain("text-slate-500");
-
     fireEvent.click(button);
-    expect(alertMock).toHaveBeenCalledWith("No convertible players remaining.");
-    expect(onStartConversion).not.toHaveBeenCalled();
+    expect(alertMock).not.toHaveBeenCalled();
+    expect(onStartConversion).toHaveBeenCalled();
     alertMock.mockRestore();
   });
 
-  it("shows alert when clicking Conversion with all players already converted", () => {
+  it("starts a conversion when every player has been converted", () => {
     const onStartConversion = vi.fn();
     const alertMock = vi.spyOn(window, "alert").mockImplementation(() => {});
 
@@ -979,11 +973,9 @@ describe("GameView", () => {
         onStartConversion={onStartConversion}
       />,
     );
-    const button = screen.getByText("Conversion to Cult (Used)");
-
-    fireEvent.click(button);
-    expect(alertMock).toHaveBeenCalledWith("No convertible players remaining.");
-    expect(onStartConversion).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Conversion to Cult"));
+    expect(alertMock).not.toHaveBeenCalled();
+    expect(onStartConversion).toHaveBeenCalled();
     alertMock.mockRestore();
   });
 

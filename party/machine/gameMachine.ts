@@ -154,7 +154,8 @@ function pickConversionTarget(
 
 /**
  * Converts the leader's choice, or a random eligible target when the choice
- * is missing or no longer eligible. An eliminated leader converts nobody.
+ * is missing or no longer eligible. An eliminated leader converts nobody;
+ * with nobody eligible the ritual converts nobody but uses up a conversion.
  */
 function completeConversion(
   context: GameContext,
@@ -174,8 +175,13 @@ function completeConversion(
   const target =
     eligible.find((player) => player.id === round.leaderChoice) ??
     eligible[Math.floor(Math.random() * eligible.length)];
+  // With nobody eligible the ritual still counts; an eliminated leader's
+  // ritual does not.
   if (!target)
     return {
+      ...(leaderEliminated
+        ? {}
+        : { conversionCount: context.conversionCount + 1 }),
       conversionStatus: {
         ...status,
         state: "COMPLETED",
@@ -423,14 +429,6 @@ export const gameMachine = setup({
     cabinSearchNotUsed: ({ context }) => context.isCultCabinSearchUsed !== true,
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
     conversionNotAtLimit: ({ context }) => (context.conversionCount || 0) < 3,
-    canStartConversion: ({ context }) => {
-      // Combined guard: check both count limit AND convertible players exist
-      if ((context.conversionCount || 0) >= 3) return false;
-
-      return context.players.some((player) =>
-        isEligibleConversionTarget(context, player),
-      );
-    },
     feedTheKrakenNotAtLimit: ({ context }) =>
       (context.feedTheKrakenCount || 0) < 2,
     cabinSearchNotAtLimit: ({ context }) => (context.cabinSearchCount || 0) < 2,
@@ -1571,7 +1569,9 @@ export const gameMachine = setup({
         idle: {
           on: {
             START_CONVERSION: {
-              guard: "canStartConversion",
+              // A ritual starts even with no one to convert, so no screen
+              // reveals that the cult has run out of targets.
+              guard: "conversionNotAtLimit",
               target: "conversion",
               actions: "startConversion",
             },
