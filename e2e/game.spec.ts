@@ -13,7 +13,7 @@ test("Game flow: 5 Players Join and Start Game", async ({ browser }) => {
     );
   });
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
 
   // Host should be redirected to Identify page, then save to go to lobby
   await expect(hostPage).toHaveURL(/\/identify\?next=create/);
@@ -42,7 +42,7 @@ test("Game flow: 5 Players Join and Start Game", async ({ browser }) => {
       );
     }, playerName);
     await page.goto("/");
-    await page.getByRole("button", { name: "Join Crew" }).click();
+    await page.getByRole("link", { name: "Join Crew" }).click();
 
     // Fill join form
     await page.getByPlaceholder("XP7K9L").fill(code);

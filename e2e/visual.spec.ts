@@ -28,9 +28,9 @@ test.describe("Visual Regression Tests", () => {
 
     // Wait for page to fully load
     await expect(
-      page.getByRole("button", { name: "Create Voyage" }),
+      page.getByRole("link", { name: "Create Voyage" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Join Crew" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Join Crew" })).toBeVisible();
 
     await expect(page).toHaveScreenshot("home-page.png", {
       fullPage: true,
@@ -94,7 +94,7 @@ test.describe("Visual Regression Tests", () => {
     });
 
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
 
     // Wait for lobby to load
@@ -125,7 +125,7 @@ test.describe("Visual Regression Tests", () => {
     });
 
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage.getByText("Crew Manifest")).toBeVisible({
       timeout: 15000,
@@ -151,7 +151,7 @@ test.describe("Visual Regression Tests", () => {
       }, playerName);
 
       await playerPage.goto("/");
-      await playerPage.getByRole("button", { name: "Join Crew" }).click();
+      await playerPage.getByRole("link", { name: "Join Crew" }).click();
       await playerPage.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(playerPage);
       await expect(playerPage.getByText("Crew Manifest")).toBeVisible({
@@ -207,7 +207,7 @@ test.describe("Action Flow Visual Tests", () => {
 
     // Create lobby and add bots
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage.getByText("Crew Manifest")).toBeVisible({
       timeout: 15000,
@@ -267,7 +267,7 @@ test.describe("Action Flow Visual Tests", () => {
 
     // Create lobby and add bots
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage.getByText("Crew Manifest")).toBeVisible({
       timeout: 15000,
@@ -332,7 +332,7 @@ test.describe("Action Flow Visual Tests", () => {
 
     // Create lobby and add bots
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage.getByText("Crew Manifest")).toBeVisible({
       timeout: 15000,
@@ -390,7 +390,7 @@ test.describe("Action Flow Visual Tests", () => {
 
     // Create lobby and add bots
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage.getByText("Crew Manifest")).toBeVisible({
       timeout: 15000,

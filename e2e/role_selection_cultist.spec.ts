@@ -18,7 +18,7 @@ test.describe("Cult Role Visibility in 11-Player Games", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     const manualButton = hostPage.getByRole("button", { name: "Manual" });
     await manualButton.click();
@@ -40,7 +40,7 @@ test.describe("Cult Role Visibility in 11-Player Games", () => {
         );
       }, name);
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page.getByText("Crew Manifest")).toBeVisible({
@@ -143,7 +143,7 @@ test.describe("Cult Role Visibility in 11-Player Games", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     const manualButton = hostPage.getByRole("button", { name: "Manual" });
     await manualButton.click();
@@ -165,7 +165,7 @@ test.describe("Cult Role Visibility in 11-Player Games", () => {
         );
       }, name);
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page.getByText("Crew Manifest")).toBeVisible({
@@ -360,7 +360,7 @@ test.describe("Cult Role Visibility in 11-Player Games", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     const manualButton = hostPage.getByRole("button", { name: "Manual" });
     await manualButton.click();
@@ -382,7 +382,7 @@ test.describe("Cult Role Visibility in 11-Player Games", () => {
         );
       }, name);
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page.getByText("Crew Manifest")).toBeVisible({

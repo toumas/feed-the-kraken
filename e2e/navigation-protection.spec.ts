@@ -13,7 +13,7 @@ test("Navigation Protection: Prompt on Refresh", async ({ page }) => {
 
   // 2. Create Lobby
   await page.goto("/");
-  await page.getByRole("button", { name: "Create Voyage" }).click();
+  await page.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(page);
   await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
   await expect(page.getByText("Test Sailor(You)")).toBeVisible();
@@ -59,7 +59,7 @@ test("Navigation Protection: Prompt on Close (simulated)", async ({ page }) => {
 
   // 2. Create Lobby
   await page.goto("/");
-  await page.getByRole("button", { name: "Create Voyage" }).click();
+  await page.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(page);
   await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
 

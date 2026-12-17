@@ -18,7 +18,7 @@ test("Off with the Tongue Flow: Host silences Player 1", async ({
     );
   });
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(hostPage);
   await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
 
@@ -39,7 +39,7 @@ test("Off with the Tongue Flow: Host silences Player 1", async ({
     );
   }, playerName);
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew" }).click();
+  await page.getByRole("link", { name: "Join Crew" }).click();
   await page.getByPlaceholder("XP7K9L").fill(code);
   await completeIdentifyPage(page);
   await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
@@ -134,7 +134,7 @@ test("Off with the Tongue Flow: Player 1 denies", async ({ browser }) => {
     );
   });
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(hostPage);
 
   const codeElement = hostPage.locator("p.font-mono");
@@ -153,7 +153,7 @@ test("Off with the Tongue Flow: Player 1 denies", async ({ browser }) => {
     );
   }, playerName);
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew" }).click();
+  await page.getByRole("link", { name: "Join Crew" }).click();
   await page.getByPlaceholder("XP7K9L").fill(code);
   await completeIdentifyPage(page);
 
@@ -246,7 +246,7 @@ test("Silenced player cannot claim Captain in Cult Cabin Search", async ({
     );
   });
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(hostPage);
   await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
 
@@ -265,7 +265,7 @@ test("Silenced player cannot claim Captain in Cult Cabin Search", async ({
     );
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew" }).click();
+  await page.getByRole("link", { name: "Join Crew" }).click();
   await page.getByPlaceholder("XP7K9L").fill(code);
   await completeIdentifyPage(page);
   await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });

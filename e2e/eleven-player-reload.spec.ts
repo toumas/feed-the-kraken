@@ -40,11 +40,11 @@ test("Eleven players recover pending actions across reloads and finish a voyage"
       await page.goto("/");
       if (i === 0)
         await page
-          .getByRole("button", { name: "Create Voyage", exact: true })
+          .getByRole("link", { name: "Create Voyage", exact: true })
           .click();
       else {
         await page
-          .getByRole("button", { name: "Join Crew", exact: true })
+          .getByRole("link", { name: "Join Crew", exact: true })
           .click();
         await page
           .getByPlaceholder("XP7K9L")

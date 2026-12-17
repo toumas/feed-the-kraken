@@ -20,7 +20,7 @@ test("verify qr code modal in lobby", async ({ page }) => {
   await page.goto("/en");
 
   // Create a voyage (Host flow)
-  await page.getByRole("button", { name: "Create Voyage" }).click();
+  await page.getByRole("link", { name: "Create Voyage" }).click();
 
   // Wait for redirect to identify page
   await page.waitForURL("**/identify?next=create");

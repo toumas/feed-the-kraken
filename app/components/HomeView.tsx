@@ -1,13 +1,14 @@
 import { Anchor, Users, Waves } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useT } from "../i18n/client";
 
-interface HomeViewProps {
-  onCreate: () => void;
-  onJoin: () => void;
-}
-
-export function HomeView({ onCreate, onJoin }: HomeViewProps) {
+// Links, not buttons that navigate from script: a tap before the page has
+// hydrated, which is common on a slow phone, still navigates.
+export function HomeView() {
   const { t } = useT("common");
+  const lng = useParams()?.lng;
+  const prefix = typeof lng === "string" ? `/${lng}` : "";
 
   return (
     <div className="flex-1 flex flex-col justify-center items-center space-y-8 animate-in fade-in duration-500">
@@ -26,22 +27,20 @@ export function HomeView({ onCreate, onJoin }: HomeViewProps) {
       </div>
 
       <div className="w-full max-w-xs space-y-4 pt-8">
-        <button
-          onClick={onCreate}
-          type="button"
+        <Link
+          href={`${prefix}/identify?next=create`}
           className="w-full py-4 px-6 bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white rounded-xl font-bold text-lg shadow-lg shadow-cyan-900/20 transition-all flex items-center justify-center"
         >
           <Anchor className="w-5 h-5 mr-2" />
           {t("home.createVoyage")}
-        </button>
-        <button
-          onClick={onJoin}
-          type="button"
+        </Link>
+        <Link
+          href={`${prefix}/join`}
           className="w-full py-4 px-6 bg-slate-800 hover:bg-slate-700 active:bg-slate-900 text-slate-200 rounded-xl font-bold text-lg border border-slate-700 transition-all flex items-center justify-center"
         >
           <Users className="w-5 h-5 mr-2" />
           {t("home.joinCrew")}
-        </button>
+        </Link>
       </div>
     </div>
   );

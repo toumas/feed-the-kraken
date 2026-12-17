@@ -16,7 +16,7 @@ test.describe("Manual Role Selection", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
 
@@ -40,7 +40,7 @@ test.describe("Manual Role Selection", () => {
         );
       }, playerName);
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
@@ -115,7 +115,7 @@ test.describe("Manual Role Selection", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
     await hostPage.getByRole("button", { name: "Manual" }).click();
@@ -136,7 +136,7 @@ test.describe("Manual Role Selection", () => {
         `Player ${i + 1}`,
       );
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
@@ -204,7 +204,7 @@ test.describe("Manual Role Selection", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
     await hostPage.getByRole("button", { name: "Manual" }).click();
@@ -226,7 +226,7 @@ test.describe("Manual Role Selection", () => {
         `P${i + 1}`,
       );
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });

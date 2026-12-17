@@ -20,7 +20,7 @@ test("Feed the Kraken Flow: Host feeds Player 1", async ({ browser }) => {
   });
 
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(hostPage);
   await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
 
@@ -42,7 +42,7 @@ test("Feed the Kraken Flow: Host feeds Player 1", async ({ browser }) => {
     );
   }, playerName);
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew" }).click();
+  await page.getByRole("link", { name: "Join Crew" }).click();
   await page.getByPlaceholder("XP7K9L").fill(code);
   await completeIdentifyPage(page);
   await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
@@ -61,7 +61,7 @@ test("Feed the Kraken Flow: Host feeds Player 1", async ({ browser }) => {
     );
   }, player2Name);
   await page2.goto("/");
-  await page2.getByRole("button", { name: "Join Crew" }).click();
+  await page2.getByRole("link", { name: "Join Crew" }).click();
   await page2.getByPlaceholder("XP7K9L").fill(code);
   await completeIdentifyPage(page2);
   await expect(page2).toHaveURL(/\/lobby/, { timeout: 15000 });
@@ -186,7 +186,7 @@ test("Feed the Kraken Flow: Player 1 denies", async ({ browser }) => {
     );
   });
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
   await completeIdentifyPage(hostPage);
 
   const codeElement = hostPage.locator("p.font-mono");
@@ -206,7 +206,7 @@ test("Feed the Kraken Flow: Player 1 denies", async ({ browser }) => {
     );
   }, playerName);
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew" }).click();
+  await page.getByRole("link", { name: "Join Crew" }).click();
   await page.getByPlaceholder("XP7K9L").fill(code);
   await completeIdentifyPage(page);
 
@@ -305,7 +305,7 @@ test("Feed the Kraken Flow: Cult Leader is fed (Automatic)", async ({
         );
       });
       await hostPage.goto("/");
-      await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+      await hostPage.getByRole("link", { name: "Create Voyage" }).click();
       await completeIdentifyPage(hostPage);
       const code = await hostPage.locator("p.font-mono").innerText();
 
@@ -333,7 +333,7 @@ test("Feed the Kraken Flow: Cult Leader is fed (Automatic)", async ({
           );
 
           await page.goto("/");
-          await page.getByRole("button", { name: "Join Crew" }).click();
+          await page.getByRole("link", { name: "Join Crew" }).click();
           await page.getByPlaceholder("XP7K9L").fill(code);
           await completeIdentifyPage(page);
           await expect(page).toHaveURL(/\/lobby/, { timeout: 30000 });

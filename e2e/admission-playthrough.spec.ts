@@ -39,11 +39,11 @@ test("Five-player voyage rejects late entrants and completes all rituals", async
       await page.goto("/");
       if (i === 0) {
         await page
-          .getByRole("button", { name: "Create Voyage", exact: true })
+          .getByRole("link", { name: "Create Voyage", exact: true })
           .click();
       } else {
         await page
-          .getByRole("button", { name: "Join Crew", exact: true })
+          .getByRole("link", { name: "Join Crew", exact: true })
           .click();
         await page
           .getByPlaceholder("XP7K9L")
@@ -126,9 +126,7 @@ test("Five-player voyage rejects late entrants and completes all rituals", async
         );
       });
       await late.goto("/");
-      await late
-        .getByRole("button", { name: "Join Crew", exact: true })
-        .click();
+      await late.getByRole("link", { name: "Join Crew", exact: true }).click();
       await late.getByPlaceholder("XP7K9L").fill(voyageCode);
       await completeIdentifyPage(late);
       const rejection = late.getByText(
@@ -155,7 +153,7 @@ test("Five-player voyage rejects late entrants and completes all rituals", async
       await expect(rejection).toBeVisible();
       await late.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(
-        late.getByRole("button", { name: "Create Voyage", exact: true }),
+        late.getByRole("link", { name: "Create Voyage", exact: true }),
       ).toBeVisible();
       await expect(host.getByTestId("sailor-card")).toHaveCount(5);
       // Existing members can still reconnect to their original role.

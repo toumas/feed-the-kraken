@@ -25,10 +25,10 @@ test("Five-player continuous voyage, victory, and replay without reloading", asy
       }, `Voyager ${i}`);
       await page.goto("/");
       if (i === 0) {
-        await page.getByRole("button", { name: "Create Voyage" }).click();
+        await page.getByRole("link", { name: "Create Voyage" }).click();
       } else {
         const code = await pages[0].locator("p.font-mono").innerText();
-        await page.getByRole("button", { name: "Join Crew" }).click();
+        await page.getByRole("link", { name: "Join Crew" }).click();
         await page.getByPlaceholder("XP7K9L").fill(code);
       }
       await completeIdentifyPage(page);

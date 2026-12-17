@@ -64,10 +64,7 @@ export default function KrakenCompanion() {
 
         {/* View Content */}
         <div className="flex-1 flex flex-col p-4">
-          <HomeView
-            onCreate={() => router.push("/identify?next=create")}
-            onJoin={() => router.push("/join")}
-          />
+          <HomeView />
         </div>
       </main>
     </div>

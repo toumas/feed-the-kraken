@@ -15,7 +15,7 @@ test("Captain announcement appears for all players and persists dismissal", asyn
     );
   });
   await hostPage.goto("/");
-  await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+  await hostPage.getByRole("link", { name: "Create Voyage" }).click();
 
   // Host should be redirected to Identify page, then save to go to lobby
   await expect(hostPage).toHaveURL(/\/identify\?next=create/);
@@ -44,7 +44,7 @@ test("Captain announcement appears for all players and persists dismissal", asyn
         );
       }, playerName);
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
 
       // Fill join form
       await page.getByPlaceholder("XP7K9L").fill(code);

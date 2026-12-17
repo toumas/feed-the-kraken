@@ -17,7 +17,7 @@ test.describe("Captain Cabin Search Flow", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
 
@@ -40,7 +40,7 @@ test.describe("Captain Cabin Search Flow", () => {
         );
       }, playerName);
       await page.goto("/");
-      await page.getByRole("button", { name: "Join Crew" }).click();
+      await page.getByRole("link", { name: "Join Crew" }).click();
       await page.getByPlaceholder("XP7K9L").fill(code);
       await completeIdentifyPage(page);
       await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });
@@ -122,7 +122,7 @@ test.describe("Captain Cabin Search Flow", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
     await expect(hostPage).toHaveURL(/\/lobby/, { timeout: 15000 });
 
@@ -143,7 +143,7 @@ test.describe("Captain Cabin Search Flow", () => {
       );
     }, playerName);
     await page.goto("/");
-    await page.getByRole("button", { name: "Join Crew" }).click();
+    await page.getByRole("link", { name: "Join Crew" }).click();
     await page.getByPlaceholder("XP7K9L").fill(code);
     await completeIdentifyPage(page);
     await expect(page).toHaveURL(/\/lobby/, { timeout: 15000 });

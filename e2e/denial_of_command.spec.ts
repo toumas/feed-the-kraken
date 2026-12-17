@@ -15,7 +15,7 @@ test.describe("Denial of Command Elimination", () => {
     });
 
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
 
     // Add bots to start game
@@ -76,7 +76,7 @@ test.describe("Denial of Command Elimination", () => {
 
     // Should be back at Home Page
     await expect(
-      hostPage.getByRole("button", { name: "Create Voyage" }),
+      hostPage.getByRole("link", { name: "Create Voyage" }),
     ).toBeVisible();
 
     await hostContext.close();

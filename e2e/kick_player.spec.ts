@@ -13,7 +13,7 @@ test.describe("Kick Player Flow", () => {
       );
     });
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
 
     // Host saves profile and goes to lobby
     await expect(
@@ -38,7 +38,7 @@ test.describe("Kick Player Flow", () => {
       );
     });
     await playerPage.goto("/");
-    await playerPage.getByRole("button", { name: "Join Crew" }).click();
+    await playerPage.getByRole("link", { name: "Join Crew" }).click();
     await playerPage.getByPlaceholder("XP7K9L").fill(code);
     await expect(
       playerPage.getByRole("heading", { name: /Identify Yourself/i }),
@@ -74,7 +74,7 @@ test.describe("Kick Player Flow", () => {
     ).toBeVisible();
 
     // 6. Player rejoins the lobby
-    await playerPage.getByRole("button", { name: "Join Crew" }).click();
+    await playerPage.getByRole("link", { name: "Join Crew" }).click();
     await playerPage.getByPlaceholder("XP7K9L").fill(code);
     await expect(
       playerPage.getByRole("heading", { name: /Identify Yourself/i }),

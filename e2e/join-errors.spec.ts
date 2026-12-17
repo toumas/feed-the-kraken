@@ -16,7 +16,7 @@ test("Unknown voyage code displays a useful error", async ({ page }) => {
     );
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew", exact: true }).click();
+  await page.getByRole("link", { name: "Join Crew", exact: true }).click();
   await page
     .getByPlaceholder("XP7K9L")
     .fill(Math.random().toString(36).slice(2, 8).toUpperCase());
@@ -31,6 +31,6 @@ test("Unknown voyage code displays a useful error", async ({ page }) => {
   await expect(rejection).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Create Voyage", exact: true }),
+    page.getByRole("link", { name: "Create Voyage", exact: true }),
   ).toBeVisible();
 });

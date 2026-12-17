@@ -42,9 +42,7 @@ async function openProfiledPage(
 
 async function createLobby(page: Page): Promise<string> {
   await page.goto("/");
-  await page
-    .getByRole("button", { name: "Create Voyage", exact: true })
-    .click();
+  await page.getByRole("link", { name: "Create Voyage", exact: true }).click();
   await completeIdentifyPage(page);
   await expect(page).toHaveURL(/\/lobby/);
   await expect(
@@ -56,7 +54,7 @@ async function createLobby(page: Page): Promise<string> {
 
 async function joinLobby(page: Page, code: string): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Join Crew", exact: true }).click();
+  await page.getByRole("link", { name: "Join Crew", exact: true }).click();
   await page.getByPlaceholder("XP7K9L").fill(code);
   await expect(page).toHaveURL(/\/identify\?next=join/);
   await completeIdentifyPage(page);

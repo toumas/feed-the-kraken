@@ -19,7 +19,7 @@ test.describe("Cult Uprising Denial - Parallel E2E", () => {
     }, photoBase64);
 
     await hostPage.goto("/");
-    await hostPage.getByRole("button", { name: "Create Voyage" }).click();
+    await hostPage.getByRole("link", { name: "Create Voyage" }).click();
     await completeIdentifyPage(hostPage);
 
     // Get the room code
@@ -44,7 +44,7 @@ test.describe("Cult Uprising Denial - Parallel E2E", () => {
         );
 
         await pPage.goto("/");
-        await pPage.getByRole("button", { name: "Join Crew" }).click();
+        await pPage.getByRole("link", { name: "Join Crew" }).click();
         await pPage.getByPlaceholder("XP7K9L").fill(code);
         await completeIdentifyPage(pPage);
         await expect(pPage).toHaveURL(/\/lobby/, { timeout: 30000 });

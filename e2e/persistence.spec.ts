@@ -12,7 +12,7 @@ test("Profile persistence across reloads", async ({ page }) => {
   await page.goto("/");
 
   // 2. Create a lobby - should be intercepted
-  await page.getByRole("button", { name: "Create Voyage" }).click();
+  await page.getByRole("link", { name: "Create Voyage" }).click();
 
   // 3. Verify we are in Profile Setup
   await expect(page.getByText("Identify Yourself")).toBeVisible();
