@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
+import { useParams } from "next/navigation";
 import { JoinView } from "../../components/JoinView";
 import { useLocalizedRouter } from "../../hooks/useLocalizedRouter";
 
@@ -8,11 +9,18 @@ import { useT } from "../../i18n/client";
 
 export default function JoinPage() {
   const router = useLocalizedRouter();
+  const lng = useParams()?.lng;
 
   const { t } = useT("common");
 
+  // A full page load, not router.push: the router can still be finishing
+  // its own navigation to /join, and its late update undid a push made in
+  // that window, leaving the player on /join with the code typed.
   const handleJoin = (code: string) => {
-    router.push(`/identify?next=join&code=${code}`);
+    const prefix = typeof lng === "string" ? `/${lng}` : "";
+    window.location.assign(
+      `${prefix}/identify?next=join&code=${encodeURIComponent(code)}`,
+    );
   };
 
   return (

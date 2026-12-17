@@ -12,10 +12,17 @@ export function JoinView({ onJoin }: JoinViewProps) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The box stays disabled until the page hydrates: typing into it earlier,
+  // on a slow phone, would be lost.
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    inputRef.current?.focus();
+    setReady(true);
   }, []);
+
+  useEffect(() => {
+    if (ready) inputRef.current?.focus();
+  }, [ready]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,6 +44,7 @@ export function JoinView({ onJoin }: JoinViewProps) {
             ref={inputRef}
             type="text"
             maxLength={6}
+            disabled={!ready}
             value={code}
             onChange={(e) => {
               const newValue = e.target.value.toUpperCase();
