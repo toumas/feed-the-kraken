@@ -171,9 +171,7 @@ test.describe("Cult Guns Stash Flow", () => {
       }
     }
 
-    // 9. Wait for completion (30 seconds)
-    await hostPage.waitForTimeout(31000);
-
+    // 9. Wait for the quiz timer to complete the ritual.
     // 10. Verify COMPLETED state for all players in parallel
     const pagesToCheck = [hostPage, ...players.map((p) => p.page)];
 
@@ -181,7 +179,7 @@ test.describe("Cult Guns Stash Flow", () => {
       pagesToCheck.map(async (p) => {
         await expect(
           p.getByRole("heading", { name: "Ritual Complete" }),
-        ).toBeVisible({ timeout: 10000 });
+        ).toBeVisible({ timeout: 40000 });
 
         // Verify public summary is visible
         await expect(
@@ -408,13 +406,10 @@ test.describe("Cult Guns Stash Flow", () => {
       await readyButton.click();
     }
 
-    // 6. Wait for completion (30 seconds)
-    await hostPage.waitForTimeout(33000);
-
-    // 7. Verify COMPLETED state and dismiss
+    // 6–7. Wait for the quiz timer to complete the ritual, then dismiss.
     await expect(
       hostPage.getByRole("heading", { name: "Ritual Complete" }),
-    ).toBeVisible({ timeout: 5000 });
+    ).toBeVisible({ timeout: 40000 });
 
     // Click Return to Ship for all players
     for (const p of [...players, { page: hostPage }]) {

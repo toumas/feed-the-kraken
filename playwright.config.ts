@@ -5,7 +5,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 3,
-  workers: process.env.CI ? 1 : 1,
+  // Every test creates its own voyage, so tests can share the dev servers.
+  workers: process.env.CI ? 1 : 3,
   reporter: "list",
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000",

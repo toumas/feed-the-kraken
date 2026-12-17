@@ -24,7 +24,7 @@ import {
   isCabinRoleClaimedByOther,
   isCabinSetupComplete,
 } from "./cabin-claims";
-import { MIN_PLAYERS, QUIZ_DURATION_MS } from "./constants";
+import { MIN_PLAYERS, quizDuration } from "./constants";
 import { isPromptedPlayer } from "./prompts";
 import type {
   CabinRole,
@@ -327,7 +327,7 @@ function resolveCabinSetup(
     ...status,
     state: "ACTIVE",
     startTime,
-    endTime: startTime + 30000,
+    endTime: startTime + quizDuration(),
     playerQuestions,
     playerAnswers: {},
   };
@@ -348,6 +348,10 @@ export const gameMachine = setup({
   types: {
     context: {} as GameContext,
     events: {} as GameEvent,
+  },
+  delays: {
+    // Read when each timer starts, so a configured duration applies.
+    quiz: () => quizDuration() + 100,
   },
   guards: {
     // The server sets playerId on every client event to the sending seat.
@@ -423,7 +427,7 @@ export const gameMachine = setup({
       )
         return false;
       const elapsed = Date.now() - context.cabinSearchStatus.startTime;
-      return elapsed >= 30000; // 30 second quiz timer
+      return elapsed >= quizDuration();
     },
     cabinSearchActive: ({ context }) =>
       context.cabinSearchStatus?.state === "ACTIVE",
@@ -844,8 +848,8 @@ export const gameMachine = setup({
             state: "ACTIVE" as const,
             round: {
               startTime: Date.now(),
-              duration: QUIZ_DURATION_MS,
-              endTime: Date.now() + QUIZ_DURATION_MS,
+              duration: quizDuration(),
+              endTime: Date.now() + quizDuration(),
               playerQuestions,
               leaderChoice: null,
               playerAnswers: {},
@@ -1091,7 +1095,7 @@ export const gameMachine = setup({
           ...context.gunsStashStatus,
           state: "DISTRIBUTION" as const,
           startTime: Date.now(),
-          endTime: Date.now() + 30000,
+          endTime: Date.now() + quizDuration(),
           playerQuestions,
           playerAnswers: {},
         },
@@ -1644,7 +1648,7 @@ export const gameMachine = setup({
               },
               after: {
                 // Timer starts when entering active state (after all accept)
-                [QUIZ_DURATION_MS + 100]: {
+                quiz: {
                   target: "#game.playing.idle",
                   actions: "completeConversion",
                 },
@@ -1730,7 +1734,7 @@ export const gameMachine = setup({
               },
               after: {
                 // Timer starts when entering active state (30 seconds + buffer)
-                [QUIZ_DURATION_MS + 100]: {
+                quiz: {
                   actions: "completeCabinSearch",
                   target: "#game.playing.idle",
                 },
@@ -1774,7 +1778,7 @@ export const gameMachine = setup({
               },
               after: {
                 // Timer for distribution phase (30 seconds + buffer)
-                [QUIZ_DURATION_MS + 100]: {
+                quiz: {
                   actions: "completeGunsStash",
                   target: "#game.playing.idle",
                 },

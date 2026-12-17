@@ -14,6 +14,7 @@ import {
 import { type Actor, createActor, type Snapshot } from "xstate";
 import { admit, createIdentity, release } from "./identity";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
+import { setQuizDuration } from "./machine/constants";
 import { denialNotice } from "./machine/prompts";
 import { migratePersistedSnapshot } from "./snapshot";
 import { gameStarted, viewFor } from "./visibility";
@@ -39,6 +40,8 @@ export class GameServer extends Server<Env> {
    * Initialize the server and restore state from storage
    */
   async onStart() {
+    // Only end-to-end runs set this; see the worker:e2e script.
+    setQuizDuration(Number(this.env.QUIZ_DURATION_MS));
     // Seat secrets live outside the game state, which every client receives.
     this.identity = createIdentity(
       (await this.ctx.storage.get<Record<string, string>>("seatSecrets")) ?? {},
@@ -262,6 +265,7 @@ export class GameServer extends Server<Env> {
 
 interface Env {
   Main: DurableObjectNamespace<GameServer>;
+  QUIZ_DURATION_MS?: string;
 }
 
 export default {

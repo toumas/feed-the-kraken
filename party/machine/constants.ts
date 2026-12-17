@@ -10,5 +10,19 @@ export const MIN_PLAYERS = 5;
 /** Duration of quiz rounds in milliseconds (30 seconds) */
 export const QUIZ_DURATION_MS = 30 * 1000;
 
+let quizDurationMs = QUIZ_DURATION_MS;
+
+/** The quiz duration this server uses; QUIZ_DURATION_MS unless configured. */
+export const quizDuration = () => quizDurationMs;
+
+/**
+ * Overrides the quiz duration for this server, for end-to-end runs that
+ * cannot wait 30 seconds per ritual. Anything but a positive number is
+ * ignored, so a missing setting keeps the real duration.
+ */
+export function setQuizDuration(ms: number) {
+  if (Number.isFinite(ms) && ms > 0) quizDurationMs = ms;
+}
+
 /** Default number of questions per player in quizzes */
 export const QUESTIONS_PER_PLAYER = 3;

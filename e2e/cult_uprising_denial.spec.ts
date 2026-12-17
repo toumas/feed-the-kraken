@@ -137,8 +137,10 @@ test.describe("Cult Uprising Denial - Parallel E2E", () => {
       }),
     );
 
-    // Wait for conversion completion (timeout handled by machine)
-    await initPage.waitForTimeout(32000);
+    // Wait for the quiz timer to complete the conversion.
+    await expect(
+      initPage.getByRole("button", { name: "Return to Ship", exact: true }),
+    ).toBeVisible({ timeout: 40000 });
 
     // Return to ship for everyone living
     await Promise.all(
@@ -197,16 +199,13 @@ test.describe("Cult Uprising Denial - Parallel E2E", () => {
       }),
     );
 
-    // Wait for distribution to complete
-    await gunInitPage.waitForTimeout(32000);
-
     // 9. ASSERT: Verify No Guns were distributed
     for (const session of allSessions) {
       if (session.name !== clName) {
         // Everyone living should see the result screen (verify via Return button)
         await expect(
           session.page.getByRole("button", { name: "Return to Ship" }),
-        ).toBeVisible({ timeout: 15000 });
+        ).toBeVisible({ timeout: 40000 });
       }
       await expect(session.page.locator(".gun-badge")).not.toBeVisible();
     }
