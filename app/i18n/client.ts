@@ -22,5 +22,8 @@ export function useT(ns?: string, options?: { keyPrefix?: string }) {
     i18next.changeLanguage(lng);
   }, [lng]);
 
-  return useTranslation(ns, options);
+  // Translate in the page's language, not the shared instance's: on the
+  // server one instance serves every request, so its language is whichever
+  // request set it last.
+  return useTranslation(ns, { ...options, lng });
 }

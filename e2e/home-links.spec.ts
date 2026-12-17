@@ -4,10 +4,9 @@ import { expect, test } from "@playwright/test";
 // navigate, so the home actions must work without scripts.
 test.use({ javaScriptEnabled: false });
 
-test("home actions navigate before the page hydrates", async ({ page }) => {
-  // Before hydration the labels are still English, so find it by address.
+test("home actions navigate before the page hydrates, in the page's language", async ({ page }) => {
   await page.goto("/fi");
-  await page.locator('a[href="/fi/join"]').click();
+  await page.getByRole("link", { name: "Nouse laivaan" }).click();
   await expect(page).toHaveURL(/\/fi\/join/);
   await page.goto("/en");
   await page.getByRole("link", { name: "Create Voyage" }).click();
