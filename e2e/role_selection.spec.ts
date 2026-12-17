@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { checkRoleVisible, completeIdentifyPage } from "./helpers";
 
 test.describe("Manual Role Selection", () => {
@@ -101,7 +101,7 @@ test.describe("Manual Role Selection", () => {
     }
   });
 
-  test("5 Players: Claimed roles are unavailable and selection can be cancelled", async ({
+  test("5 Players: Unmatched picks restart selection, which can be cancelled", async ({
     browser,
   }) => {
     // 1. Setup
@@ -149,16 +149,33 @@ test.describe("Manual Role Selection", () => {
       hostPage.getByRole("heading", { name: "Choose Your Role", level: 1 }),
     ).toBeVisible({ timeout: 15000 });
 
-    // Claiming the only Cult Leader removes it from other players' choices.
-    await hostPage.getByRole("button", { name: /^Cult Leader/ }).click();
-    await hostPage
-      .getByRole("button", { name: "Confirm", exact: true })
-      .click();
-    for (const page of players) {
+    // Picks are hidden, so a second player can choose the only Cult Leader.
+    const pick = async (page: Page, role: string) => {
+      await page.getByRole("button", { name: new RegExp(`^${role}`) }).click();
+      await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    };
+    await pick(hostPage, "Cult Leader");
+    await expect(
+      players[0].getByRole("button", { name: /^Cult Leader/ }),
+    ).toBeVisible();
+    await pick(players[0], "Cult Leader");
+    await pick(players[1], "Sailor");
+    await pick(players[2], "Sailor");
+    await pick(players[3], "Pirate");
+
+    // The picks do not match, so everyone chooses again without being told
+    // which role clashed.
+    for (const page of [hostPage, ...players]) {
+      await expect(
+        page.getByText("The chosen roles didn't match the crew."),
+      ).toBeVisible({ timeout: 15000 });
       await expect(
         page.getByRole("button", { name: /^Cult Leader/ }),
-      ).toHaveCount(0);
+      ).toBeVisible();
     }
+    await expect(
+      hostPage.getByRole("heading", { name: "Choose Your Role", level: 1 }),
+    ).toBeVisible();
     await players[0]
       .getByRole("button", { name: "Cancel", exact: true })
       .click();

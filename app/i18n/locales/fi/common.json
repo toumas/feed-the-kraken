@@ -24,7 +24,8 @@
     "ready": "Valmis",
     "pending": "Odottaa...",
     "confirmTitle": "Vahvista roolisi",
-    "warning": "Roolia ei voi muuttaa vahvistamisen jälkeen!"
+    "warning": "Roolia ei voi muuttaa vahvistamisen jälkeen!",
+    "unmatched": "Valitut roolit eivät vastanneet miehistöä. Kaikki valitsevat uudelleen."
   },
   "profile": {
     "displayName": "Kutsumanimi",

@@ -36,6 +36,7 @@ import type {
   Player,
   Role,
   RoleCounts,
+  RoleSelectionStatus,
 } from "./types";
 
 // =============================================================================
@@ -79,6 +80,48 @@ function adjustRoleCountsForPlayerCount(
     ...roleCounts,
     SAILOR: Math.max(0, roleCounts.SAILOR + playerCountDelta),
   };
+}
+
+/** Whether every seat has confirmed a pick that matches the role counts. */
+function picksDealt(
+  status: RoleSelectionStatus,
+  players: Player[],
+  counts: RoleCounts,
+): boolean {
+  const picks = players.map((p) => status.selections[p.id]);
+  return (
+    picks.every((s) => s?.confirmed === true) &&
+    isValidComposition(
+      picks.map((s) => s.role),
+      players.length,
+      counts,
+    )
+  );
+}
+
+/**
+ * Records a confirmation. When it is the last one and the picks do not match
+ * the role counts, every pick is cleared and everyone chooses again. Nobody
+ * is told which role clashed, since a phone on the table would show what its
+ * player tried.
+ */
+function confirmPick(
+  status: RoleSelectionStatus,
+  players: Player[],
+  counts: RoleCounts,
+  playerId: string,
+): RoleSelectionStatus {
+  const next = {
+    ...status,
+    selections: {
+      ...status.selections,
+      [playerId]: { ...status.selections[playerId], confirmed: true },
+    },
+  };
+  const everyone = players.every((p) => next.selections[p.id]?.confirmed);
+  return everyone && !picksDealt(next, players, counts)
+    ? { ...status, selections: {}, unmatched: true }
+    : next;
 }
 
 function getCurrentRoleCounts(context: GameContext): RoleCounts {
@@ -347,36 +390,13 @@ export const gameMachine = setup({
     isManualMode: ({ context }) => context.roleDistributionMode === "manual",
     isAutomaticMode: ({ context }) =>
       context.roleDistributionMode === "automatic",
-    allRolesConfirmed: ({ context }) => {
-      if (!context.roleSelectionStatus) return false;
-      const { selections } = context.roleSelectionStatus;
-      const allConfirmed = context.players.every(
-        (p) => selections[p.id]?.confirmed === true,
-      );
-      if (!allConfirmed) return false;
-      // Also check that the composition is valid
-      const selectedRoles = Object.values(selections).map((s) => s.role);
-      return isValidComposition(
-        selectedRoles,
-        context.players.length,
+    allRolesConfirmed: ({ context }) =>
+      context.roleSelectionStatus !== undefined &&
+      picksDealt(
+        context.roleSelectionStatus,
+        context.players,
         getCurrentRoleCounts(context),
-      );
-    },
-    roleSelectionInvalid: ({ context }) => {
-      if (!context.roleSelectionStatus) return false;
-      const { selections } = context.roleSelectionStatus;
-      const allConfirmed = context.players.every(
-        (p) => selections[p.id]?.confirmed === true,
-      );
-      if (!allConfirmed) return false;
-      // Check that the composition is INVALID
-      const selectedRoles = Object.values(selections).map((s) => s.role);
-      return !isValidComposition(
-        selectedRoles,
-        context.players.length,
-        getCurrentRoleCounts(context),
-      );
-    },
+      ),
     conversionCancelled: ({ context }) =>
       context.conversionStatus?.state === "CANCELLED",
     conversionActive: ({ context }) =>
@@ -689,18 +709,13 @@ export const gameMachine = setup({
     confirmRole: assign(({ context, event }) => {
       if (event.type !== "CONFIRM_ROLE" || !context.roleSelectionStatus)
         return {};
-
       return {
-        roleSelectionStatus: {
-          ...context.roleSelectionStatus,
-          selections: {
-            ...context.roleSelectionStatus.selections,
-            [event.playerId]: {
-              ...context.roleSelectionStatus.selections[event.playerId],
-              confirmed: true,
-            },
-          },
-        },
+        roleSelectionStatus: confirmPick(
+          context.roleSelectionStatus,
+          context.players,
+          getCurrentRoleCounts(context),
+          event.playerId,
+        ),
       };
     }),
 
@@ -768,18 +783,6 @@ export const gameMachine = setup({
           ...context.roleSelectionStatus,
           state: "CANCELLED" as const,
           cancellationReason: `actions.cancelledByPlayer|name:${playerName}`,
-        },
-      };
-    }),
-
-    cancelRoleSelectionInvalid: assign(({ context }) => {
-      if (!context.roleSelectionStatus) return {};
-      return {
-        roleSelectionStatus: {
-          ...context.roleSelectionStatus,
-          state: "CANCELLED" as const,
-          cancellationReason:
-            "Invalid role composition - each role must be selected the correct number of times",
         },
       };
     }),
@@ -1551,11 +1554,6 @@ export const gameMachine = setup({
             },
           },
           always: [
-            {
-              guard: "roleSelectionInvalid",
-              target: "#game.lobby.waiting",
-              actions: "cancelRoleSelectionInvalid",
-            },
             {
               guard: "allRolesConfirmed",
               target: "idle",

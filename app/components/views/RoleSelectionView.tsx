@@ -74,6 +74,15 @@ export function RoleSelectionView() {
 
         <p className="text-slate-300">{t("roleSelection.instruction")}</p>
 
+        {roleSelectionStatus.unmatched && !hasConfirmed && (
+          <p
+            role="status"
+            className="text-amber-300 bg-amber-950/40 border border-amber-800 p-3 text-sm"
+          >
+            {t("roleSelection.unmatched")}
+          </p>
+        )}
+
         {/* Player List with Status (shown after selection) */}
         {hasConfirmed && (
           <div className="space-y-2 max-h-72 overflow-y-auto">

@@ -41,6 +41,8 @@ export interface RoleSelectionStatus {
   availableRoles: Role[];
   selections: Record<string, { role: Role; confirmed: boolean }>;
   cancellationReason?: string;
+  // Set when everyone confirmed picks that did not match and chooses again.
+  unmatched?: boolean;
 }
 
 export interface ConversionStatus {

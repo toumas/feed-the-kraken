@@ -24,7 +24,8 @@
     "ready": "Ready",
     "pending": "Pending...",
     "confirmTitle": "Confirm Your Role",
-    "warning": "This cannot be changed once confirmed!"
+    "warning": "This cannot be changed once confirmed!",
+    "unmatched": "The chosen roles didn't match the crew. Everyone chooses again."
   },
   "profile": {
     "displayName": "Display Name",
