@@ -1292,6 +1292,8 @@ describe("XState Game Machine", () => {
             p3: "CULT_LEADER" as const,
             p4: "SAILOR" as const,
           },
+          // Every conversion is recorded.
+          convertedPlayerIds: ["host", "p1", "p4"],
         };
         // Original cultist (p2) is still targetable since Cult Leader doesn't know who they are
         expect(

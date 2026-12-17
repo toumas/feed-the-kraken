@@ -29,6 +29,9 @@
  * For every seat during a manual deal, the view shows the whole composition,
  * its own pick and who has confirmed, so another player's pick changes
  * nothing it receives. Decision, same day: hide picks during selection.
+ * For every moment after the deal, the Cult Leader's view marks as
+ * convertible exactly the players the server would accept
+ * (ConversionView.tsx). Decision 2026-12-17: the picker must agree.
  *
  * The model deals the eleven roles from the plan, replays conversions,
  * Captain's Cabin Searches and a Cult Cabin Search, and lists the role facts
@@ -40,7 +43,8 @@
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
-import type { GameContext, Role } from "../machine/types";
+import { isEligibleConversionTarget } from "../../app/utils/conversion-targets";
+import type { GameContext, Player, Role } from "../machine/types";
 import { gameStarted, viewFor } from "../visibility";
 import { calibration, check, histories, id, voyage } from "./voyage";
 
@@ -178,8 +182,18 @@ function predict({ deal, steps, alias, leaver }: History) {
     }
     return [...facts].sort();
   };
+  const picker: unknown[] = [];
   const point = (name: string, selecting = false) => {
     for (const v of viewers) views.push([name, at(v), knows(v, selecting)]);
+    // A leader who left has no conversion to run.
+    if (!selecting && left !== leader)
+      picker.push([
+        name,
+        eligible()
+          .filter((p) => p !== left)
+          .map(id)
+          .sort(),
+      ]);
   };
   const eligible = () =>
     role
@@ -266,7 +280,7 @@ function predict({ deal, steps, alias, leaver }: History) {
   }
   if (alias) reached.add("alias");
   if (steps.length === 0) reached.add("selecting");
-  return { views, selection, reached };
+  return { views, selection, picker, reached };
 }
 
 // Every role fact a view carries, whichever field holds it.
@@ -345,12 +359,26 @@ function play(
     (actor, clock) => {
       type Event = Parameters<typeof actor.send>[0];
       const send = (event: Event) => actor.send(event);
+      let gone: string | null = null;
       const point = (name: string) => {
         const snapshot = actor.getSnapshot();
         for (const v of viewers) {
           const view = viewFor(v === undefined ? undefined : id(v), snapshot);
           observe("view", [name, at(v), facts(wire(view))]);
           observe("shared", [name, at(v), shared(view) === shared(snapshot)]);
+        }
+        // What the Cult Leader's picker offers, judged from their view the
+        // way ConversionView does.
+        const head = id(deal.indexOf(0));
+        if (name !== "selecting" && gone !== head) {
+          const { context } = wire(viewFor(head, snapshot));
+          observe("picker", [
+            name,
+            context.players
+              .filter((p: Player) => isEligibleConversionTarget(context, p))
+              .map((p: Player) => p.id)
+              .sort(),
+          ]);
         }
       };
       const deck = (stage: string) => {
@@ -447,6 +475,7 @@ function play(
         }
       }
       if (leaver !== null) {
+        gone = id(leaver);
         send({ type: "LEAVE_LOBBY", playerId: id(leaver) } as Event);
         point("left");
       }
@@ -484,6 +513,14 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
     "selecting",
   ],
   [
+    "picker",
+    "For every moment after the deal, the players the Cult Leader's own view marks as convertible are exactly the ones the server would accept.",
+    "app/components/views/ConversionView.tsx:208 and app/utils/conversion-targets.ts. " +
+      `${decision.replace("2026-12-16", "2026-12-17")}the leader's picker must agree with the server.`,
+    ["dealt", []],
+    "converted",
+  ],
+  [
     "started",
     "For every game start, GAME_STARTED carries its type and no role.",
     `${decision}GAME_STARTED loses its assignments.`,
@@ -505,7 +542,7 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
     reached: (_, __, { reached }) => reached,
     model: predict,
     driver: play,
-    check: (_, trace, { views, selection }) =>
+    check: (_, trace, { views, selection, picker }) =>
       check(
         law,
         trace,
@@ -514,9 +551,11 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
           ? views
           : checkpoint === "selection"
             ? selection
-            : checkpoint === "shared"
-              ? views.map((v) => [...(v as unknown[]).slice(0, 2), true])
-              : [started, started],
+            : checkpoint === "picker"
+              ? picker
+              : checkpoint === "shared"
+                ? views.map((v) => [...(v as unknown[]).slice(0, 2), true])
+                : [started, started],
       ),
     calibrations: calibration(law, constructed, checkpoint, wrong),
   });

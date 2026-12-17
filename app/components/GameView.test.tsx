@@ -969,6 +969,7 @@ describe("GameView", () => {
         converted1: "SAILOR", // was sailor, now cultist
         converted2: "PIRATE", // was pirate, now cultist
       },
+      convertedPlayerIds: ["converted1", "converted2"],
     };
 
     render(
