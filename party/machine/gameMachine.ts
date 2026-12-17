@@ -1429,12 +1429,6 @@ export const gameMachine = setup({
         : {},
     ),
 
-    playerReconnected: assign(({ context, event }) =>
-      event.type === "PLAYER_RECONNECTED"
-        ? { players: setOnline(context.players, event.playerId, true) }
-        : {},
-    ),
-
     eliminatePlayer: assign(({ context, event }) => {
       if (event.type !== "DENIAL_OF_COMMAND") return {};
       return {
@@ -1524,9 +1518,6 @@ export const gameMachine = setup({
             PLAYER_DISCONNECTED: {
               actions: "playerDisconnected",
             },
-            PLAYER_RECONNECTED: {
-              actions: "playerReconnected",
-            },
           },
         },
       },
@@ -1536,9 +1527,6 @@ export const gameMachine = setup({
       on: {
         PLAYER_DISCONNECTED: {
           actions: "playerDisconnected",
-        },
-        PLAYER_RECONNECTED: {
-          actions: "playerReconnected",
         },
         JOIN_LOBBY: {
           guard: "isExistingPlayer",

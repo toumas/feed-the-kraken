@@ -1029,7 +1029,12 @@ describe("XState Game Machine", () => {
 
     it("should handle player reconnect", () => {
       actor.send({ type: "PLAYER_DISCONNECTED", playerId: "player_1" });
-      actor.send({ type: "PLAYER_RECONNECTED", playerId: "player_1" });
+      actor.send({
+        type: "JOIN_LOBBY",
+        playerId: "player_1",
+        playerName: "Player 1",
+        playerPhoto: null,
+      });
       const context = actor.getSnapshot().context;
       const player = context.players.find((p) => p.id === "player_1");
       expect(player?.isOnline).toBe(true);

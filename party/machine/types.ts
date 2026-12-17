@@ -359,11 +359,6 @@ export type PlayerDisconnectedEvent = {
   type: "PLAYER_DISCONNECTED";
   playerId: string;
 };
-export type PlayerReconnectedEvent = {
-  type: "PLAYER_RECONNECTED";
-  playerId: string;
-};
-
 // Union type of all events
 export type GameEvent =
   | CreateLobbyEvent
@@ -402,8 +397,7 @@ export type GameEvent =
   | OffWithTongueResponseEvent
   | ResetGameEvent
   | BackToLobbyEvent
-  | PlayerDisconnectedEvent
-  | PlayerReconnectedEvent;
+  | PlayerDisconnectedEvent;
 
 // =============================================================================
 // State Value Types

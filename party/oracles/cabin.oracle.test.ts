@@ -31,6 +31,7 @@ import {
   decision,
   histories,
   id,
+  join,
   voyage,
 } from "./voyage";
 
@@ -340,14 +341,10 @@ for (const [field, statement, authority, wrong] of [
         for (const { playerId, action } of plan(h)) {
           if (action === "cancel")
             actor.send({ type: "CANCEL_CULT_CABIN_SEARCH", playerId });
-          else if (action === "away" || action === "back")
-            actor.send({
-              type:
-                action === "away"
-                  ? "PLAYER_DISCONNECTED"
-                  : "PLAYER_RECONNECTED",
-              playerId,
-            });
+          else if (action === "away")
+            actor.send({ type: "PLAYER_DISCONNECTED", playerId });
+          // A returning player joins again.
+          else if (action === "back") actor.send(join(playerId));
           else
             actor.send({
               type: "CLAIM_CULT_CABIN_SEARCH_ROLE",

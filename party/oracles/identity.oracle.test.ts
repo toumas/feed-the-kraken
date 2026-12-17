@@ -56,7 +56,7 @@ const actions = [
   ["KICK_PLAYER", "playerId"],
   ["START_CULT_GUNS_STASH", "initiatorId"],
 ] as const;
-const serverOnly = ["PLAYER_DISCONNECTED", "PLAYER_RECONNECTED"] as const;
+const serverOnly = ["PLAYER_DISCONNECTED"] as const;
 // Malformed messages: the first four reach nothing, the last two are joins
 // whose seat or secret is not a string.
 const junk: unknown[] = [

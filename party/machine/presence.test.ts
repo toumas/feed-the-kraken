@@ -58,7 +58,12 @@ describe("Presence during game actions", () => {
         ).toBe(false);
         expect(actor.getSnapshot().value).toEqual(activeState);
 
-        actor.send({ type: "PLAYER_RECONNECTED", playerId: "player-2" });
+        actor.send({
+          type: "JOIN_LOBBY",
+          playerId: "player-2",
+          playerName: "Player 2",
+          playerPhoto: null,
+        });
         expect(
           actor.getSnapshot().context.players.find((p) => p.id === "player-2")
             ?.isOnline,
