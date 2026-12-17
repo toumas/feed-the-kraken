@@ -78,8 +78,9 @@ describe("Cult Uprising Denial - XState", () => {
 
     const finalContext = actor.getSnapshot().context;
 
-    // VERIFY: conversionCount should NOT have increased
-    expect(finalContext.conversionCount).toBe(0);
+    // The ritual still uses up a conversion, so the public count does not
+    // reveal that the Cult Leader is gone.
+    expect(finalContext.conversionCount).toBe(1);
 
     // More robust check: conversionStatus result should indicate no conversion
     expect(

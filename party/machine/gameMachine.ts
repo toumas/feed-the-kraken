@@ -154,8 +154,8 @@ function pickConversionTarget(
 
 /**
  * Converts the leader's choice, or a random eligible target when the choice
- * is missing or no longer eligible. An eliminated leader converts nobody;
- * with nobody eligible the ritual converts nobody but uses up a conversion.
+ * is missing or no longer eligible. With an eliminated leader or nobody
+ * eligible, the ritual converts nobody but still uses up a conversion.
  */
 function completeConversion(
   context: GameContext,
@@ -175,13 +175,11 @@ function completeConversion(
   const target =
     eligible.find((player) => player.id === round.leaderChoice) ??
     eligible[Math.floor(Math.random() * eligible.length)];
-  // With nobody eligible the ritual still counts; an eliminated leader's
-  // ritual does not.
+  // A ritual that converts nobody still counts, so the public count never
+  // shows that the leader is gone or the targets have run out.
   if (!target)
     return {
-      ...(leaderEliminated
-        ? {}
-        : { conversionCount: context.conversionCount + 1 }),
+      conversionCount: context.conversionCount + 1,
       conversionStatus: {
         ...status,
         state: "COMPLETED",

@@ -210,9 +210,9 @@ for (const [field, statement, authority] of [
   ],
   [
     "result",
-    "For every completion honor the choice or use an eligible fallback and show it as the choice, convert nobody once the leader is eliminated, convert nobody but use up a conversion when no one is eligible, and with no answers list nobody as correct.",
+    "For every completion honor the choice or use an eligible fallback and show it as the choice, convert nobody but use up a conversion once the leader is eliminated or when no one is eligible, and with no answers list nobody as correct.",
     "party/conversion.test.ts:269-345 and party/cult_uprising_denial.test.ts:43. " +
-      `${decision.replace("2026-12-12", "2026-12-17")}A ritual starts under the limit even with no one to convert, and still counts.`,
+      `${decision.replace("2026-12-12", "2026-12-17")}A ritual starts under the limit even with no one to convert, and still counts, as does one whose leader is eliminated.`,
   ],
   [
     "error",
@@ -374,10 +374,6 @@ for (const [field, statement, authority] of [
       if (errors.kind === "violation" || field === "error") return errors;
       if (field === "result") {
         const result = trace.find((t) => t.checkpoint === "result")?.value;
-        if (dead)
-          return check(law, trace, "record", [
-            [[id(converted)], 1, "COMPLETED", null, null, []],
-          ]);
         if (allowed[0] === null)
           return check(law, trace, "record", [
             [[id(converted)], 2, "COMPLETED", null, null, []],
