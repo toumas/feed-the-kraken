@@ -11,7 +11,8 @@
  * clock.increment(31_000) // → exactly 3 guns, the Cult Leader's kept, all to seats still in the game
  * // → no guns when the Cult Leader was eliminated
  * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_ACTION", playerId: p, answer: rightOption }) // → p marked correct
- * actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: "p3" }) // → every phone told p3 cancelled
+ * actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: "p3" }) // → during the Ready check: every phone told p3 cancelled
+ * actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: "p3" }) // → during the allocation: nothing changes
  * ```
  *
  * Why does every seat answer a quiz? So that nobody at the table can tell
@@ -42,10 +43,15 @@
  * The allocation starts as soon as every seat still in the game is ready,
  * online or not, and not before: an offline player holds it until they come
  * back and tap Ready (Decision by Tuomas Ukkola, GitHub tuk-solita,
- * 2026-12-18: every ready check waits for offline players), and a completed stash cannot start again until Back to Lobby,
- * while a cancelled one can (cult_guns_stash.test.ts:445). Every phone's
- * countdown ends 30 seconds after the allocation begins, and after a cancel
- * every phone is told who cancelled (types.ts endTime, the cancel dialog).
+ * 2026-12-18: every ready check waits for offline players), and a completed
+ * stash cannot start again until Back to Lobby, while a cancelled one can
+ * (cult_guns_stash.test.ts:445). Any player can cancel during the Ready
+ * check; once the allocation has begun, a cancel changes nothing and the
+ * stash runs to its end (Decision by Tuomas Ukkola, GitHub tuk-solita,
+ * 2026-12-18: only the ready check can be cancelled; the screens offer
+ * Cancel only there). Every phone's countdown ends 30 seconds after the
+ * allocation begins, and after a cancel every phone is told who cancelled
+ * (types.ts endTime, the cancel dialog).
  *
  * The model reads only the plan: six seats on a manual deal with the Cult
  * Leader on any seat, up to two seats eliminated before the stash, Ready
@@ -57,8 +63,10 @@
  * as an allowed set, never as one answer. Views are judged as JSON, as a
  * client receives them.
  *
- * Limits: no player goes offline once the allocation has begun. GameServer's
- * sockets are not driven. The
+ * Limits: no player goes offline once the allocation has begun. A cancel
+ * comes from a seat still in the game: whether an eliminated player may
+ * cancel the Ready check is not decided. GameServer's sockets are not
+ * driven. The
  * countdown is checked at the default 30 seconds, not a configured length.
  */
 import { type Observation, oracleProperty } from "@tanstack/oracles";
@@ -301,10 +309,8 @@ function predict(h: History): Expected {
     } else answers.set(id(m.seat), m.right);
     views(null);
   }
-  if (cancel) {
-    end("CANCELLED");
-    return e;
-  }
+  // Once the allocation has begun, a cancel changes nothing.
+  if (cancel) step();
   const correct = active.filter((p) => answers.get(p) === true).sort();
   e.result.push({ saved: saved ?? {}, leaderOut, active });
   e.correct.push(correct);
@@ -397,6 +403,7 @@ const cases: Record<string, History> = {
   waiting: { ...base, readies: [1, 1], fill: false },
   eliminatedReady: { ...base, out: [3], readies: [3, 1, 2, 4, 5] },
   cancelWaiting: { ...base, readies: [1], cancel: { phase: 0, seat: 4 } },
+  // A cancel during the allocation: the stash still completes.
   cancelAllocation: {
     ...base,
     moves: [by(2, [[0, 3]])],
@@ -430,12 +437,10 @@ function reached(h: History) {
   if (cancel?.phase === 0 && !started) r.add("cancelWaiting");
   if (!started) return r;
   if (cancel) r.add("cancelAllocation");
-  else {
-    r.add(h.lobby ? "lobby" : "again");
-    if (leaderOut) r.add("leaderOut");
-    const last = e.result[0]?.saved ?? {};
-    if (!leaderOut && total(last) < 3) r.add("partial");
-  }
+  r.add(h.lobby ? "lobby" : "again");
+  if (leaderOut) r.add("leaderOut");
+  const last = e.result[0]?.saved ?? {};
+  if (!leaderOut && total(last) < 3) r.add("partial");
   const said = new Map<string, boolean>();
   for (const m of h.moves) {
     if (m.kind === "answer") {
@@ -648,11 +653,7 @@ function play(
           }
           views();
         }
-        if (cancel) {
-          stop(cancel.by);
-          finish();
-          return;
-        }
+        if (cancel) stop(cancel.by);
         clock.increment(31_000);
         const done = stash();
         observe("result", done?.distribution);
@@ -701,16 +702,16 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "phase",
-    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, online or not, and not before; completing it uses it up until Back to Lobby, and a cancel leaves it unused.",
-    `gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction; ${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players.`,
+    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, online or not, and not before; completing it uses it up until Back to Lobby; a cancel during the Ready check ends it and leaves it unused, and a cancel once the allocation has begun changes nothing.",
+    `Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the ready check, and nobody once the action has begun. gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction; ${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players.`,
     "waiting",
     ["DISTRIBUTION", "distribution", [], false],
   ],
   [
     "record",
-    "For every guns stash, every phone's countdown ends 30 seconds after the allocation begins, and after a cancel every phone is told who cancelled, by name.",
+    "For every guns stash, every phone's countdown ends 30 seconds after the allocation begins, and after a cancel during the Ready check every phone is told who cancelled, by name.",
     `${decision.replace("2026-12-12", "2026-12-18")}the stash's public record is its countdown and who cancelled; party/machine/types.ts GunsStashStatus.endTime "startTime + 30000 for client-side timer sync"; party/cult_guns_stash.test.ts "should allow cancellation"; the cancel dialog in app/[lng]/game/page.tsx.`,
-    "cancelAllocation",
+    "cancelWaiting",
     ["cancelled", "actions.cancelledByPlayer|name:p9"],
   ],
 ] as const) {

@@ -1787,17 +1787,17 @@ export const gameMachine = setup({
 
         cultCabinSearch: {
           initial: "setup",
-          on: {
-            CANCEL_CULT_CABIN_SEARCH: {
-              target: "idle",
-              actions: "cancelCabinSearch",
-            },
-          },
           // Note: We intentionally do NOT clear cabinSearchStatus on COMPLETED
           // The client needs to display the results before the user navigates away
           states: {
+            // Any player can cancel while roles are claimed; once the
+            // search has begun, nobody can.
             setup: {
               on: {
+                CANCEL_CULT_CABIN_SEARCH: {
+                  target: "#game.playing.idle",
+                  actions: "cancelCabinSearch",
+                },
                 CLAIM_CULT_CABIN_SEARCH_ROLE: {
                   actions: ["claimCabinSearchRole", "resolveCabinSetup"],
                 },
@@ -1833,15 +1833,15 @@ export const gameMachine = setup({
 
         gunsStash: {
           initial: "waiting",
-          on: {
-            CANCEL_CULT_GUNS_STASH: {
-              target: "idle",
-              actions: ["cancelGunsStash"],
-            },
-          },
           states: {
+            // Any player can cancel during the Ready check; once the guns
+            // are being handed out, nobody can.
             waiting: {
               on: {
+                CANCEL_CULT_GUNS_STASH: {
+                  target: "#game.playing.idle",
+                  actions: "cancelGunsStash",
+                },
                 CONFIRM_CULT_GUNS_STASH_READY: {
                   actions: "confirmGunsStashReady",
                 },

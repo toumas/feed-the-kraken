@@ -14,11 +14,16 @@
  * For every setup, a complete valid distribution starts immediately, and a
  * disconnect never starts it. Decision by Tuomas Ukkola (GitHub tuk-solita),
  * 2026-12-18: every ready check waits for offline players; claims are kept.
+ * For every search that has started, a cancel or a new start changes
+ * nothing: any player can cancel only during setup. Decision by Tuomas
+ * Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the
+ * ready check, and nobody once the action has begun.
  * For every valid sequence the actor must process events without errors.
  *
  * A map of reservations and the survivors predict each prefix; the online
  * set only decides who can claim.
- * We observe status and claims until setup ends. Five seats suffice to vary
+ * We observe status and claims until setup ends, and one cancel after the
+ * search starts. Five seats suffice to vary
  * all three officers and two Crew. Quiz results and transport are separate.
  */
 import { oracleProperty } from "@tanstack/oracles";
@@ -91,6 +96,8 @@ const sequences: Record<string, Steps> = {
   // The last claim completes the setup and duplicates an officer.
   closing: [...ready, [4, "LIEUTENANT"]],
   cancel: [...officers, [3, "cancel"]],
+  // A cancel once the quiz runs: the search goes on.
+  lateCancel: [...ready, [4, "CREW"], [2, "cancel"]],
 };
 const cases: Record<string, History> = {
   ...Object.fromEntries(
@@ -104,16 +111,33 @@ const cases: Record<string, History> = {
   survivors: { out: 3, steps: [...officers, [4, "CREW"]] },
 };
 const invalid = "errors.invalidRoleDistribution";
+type PlanStep = {
+  playerId: string;
+  action: Action;
+  claims: Record<string, CabinRole>;
+  phase: [string, string];
+  duplicate: boolean;
+  reason: string | undefined;
+  timer: [number, object] | undefined;
+  questions: Array<[string, boolean]> | undefined;
+};
 // Reduce to legal events using the plan alone. Never send an event from an
 // eliminated seat, a claim from an offline seat, or another setup command
 // after completion.
 function plan({ out, steps: history }: History) {
   const online = new Set([0, 1, 2, 3, 4].filter((seat) => seat !== out));
   const claims = new Map<string, CabinRole>();
-  const steps = [];
+  const steps: PlanStep[] = [];
+  let started: PlanStep | undefined;
   for (const [seat, action] of history) {
     const playerId = id(seat);
     if (seat === out) continue;
+    // Once the search has started, only a cancel is sent: it changes nothing.
+    if (started) {
+      if (action !== "cancel") continue;
+      steps.push({ ...started, playerId, action, duplicate: false });
+      break;
+    }
     if (action === "cancel") {
       steps.push({
         playerId,
@@ -163,7 +187,8 @@ function plan({ out, steps: history }: History) {
           ? [0, 1, 2, 3, 4].filter((i) => i !== out).map((i) => [id(i), true])
           : undefined,
     });
-    if (phase !== "SETUP") break;
+    if (phase === "ACTIVE") started = steps.at(-1);
+    else if (phase !== "SETUP") break;
   }
   return steps;
 }
@@ -182,8 +207,8 @@ for (const [field, statement, authority, wrong] of [
   ],
   [
     "phase",
-    "For every setup, the search starts as soon as every survivor, online or not, has a claim; a disconnect never starts it, and an offline player keeps their claim.",
-    `${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players, so the setup waits for the last survivor to come back and claim.`,
+    "For every setup, the search starts as soon as every survivor, online or not, has a claim; a disconnect never starts it, and an offline player keeps their claim; once it has started, a cancel changes nothing.",
+    `${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players, so the setup waits for the last survivor to come back and claim. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the ready check, and nobody once the action has begun.`,
     "SETUP",
   ],
   [
@@ -206,7 +231,7 @@ for (const [field, statement, authority, wrong] of [
   ],
   [
     "start",
-    "For every search, setup begins empty and names who started it; a cancelled search leaves the search unused and can start again.",
+    "For every search, setup begins empty and names who started it; a cancelled search leaves the search unused and can start again, while a search that has started cannot be started over.",
     "party/cult_cabin_search.test.ts:152-166 and 245-251",
     ["SETUP", "p0", {}, true],
   ],
@@ -234,7 +259,7 @@ for (const [field, statement, authority, wrong] of [
       statement,
       authority,
       limits:
-        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled. Excludes which question each player gets, quiz answers, the search's completion and the timer's expiry.",
+        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled, and one cancel after it starts. Only seats still in the game send events: whether an eliminated player may cancel the setup is not decided. Excludes which question each player gets, quiz answers, the search's completion and the timer's expiry.",
     },
     histories: histories(arbitrary, cases),
     reached: (history) => {
@@ -250,7 +275,8 @@ for (const [field, statement, authority, wrong] of [
       for (const [index, step] of steps.entries()) {
         const { playerId, action, claims, duplicate, phase } = step;
         const prior = steps[index - 1]?.claims[playerId];
-        if (action === "cancel") reached.add("cancel");
+        if (action === "cancel")
+          reached.add(phase[0] === "ACTIVE" ? "lateCancel" : "cancel");
         else if (action === "away") {
           away.add(playerId);
           if (prior) reached.add("reserved");
@@ -291,12 +317,18 @@ for (const [field, statement, authority, wrong] of [
     model: (h) => {
       if (field === "errors") return [];
       const steps = plan(h);
+      // A start after each cancel: a new setup after a cancel that ended
+      // the search; otherwise the search as it was.
       if (field === "start")
         return [
           ["SETUP", id(0), {}, false],
-          ...(steps.at(-1)?.action === "cancel"
-            ? [["SETUP", id(1), {}, false]]
-            : []),
+          ...steps
+            .filter((step) => step.action === "cancel")
+            .map((step) =>
+              step.phase[0] === "CANCELLED"
+                ? ["SETUP", id(1), {}, false]
+                : [step.phase[0], id(0), step.claims, false],
+            ),
         ];
       return steps.map((step) => step[field]);
     },
