@@ -1247,7 +1247,7 @@ describe("XState Game Machine", () => {
         // Whether anyone is left to convert is secret, so a ritual starts
         // whenever fewer than three conversions have happened.
         const context = actor.getSnapshot().context;
-        actor.send({ type: "START_CONVERSION", initiatorId: "host_1" });
+        actor.send({ type: "START_CONVERSION", initiatorId: "host" });
         expect(actor.getSnapshot().matches({ playing: "conversion" })).toBe(
           true,
         );

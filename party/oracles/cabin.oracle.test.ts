@@ -125,6 +125,9 @@ const cases: Record<string, History> = {
   },
 };
 const invalid = "errors.invalidRoleDistribution";
+// The seats still in the game, in order.
+const living = ({ out }: History) =>
+  [0, 1, 2, 3, 4].filter((seat) => seat !== out);
 type PlanStep = {
   playerId: string;
   action: Action;
@@ -351,17 +354,19 @@ for (const [field, statement, authority, wrong] of [
     model: (h) => {
       if (field === "errors") return [];
       const steps = plan(h);
-      // A start after each cancel: a new setup after a cancel that ended
-      // the search; otherwise the search as it was.
+      // The first living seat starts the search, and the next one starts it
+      // again after each cancel: a new setup after a cancel that ended the
+      // search; otherwise the search as it was.
+      const [first, second] = living(h);
       if (field === "start")
         return [
-          ["SETUP", id(0), {}, false],
+          ["SETUP", id(first), {}, false],
           ...steps
             .filter((step) => step.action === "cancel")
             .map((step) =>
               step.phase[0] === "CANCELLED"
-                ? ["SETUP", id(1), {}, false]
-                : [step.phase[0], id(0), step.claims, false],
+                ? ["SETUP", id(second), {}, false]
+                : [step.phase[0], id(first), step.claims, false],
             ),
         ];
       return steps.map((step) => step[field]);
@@ -384,7 +389,8 @@ for (const [field, statement, authority, wrong] of [
             isCultCabinSearchUsed,
           ]);
         };
-        start(0);
+        const [first, second] = living(h);
+        start(first);
         if (field === "errors") {
           const saved = actor.getPersistedSnapshot() as ReturnType<
             typeof actor.getPersistedSnapshot
@@ -467,7 +473,7 @@ for (const [field, statement, authority, wrong] of [
                   ])
               : undefined,
           );
-          if (action === "cancel") start(1);
+          if (action === "cancel") start(second);
         }
       });
     },

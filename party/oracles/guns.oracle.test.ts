@@ -31,15 +31,18 @@
  * own quiz question, answer and result and no other seat's; the rest of the
  * stash is the same for every seat (party/visibility.ts: a role appears in a
  * view only when the rules let that player know it). For every stash, an
- * allocation is saved only when the Cult Leader sends whole counts of at
- * least zero, at most three in total, to seats still in the game; anything
- * else leaves the saved one ("Distribute 3 guns total.", and only the Cult
- * Leader's screen offers it). When the timer ends with the Cult Leader in
+ * allocation is saved only when the Cult Leader, still in the game, sends
+ * whole counts of at least zero, at most three in total, to seats still in
+ * the game; anything else leaves the saved one ("Distribute 3 guns total.",
+ * and only the Cult Leader's screen offers it). When the timer ends with the Cult Leader in
  * the game, exactly three guns go out, each saved gun where it was saved and
  * the rest to any seats still in the game; with the Cult Leader eliminated,
  * nobody gets a gun (cult_guns_stash.test.ts:323, gameMachine's stated
  * requirement). The result marks correct exactly the seats whose last answer
- * is the right option of their own question (the results screen's card).
+ * is the right option of their own question (the results screen's card);
+ * an eliminated player's answer is never kept (Decision by Tuomas Ukkola,
+ * GitHub tuk-solita, 2026-12-18: nothing an eliminated player sends changes
+ * the game).
  * The allocation starts as soon as every seat still in the game is ready,
  * online or not, and not before: an offline player holds it until they come
  * back and tap Ready (Decision by Tuomas Ukkola, GitHub tuk-solita,
@@ -311,15 +314,17 @@ function predict(h: History): Expected {
   for (const m of h.moves) {
     if (m.kind === "allocate") {
       const d = allocation(m.guns);
+      // An eliminated Cult Leader's allocation changes nothing.
       const legal =
         id(m.seat) === leader &&
+        !leaderOut &&
         total(d) <= 3 &&
         Object.entries(d).every(
           ([to, n]) => active.includes(to) && Number.isInteger(n) && n >= 0,
         );
       if (legal) saved = d;
       e.saved.push(saved);
-    } else answers.set(id(m.seat), m.right);
+    } else if (active.includes(id(m.seat))) answers.set(id(m.seat), m.right);
     views(null);
   }
   // Once the allocation has begun, a cancel changes nothing.
@@ -380,6 +385,16 @@ const cases: Record<string, History> = {
       by(2, [
         [0, 1],
         [4, 2],
+      ]),
+    ],
+  },
+  // A count of zero is a whole number of at least zero: it is saved.
+  zeroGuns: {
+    ...base,
+    moves: [
+      by(2, [
+        [0, 0],
+        [4, 3],
       ]),
     ],
   },
@@ -480,7 +495,10 @@ function reached(h: History) {
     else if (GHOST in d) r.add("ghost");
     else if (Object.keys(d).some((p) => !active.includes(p)))
       r.add("eliminatedTarget");
-    else r.add("legal");
+    else if (!leaderOut) {
+      r.add("legal");
+      if (Object.values(d).includes(0)) r.add("zeroGuns");
+    }
   }
   return r;
 }
@@ -702,8 +720,9 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "saved",
-    "For every guns stash, an allocation is saved only when the Cult Leader sends whole counts of zero or more, at most 3 in total, to seats still in the game; any other allocation leaves the saved one as it was.",
-    'app/i18n/locales/en/common.json:256 "Distribute 3 guns total."; only the Cult Leader\'s screen offers the allocation, over seats still in the game (app/components/views/CultGunsStashView.tsx:218).',
+    "For every guns stash, an allocation is saved only when the Cult Leader, still in the game, sends whole counts of zero or more, at most 3 in total, to seats still in the game; any other allocation leaves the saved one as it was.",
+    "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: an eliminated player is out of the game, and nothing they send changes it. " +
+      'app/i18n/locales/en/common.json:256 "Distribute 3 guns total."; only the Cult Leader\'s screen offers the allocation, over seats still in the game (app/components/views/CultGunsStashView.tsx:218).',
     "legal",
     { p0: 5 },
   ],
@@ -716,8 +735,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "correct",
-    "For every guns stash, the result marks correct exactly the seats whose last answer is the right option of the question they were given.",
-    "app/components/views/CultGunsStashView.tsx:404 shows Correct or Wrong from results.correctAnswers; CultGunsStashView.test.tsx:243.",
+    "For every guns stash, the result marks correct exactly the seats whose last answer is the right option of the question they were given; an eliminated player's answer is never kept.",
+    "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: an eliminated player is out of the game, and nothing they send changes it. app/components/views/CultGunsStashView.tsx:404 shows Correct or Wrong from results.correctAnswers; CultGunsStashView.test.tsx:243.",
     "rightAnswer",
     [],
   ],

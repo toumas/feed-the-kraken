@@ -231,7 +231,6 @@ function completeConversion(
         state: "COMPLETED",
         round: {
           ...round,
-          leaderChoice: null,
           result: { convertedPlayerId: null, correctAnswers: [] },
         },
       },
@@ -261,7 +260,7 @@ function scoreQuiz(
   return Object.entries(playerAnswers)
     .filter(
       ([playerId, answerId]) =>
-        QUIZ_QUESTIONS[playerQuestions[playerId]]?.correctAnswer === answerId,
+        QUIZ_QUESTIONS[playerQuestions[playerId]].correctAnswer === answerId,
     )
     .map(([playerId]) => playerId);
 }
@@ -289,7 +288,10 @@ function canAskForRemoval(
   );
 }
 
-/** Whether the sender is a player still in the game. */
+/**
+ * Whether the sender is a player still in the game. An eliminated player is
+ * gone for good: no play message of theirs changes the game.
+ */
 function isInGame({ players }: GameContext, playerId: string | undefined) {
   return players.some((p) => p.id === playerId && !p.isEliminated);
 }
@@ -697,8 +699,12 @@ export const gameMachine = setup({
     cabinSearchNotUsed: ({ context }) => context.isCultCabinSearchUsed !== true,
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
     cultWon: ({ context }) => cultWon(context),
+    // Start events name their sender in initiatorId.
     isInGame: ({ context, event }) =>
-      isInGame(context, (event as { playerId?: string }).playerId),
+      isInGame(
+        context,
+        "initiatorId" in event ? event.initiatorId : event.playerId,
+      ),
     // Only removal requests carry this guard.
     canAskForRemoval: ({ context, event }) =>
       canAskForRemoval(context, event as RemovalRequest),
@@ -1664,12 +1670,12 @@ export const gameMachine = setup({
             START_CONVERSION: {
               // A ritual starts even with no one to convert, so no screen
               // reveals that the cult has run out of targets.
-              guard: "conversionNotAtLimit",
+              guard: and(["conversionNotAtLimit", "isInGame"]),
               target: "conversion",
               actions: "startConversion",
             },
             CABIN_SEARCH_REQUEST: {
-              guard: "cabinSearchNotAtLimit",
+              guard: and(["cabinSearchNotAtLimit", "isInGame"]),
               target: "cabinSearchAction",
               actions: "startCaptainCabinSearch",
             },
@@ -1679,15 +1685,16 @@ export const gameMachine = setup({
               actions: "startFlogging",
             },
             DENIAL_OF_COMMAND: {
+              guard: "isInGame",
               actions: "eliminatePlayer",
             },
             START_CULT_CABIN_SEARCH: {
-              guard: "cabinSearchNotUsed",
+              guard: and(["cabinSearchNotUsed", "isInGame"]),
               target: "cultCabinSearch",
               actions: "startCultCabinSearch",
             },
             START_CULT_GUNS_STASH: {
-              guard: "gunsStashNotUsed",
+              guard: and(["gunsStashNotUsed", "isInGame"]),
               target: "gunsStash",
               actions: "startGunsStash",
             },
@@ -1718,6 +1725,7 @@ export const gameMachine = setup({
             pending: {
               on: {
                 RESPOND_CONVERSION: {
+                  guard: "isInGame",
                   actions: "respondConversion",
                 },
               },
@@ -1736,6 +1744,7 @@ export const gameMachine = setup({
             active: {
               on: {
                 SUBMIT_CONVERSION_ACTION: {
+                  guard: "isInGame",
                   actions: "submitConversionAction",
                 },
               },
@@ -1807,6 +1816,7 @@ export const gameMachine = setup({
                   actions: "cancelCabinSearch",
                 },
                 CLAIM_CULT_CABIN_SEARCH_ROLE: {
+                  guard: "isInGame",
                   actions: ["claimCabinSearchRole", "resolveCabinSetup"],
                 },
               },
@@ -1825,6 +1835,7 @@ export const gameMachine = setup({
             active: {
               on: {
                 SUBMIT_CULT_CABIN_SEARCH_ACTION: {
+                  guard: "isInGame",
                   actions: "submitCabinSearchAnswer",
                 },
               },
@@ -1852,6 +1863,7 @@ export const gameMachine = setup({
                   actions: "cancelGunsStash",
                 },
                 CONFIRM_CULT_GUNS_STASH_READY: {
+                  guard: "isInGame",
                   actions: "confirmGunsStashReady",
                 },
               },
@@ -1867,9 +1879,11 @@ export const gameMachine = setup({
             distribution: {
               on: {
                 SUBMIT_CULT_GUNS_STASH_DISTRIBUTION: {
+                  guard: "isInGame",
                   actions: "submitGunsDistribution",
                 },
                 SUBMIT_CULT_GUNS_STASH_ACTION: {
+                  guard: "isInGame",
                   actions: "submitGunsStashAnswer",
                 },
               },

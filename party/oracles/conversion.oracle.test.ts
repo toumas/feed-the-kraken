@@ -12,8 +12,10 @@
  * converted, subject to normal exclusions (original-cultist.test.ts).
  * For every pick, the leader, eliminated, protected and previously converted
  * seats are excluded (app/utils/conversion-targets.ts).
- * For every active ritual, only the leader can change the choice.
- * Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-12: ignore other picks.
+ * For every active ritual, only the leader can change the choice, and only
+ * while still in the game. Decision by Tuomas Ukkola (GitHub tuk-solita),
+ * 2026-12-12: ignore other picks; 2026-12-18: nothing an eliminated player
+ * sends changes the game.
  * For every completed ritual with a living leader, the choice wins or the
  * timer picks an eligible target (party/conversion.test.ts, timer cases).
  * For every valid sequence no event throws. The eligibility helper also
@@ -174,13 +176,14 @@ function targets({ leader, dead, empty, ...rest }: History) {
 }
 // Seats 9 and 10 are eliminated and protected respectively. Retain the
 // last authorized pick even when subsequent events name ineligible targets.
-// With an eliminated leader, or nobody eligible, nobody is converted.
+// With an eliminated leader, or nobody eligible, nobody is converted, and an
+// eliminated leader's picks change nothing.
 function predict(history: History) {
   const { leader, picks, dead } = history;
   const eligible = new Set(targets(history));
   let choice: string | null = null;
   const choices = picks.map(([sender, target]) => {
-    if (sender === leader && eligible.has(target)) choice = id(target);
+    if (sender === leader && !dead && eligible.has(target)) choice = id(target);
     return choice;
   });
   return {
@@ -205,8 +208,8 @@ for (const [field, statement, authority] of [
   ],
   [
     "leader",
-    "For every active ritual only the leader can change the choice.",
-    `${decision}Ignore picks by non-leaders.`,
+    "For every active ritual only the leader, while still in the game, can change the choice.",
+    `${decision}Ignore picks by non-leaders. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: an eliminated player is out of the game, and nothing they send changes it.`,
   ],
   [
     "result",
