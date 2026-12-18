@@ -17,13 +17,16 @@
  * For every search that has started, a cancel or a new start changes
  * nothing: any player can cancel only during setup. Decision by Tuomas
  * Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the
- * ready check, and nobody once the action has begun.
+ * ready check, and nobody once the action has begun. A cancel from an
+ * eliminated player never changes anything. Decision by Tuomas Ukkola
+ * (GitHub tuk-solita), 2026-12-18: an eliminated player is out of the game
+ * and cannot cancel.
  * For every valid sequence the actor must process events without errors.
  *
  * A map of reservations and the survivors predict each prefix; the online
  * set only decides who can claim.
  * We observe status and claims until setup ends, and one cancel after the
- * search starts. Five seats suffice to vary
+ * search starts. An eliminated seat sends only cancels. Five seats suffice to vary
  * all three officers and two Crew. Quiz results and transport are separate.
  */
 import { oracleProperty } from "@tanstack/oracles";
@@ -109,6 +112,17 @@ const cases: Record<string, History> = {
   eliminated: { out: 4, steps: ready },
   // An eliminated seat's claim is not sent; the four survivors decide.
   survivors: { out: 3, steps: [...officers, [4, "CREW"]] },
+  // An eliminated seat's cancel changes nothing; the setup goes on.
+  eliminatedCancel: {
+    out: 4,
+    steps: [
+      [0, "CAPTAIN"],
+      [4, "cancel"],
+      [1, "NAVIGATOR"],
+      [2, "LIEUTENANT"],
+      [3, "CREW"],
+    ],
+  },
 };
 const invalid = "errors.invalidRoleDistribution";
 type PlanStep = {
@@ -121,9 +135,9 @@ type PlanStep = {
   timer: [number, object] | undefined;
   questions: Array<[string, boolean]> | undefined;
 };
-// Reduce to legal events using the plan alone. Never send an event from an
-// eliminated seat, a claim from an offline seat, or another setup command
-// after completion.
+// Reduce to legal events using the plan alone. Never send an eliminated
+// seat's claims, a claim from an offline seat, or another setup command
+// after completion. An eliminated seat's cancel is sent and changes nothing.
 function plan({ out, steps: history }: History) {
   const online = new Set([0, 1, 2, 3, 4].filter((seat) => seat !== out));
   const claims = new Map<string, CabinRole>();
@@ -131,12 +145,25 @@ function plan({ out, steps: history }: History) {
   let started: PlanStep | undefined;
   for (const [seat, action] of history) {
     const playerId = id(seat);
-    if (seat === out) continue;
     // Once the search has started, only a cancel is sent: it changes nothing.
     if (started) {
       if (action !== "cancel") continue;
       steps.push({ ...started, playerId, action, duplicate: false });
       break;
+    }
+    if (seat === out) {
+      if (action === "cancel")
+        steps.push({
+          playerId,
+          action,
+          claims: Object.fromEntries(claims),
+          phase: ["SETUP", "setup"],
+          duplicate: false,
+          reason: undefined,
+          timer: undefined,
+          questions: undefined,
+        });
+      continue;
     }
     if (action === "cancel") {
       steps.push({
@@ -207,8 +234,8 @@ for (const [field, statement, authority, wrong] of [
   ],
   [
     "phase",
-    "For every setup, the search starts as soon as every survivor, online or not, has a claim; a disconnect never starts it, and an offline player keeps their claim; once it has started, a cancel changes nothing.",
-    `${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players, so the setup waits for the last survivor to come back and claim. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the ready check, and nobody once the action has begun.`,
+    "For every setup, the search starts as soon as every survivor, online or not, has a claim; a disconnect never starts it, and an offline player keeps their claim; once it has started, or from an eliminated player, a cancel changes nothing.",
+    `${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players, so the setup waits for the last survivor to come back and claim. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: an eliminated player is out of the game and cannot cancel. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the ready check, and nobody once the action has begun.`,
     "SETUP",
   ],
   [
@@ -254,12 +281,13 @@ for (const [field, statement, authority, wrong] of [
       "party/machine/gameMachine.ts#claimCabinSearchRole",
       "party/machine/gameMachine.ts#resolveCabinSetup",
       "party/machine/gameMachine.ts#cancelCabinSearch",
+      "party/machine/gameMachine.ts#isInGame",
     ],
     law: {
       statement,
       authority,
       limits:
-        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled, and one cancel after it starts. Only seats still in the game send events: whether an eliminated player may cancel the setup is not decided. Excludes which question each player gets, quiz answers, the search's completion and the timer's expiry.",
+        "Five players, at most one eliminated before the search, during setup until it starts or is cancelled, and one cancel after it starts. An eliminated seat sends only cancels. Excludes which question each player gets, quiz answers, the search's completion and the timer's expiry.",
     },
     histories: histories(arbitrary, cases),
     reached: (history) => {
@@ -276,7 +304,13 @@ for (const [field, statement, authority, wrong] of [
         const { playerId, action, claims, duplicate, phase } = step;
         const prior = steps[index - 1]?.claims[playerId];
         if (action === "cancel")
-          reached.add(phase[0] === "ACTIVE" ? "lateCancel" : "cancel");
+          reached.add(
+            phase[0] === "ACTIVE"
+              ? "lateCancel"
+              : playerId === id(history.out ?? -1)
+                ? "eliminatedCancel"
+                : "cancel",
+          );
         else if (action === "away") {
           away.add(playerId);
           if (prior) reached.add("reserved");

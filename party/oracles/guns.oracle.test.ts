@@ -49,7 +49,9 @@
  * check; once the allocation has begun, a cancel changes nothing and the
  * stash runs to its end (Decision by Tuomas Ukkola, GitHub tuk-solita,
  * 2026-12-18: only the ready check can be cancelled; the screens offer
- * Cancel only there). Every phone's countdown ends 30 seconds after the
+ * Cancel only there). A cancel from an eliminated player never changes
+ * anything (Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-18: an
+ * eliminated player is out of the game). Every phone's countdown ends 30 seconds after the
  * allocation begins, and after a cancel every phone is told who cancelled
  * (types.ts endTime, the cancel dialog).
  *
@@ -63,10 +65,8 @@
  * as an allowed set, never as one answer. Views are judged as JSON, as a
  * client receives them.
  *
- * Limits: no player goes offline once the allocation has begun. A cancel
- * comes from a seat still in the game: whether an eliminated player may
- * cancel the Ready check is not decided. GameServer's sockets are not
- * driven. The
+ * Limits: no player goes offline once the allocation has begun. GameServer's
+ * sockets are not driven. The
  * countdown is checked at the default 30 seconds, not a configured length.
  */
 import { type Observation, oracleProperty } from "@tanstack/oracles";
@@ -164,7 +164,8 @@ const total = (d: Record<string, number>) =>
 
 // Reduce a history to the events the driver sends, using the plan alone.
 // An eliminated seat cannot start the stash, so the next seat in the game
-// starts it. The cancel is sent by a seat still in the game.
+// starts it. A cancel from a seat still in the game comes from one that is
+// online; an eliminated seat may cancel too.
 function plan(h: History) {
   const leader = id(h.leader);
   const active = [...Array(SEATS).keys()]
@@ -184,7 +185,13 @@ function plan(h: History) {
     starter,
     gone: gone && { by: id(gone.seat), returns: gone.returns },
     online: online[0],
-    cancel: h.cancel && { ...h.cancel, by: canceller(h.cancel.seat) },
+    cancel: h.cancel && {
+      ...h.cancel,
+      out: h.out.includes(h.cancel.seat),
+      by: h.out.includes(h.cancel.seat)
+        ? id(h.cancel.seat)
+        : canceller(h.cancel.seat),
+    },
   };
 }
 
@@ -282,6 +289,12 @@ function predict(h: History): Expected {
     else mark(["COMPLETED", "idle", readyList(), true]);
   };
   if (cancel?.phase === 0 && phase === "waiting") {
+    // An eliminated player's cancel, and the start after it, change nothing.
+    if (cancel.out) {
+      step();
+      step();
+      return e;
+    }
     mark(["CANCELLED", "idle", readyList(), false], cancel.by);
     mark(["WAITING_FOR_PLAYERS", "waiting", [starter], false]);
     return e;
@@ -403,6 +416,13 @@ const cases: Record<string, History> = {
   waiting: { ...base, readies: [1, 1], fill: false },
   eliminatedReady: { ...base, out: [3], readies: [3, 1, 2, 4, 5] },
   cancelWaiting: { ...base, readies: [1], cancel: { phase: 0, seat: 4 } },
+  // An eliminated player cancels the Ready check: it goes on.
+  eliminatedCancel: {
+    ...base,
+    out: [3],
+    readies: [1],
+    cancel: { phase: 0, seat: 3 },
+  },
   // A cancel during the allocation: the stash still completes.
   cancelAllocation: {
     ...base,
@@ -434,7 +454,8 @@ function reached(h: History) {
   if (e.away)
     r.add(h.gone?.returns && started ? "offlineReturns" : "offlineStays");
   if (h.readies.some((s) => h.out.includes(s))) r.add("eliminatedReady");
-  if (cancel?.phase === 0 && !started) r.add("cancelWaiting");
+  if (cancel?.phase === 0 && !started)
+    r.add(cancel.out ? "eliminatedCancel" : "cancelWaiting");
   if (!started) return r;
   if (cancel) r.add("cancelAllocation");
   r.add(h.lobby ? "lobby" : "again");
@@ -702,8 +723,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "phase",
-    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, online or not, and not before; completing it uses it up until Back to Lobby; a cancel during the Ready check ends it and leaves it unused, and a cancel once the allocation has begun changes nothing.",
-    `Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the ready check, and nobody once the action has begun. gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction; ${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players.`,
+    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, online or not, and not before; completing it uses it up until Back to Lobby; a cancel during the Ready check from a player still in the game ends it and leaves it unused, and any other cancel changes nothing.",
+    `Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: an eliminated player is out of the game and cannot cancel. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: any player can cancel during the ready check, and nobody once the action has begun. gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction; ${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players.`,
     "waiting",
     ["DISTRIBUTION", "distribution", [], false],
   ],
@@ -728,6 +749,7 @@ for (const [field, statement, authority, constructed, wrong] of [
       "party/machine/gameMachine.ts#submitGunsStashAnswer",
       "party/machine/gameMachine.ts#completeGunsStash",
       "party/machine/gameMachine.ts#cancelGunsStash",
+      "party/machine/gameMachine.ts#isInGame",
       "party/visibility.ts#viewFor",
     ],
     law: {

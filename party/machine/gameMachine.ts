@@ -289,6 +289,11 @@ function canAskForRemoval(
   );
 }
 
+/** Whether the sender is a player still in the game. */
+function isInGame({ players }: GameContext, playerId: string | undefined) {
+  return players.some((p) => p.id === playerId && !p.isEliminated);
+}
+
 type RemovalRequest = Extract<
   GameEvent,
   {
@@ -692,6 +697,8 @@ export const gameMachine = setup({
     cabinSearchNotUsed: ({ context }) => context.isCultCabinSearchUsed !== true,
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
     cultWon: ({ context }) => cultWon(context),
+    isInGame: ({ context, event }) =>
+      isInGame(context, (event as { playerId?: string }).playerId),
     // Only removal requests carry this guard.
     canAskForRemoval: ({ context, event }) =>
       canAskForRemoval(context, event as RemovalRequest),
@@ -1790,11 +1797,12 @@ export const gameMachine = setup({
           // Note: We intentionally do NOT clear cabinSearchStatus on COMPLETED
           // The client needs to display the results before the user navigates away
           states: {
-            // Any player can cancel while roles are claimed; once the
-            // search has begun, nobody can.
+            // Any player still in the game can cancel while roles are
+            // claimed; once the search has begun, nobody can.
             setup: {
               on: {
                 CANCEL_CULT_CABIN_SEARCH: {
+                  guard: "isInGame",
                   target: "#game.playing.idle",
                   actions: "cancelCabinSearch",
                 },
@@ -1834,11 +1842,12 @@ export const gameMachine = setup({
         gunsStash: {
           initial: "waiting",
           states: {
-            // Any player can cancel during the Ready check; once the guns
-            // are being handed out, nobody can.
+            // Any player still in the game can cancel during the Ready
+            // check; once the guns are being handed out, nobody can.
             waiting: {
               on: {
                 CANCEL_CULT_GUNS_STASH: {
+                  guard: "isInGame",
                   target: "#game.playing.idle",
                   actions: "cancelGunsStash",
                 },
