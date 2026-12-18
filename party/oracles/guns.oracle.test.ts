@@ -477,183 +477,197 @@ function play(
   observe: (checkpoint: string, value: unknown) => void,
 ) {
   const { active, starter, gone, online, cancel } = plan(h);
-  voyage(
-    SEATS,
-    true,
-    observe,
-    (actor: Actor, clock) => {
-      const deal = () => {
-        const roles = [...deck];
-        [roles[0], roles[h.leader]] = [roles[h.leader], roles[0]];
-        roles.forEach((role, i) => {
-          actor.send({ type: "SELECT_ROLE", playerId: id(i), role });
-          actor.send({ type: "CONFIRM_ROLE", playerId: id(i) });
-        });
-      };
-      deal();
-      let draw = 0;
-      vi.mocked(Math.random).mockImplementation(
-        () => h.draws[draw++ % h.draws.length] / 100,
-      );
-      for (const s of h.out)
-        actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(s) });
-      const stash = () => actor.getSnapshot().context.gunsStashStatus;
-      const phase = () => {
-        const snap = actor.getSnapshot();
-        const name = snap.matches({ playing: { gunsStash: "waiting" } })
-          ? "waiting"
-          : snap.matches({ playing: { gunsStash: "distribution" } })
-            ? "distribution"
-            : snap.matches({ playing: "idle" })
-              ? "idle"
-              : JSON.stringify(snap.value);
-        const status = stash();
-        observe("phase", [
-          status?.state,
-          name,
-          (status?.readyPlayers ?? []).filter((p) => active.includes(p)).sort(),
-          snap.context.isGunsStashUsed,
-        ]);
-        if (
-          status?.state === "WAITING_FOR_PLAYERS" ||
-          status?.state === "DISTRIBUTION"
-        )
-          views();
-        // The countdown runs from when the last Ready landed.
-        if (status?.state === "DISTRIBUTION")
-          observe("record", [
-            "countdown",
-            (status.endTime ?? Number.NaN) - (status.startTime ?? Number.NaN),
-            (status.startTime ?? 0) >= opened &&
-              (status.startTime ?? 0) <= Date.now(),
+  // The wall clock moves a millisecond on every read, so a countdown that
+  // reads the clock twice is caught on every run, not by chance.
+  let tick = 1_766_000_000_000;
+  const now = vi.spyOn(Date, "now").mockImplementation(() => tick++);
+  try {
+    voyage(
+      SEATS,
+      true,
+      observe,
+      (actor: Actor, clock) => {
+        const deal = () => {
+          const roles = [...deck];
+          [roles[0], roles[h.leader]] = [roles[h.leader], roles[0]];
+          roles.forEach((role, i) => {
+            actor.send({ type: "SELECT_ROLE", playerId: id(i), role });
+            actor.send({ type: "CONFIRM_ROLE", playerId: id(i) });
+          });
+        };
+        deal();
+        let draw = 0;
+        vi.mocked(Math.random).mockImplementation(
+          () => h.draws[draw++ % h.draws.length] / 100,
+        );
+        for (const s of h.out)
+          actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(s) });
+        const stash = () => actor.getSnapshot().context.gunsStashStatus;
+        const phase = () => {
+          const snap = actor.getSnapshot();
+          const name = snap.matches({ playing: { gunsStash: "waiting" } })
+            ? "waiting"
+            : snap.matches({ playing: { gunsStash: "distribution" } })
+              ? "distribution"
+              : snap.matches({ playing: "idle" })
+                ? "idle"
+                : JSON.stringify(snap.value);
+          const status = stash();
+          observe("phase", [
+            status?.state,
+            name,
+            (status?.readyPlayers ?? [])
+              .filter((p) => active.includes(p))
+              .sort(),
+            snap.context.isGunsStashUsed,
           ]);
-        if (status?.state === "CANCELLED")
-          observe("record", ["cancelled", status.cancellationReason]);
-      };
-      // What each seat's phone receives, judged as JSON.
-      const views = () => {
-        const snap = actor.getSnapshot();
-        const server = shared(snap.context.gunsStashStatus);
-        for (let i = 0; i < SEATS; i++) {
-          const view = JSON.parse(JSON.stringify(viewFor(id(i), snap)));
-          const status = view.context.gunsStashStatus as
-            | GunsStashStatus
-            | undefined;
-          observe("view", [
-            id(i),
-            Object.keys(status?.playerQuestions ?? {}).sort(),
-            Object.keys(status?.playerAnswers ?? {}).sort(),
-            status?.results ? [...status.results.correctAnswers].sort() : null,
-            shared(status) === server,
-          ]);
-        }
-      };
-      let opened = 0;
-      const start = () => {
-        opened = Date.now();
-        actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: starter });
-        phase();
-      };
-      const finish = () => {
-        if (h.lobby) {
-          actor.send({ type: "BACK_TO_LOBBY", playerId: id(0) });
-          actor.send({ type: "START_GAME", playerId: id(0) });
-          deal();
-        }
+          if (
+            status?.state === "WAITING_FOR_PLAYERS" ||
+            status?.state === "DISTRIBUTION"
+          )
+            views();
+          // The countdown runs from when the last Ready landed.
+          if (status?.state === "DISTRIBUTION")
+            observe("record", [
+              "countdown",
+              (status.endTime ?? Number.NaN) - (status.startTime ?? Number.NaN),
+              (status.startTime ?? 0) >= opened &&
+                (status.startTime ?? 0) <= Date.now(),
+            ]);
+          if (status?.state === "CANCELLED")
+            observe("record", ["cancelled", status.cancellationReason]);
+        };
+        // What each seat's phone receives, judged as JSON.
+        const views = () => {
+          const snap = actor.getSnapshot();
+          const server = shared(snap.context.gunsStashStatus);
+          for (let i = 0; i < SEATS; i++) {
+            const view = JSON.parse(JSON.stringify(viewFor(id(i), snap)));
+            const status = view.context.gunsStashStatus as
+              | GunsStashStatus
+              | undefined;
+            observe("view", [
+              id(i),
+              Object.keys(status?.playerQuestions ?? {}).sort(),
+              Object.keys(status?.playerAnswers ?? {}).sort(),
+              status?.results
+                ? [...status.results.correctAnswers].sort()
+                : null,
+              shared(status) === server,
+            ]);
+          }
+        };
+        let opened = 0;
+        const start = () => {
+          opened = Date.now();
+          actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: starter });
+          phase();
+        };
+        const finish = () => {
+          if (h.lobby) {
+            actor.send({ type: "BACK_TO_LOBBY", playerId: id(0) });
+            actor.send({ type: "START_GAME", playerId: id(0) });
+            deal();
+          }
+          start();
+        };
+        const stop = (by: string) => {
+          actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: by });
+          phase();
+        };
         start();
-      };
-      const stop = (by: string) => {
-        actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: by });
-        phase();
-      };
-      start();
-      for (const s of h.readies) {
-        if (!actor.getSnapshot().matches({ playing: { gunsStash: "waiting" } }))
-          break;
-        actor.send({
-          type: "CONFIRM_CULT_GUNS_STASH_READY",
-          playerId: id(s),
-        });
-        phase();
-      }
-      // The server reports a dropped connection; a return is a join.
-      const away =
-        gone !== null &&
-        actor.getSnapshot().matches({ playing: { gunsStash: "waiting" } });
-      if (away) {
-        actor.send({ type: "PLAYER_DISCONNECTED", playerId: gone.by });
-        phase();
-        if (gone.returns) {
-          actor.send(join(gone.by));
+        for (const s of h.readies) {
+          if (
+            !actor.getSnapshot().matches({ playing: { gunsStash: "waiting" } })
+          )
+            break;
+          actor.send({
+            type: "CONFIRM_CULT_GUNS_STASH_READY",
+            playerId: id(s),
+          });
           phase();
         }
-      }
-      if (cancel?.phase === 0 && stash()?.state === "WAITING_FOR_PLAYERS") {
-        stop(cancel.by);
-        start();
-        return;
-      }
-      if (h.fill)
-        for (const p of active)
-          if (
-            !stash()?.readyPlayers.includes(p) &&
-            !(away && !gone.returns && p === gone.by)
-          ) {
-            actor.send({
-              type: "CONFIRM_CULT_GUNS_STASH_READY",
-              playerId: p,
-            });
+        // The server reports a dropped connection; a return is a join.
+        const away =
+          gone !== null &&
+          actor.getSnapshot().matches({ playing: { gunsStash: "waiting" } });
+        if (away) {
+          actor.send({ type: "PLAYER_DISCONNECTED", playerId: gone.by });
+          phase();
+          if (gone.returns) {
+            actor.send(join(gone.by));
             phase();
           }
-      if (stash()?.state !== "DISTRIBUTION") {
-        stop(online);
-        start();
-        return;
-      }
-      for (const m of h.moves) {
-        const playerId = id(m.seat);
-        if (m.kind === "allocate") {
-          actor.send({
-            type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
-            playerId,
-            distribution: allocation(m.guns),
-          });
-          observe("saved", stash()?.distribution);
-        } else {
-          // The seat reads its own question from its own view, as its phone does.
-          const mine = viewFor(playerId, actor.getSnapshot()).context
-            .gunsStashStatus?.playerQuestions?.[playerId];
-          const question =
-            mine === undefined ? undefined : QUIZ_QUESTIONS[mine];
-          const answer = m.right
-            ? (question?.correctAnswer ?? "none")
-            : (question?.options.find((o) => o.id !== question.correctAnswer)
-                ?.id ?? "none");
-          actor.send({
-            type: "SUBMIT_CULT_GUNS_STASH_ACTION",
-            playerId,
-            answer,
-          });
         }
+        if (cancel?.phase === 0 && stash()?.state === "WAITING_FOR_PLAYERS") {
+          stop(cancel.by);
+          start();
+          return;
+        }
+        if (h.fill)
+          for (const p of active)
+            if (
+              !stash()?.readyPlayers.includes(p) &&
+              !(away && !gone.returns && p === gone.by)
+            ) {
+              actor.send({
+                type: "CONFIRM_CULT_GUNS_STASH_READY",
+                playerId: p,
+              });
+              phase();
+            }
+        if (stash()?.state !== "DISTRIBUTION") {
+          stop(online);
+          start();
+          return;
+        }
+        for (const m of h.moves) {
+          const playerId = id(m.seat);
+          if (m.kind === "allocate") {
+            actor.send({
+              type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
+              playerId,
+              distribution: allocation(m.guns),
+            });
+            observe("saved", stash()?.distribution);
+          } else {
+            // The seat reads its own question from its own view, as its phone does.
+            const mine = viewFor(playerId, actor.getSnapshot()).context
+              .gunsStashStatus?.playerQuestions?.[playerId];
+            const question =
+              mine === undefined ? undefined : QUIZ_QUESTIONS[mine];
+            const answer = m.right
+              ? (question?.correctAnswer ?? "none")
+              : (question?.options.find((o) => o.id !== question.correctAnswer)
+                  ?.id ?? "none");
+            actor.send({
+              type: "SUBMIT_CULT_GUNS_STASH_ACTION",
+              playerId,
+              answer,
+            });
+          }
+          views();
+        }
+        if (cancel) {
+          stop(cancel.by);
+          finish();
+          return;
+        }
+        clock.increment(31_000);
+        const done = stash();
+        observe("result", done?.distribution);
+        observe("correct", [...(done?.results?.correctAnswers ?? [])].sort());
         views();
-      }
-      if (cancel) {
-        stop(cancel.by);
+        phase();
         finish();
-        return;
-      }
-      clock.increment(31_000);
-      const done = stash();
-      observe("result", done?.distribution);
-      observe("correct", [...(done?.results?.correctAnswers ?? [])].sort());
-      views();
-      phase();
-      finish();
-    },
-    0,
-    false,
-    id,
-  );
+      },
+      0,
+      false,
+      id,
+    );
+  } finally {
+    now.mockRestore();
+  }
 }
 
 for (const [field, statement, authority, constructed, wrong] of [

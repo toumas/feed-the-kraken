@@ -301,11 +301,13 @@ function startGunsDistribution(
     playerQuestions[p.id] = Math.floor(Math.random() * 10);
   });
 
+  // Read the clock once, so every phone's countdown is exactly the quiz length.
+  const startTime = Date.now();
   return {
     ...status,
     state: "DISTRIBUTION",
-    startTime: Date.now(),
-    endTime: Date.now() + quizDuration(),
+    startTime,
+    endTime: startTime + quizDuration(),
     playerQuestions,
   };
 }
