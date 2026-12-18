@@ -14,12 +14,11 @@ export function isCabinRoleClaimedByOther(
   );
 }
 
-// Offline officers retain their claims but only online survivors owe one.
+// Every survivor owes a claim, online or not: the setup waits for an offline
+// player to come back and claim, and keeps any claim they already made.
 export function isCabinSetupComplete(
   players: Player[],
   claims: Record<string, CabinRole>,
 ): boolean {
-  return players.every(
-    (p) => p.isEliminated || !p.isOnline || Object.hasOwn(claims, p.id),
-  );
+  return players.every((p) => p.isEliminated || Object.hasOwn(claims, p.id));
 }

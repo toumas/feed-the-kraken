@@ -269,6 +269,16 @@ function startGunsStash(initiatorId: string): GunsStashStatus {
   return { state: "WAITING_FOR_PLAYERS", readyPlayers: [initiatorId] };
 }
 
+/**
+ * Whether every player still in the game is ready. An offline player is
+ * waited for: every ready check waits until they come back and tap Ready.
+ */
+function gunsStashAllReady(status: GunsStashStatus, players: Player[]) {
+  return players.every(
+    (p) => p.isEliminated || status.readyPlayers.includes(p.id),
+  );
+}
+
 function confirmGunsStashReady(
   status: GunsStashStatus,
   playerId: string,
@@ -425,17 +435,11 @@ function resolveCabinSetup(
       cancellationReason: "errors.invalidRoleDistribution",
     };
 
-  // Every survivor gets a question, except offline players without an
-  // officer claim. An officer may reconnect during the quiz.
+  // Every survivor has claimed, so every survivor gets a question. A player
+  // who is offline may reconnect during the quiz.
   const playerQuestions: Record<string, number> = {};
   players
-    .filter(
-      (p) =>
-        !p.isEliminated &&
-        (p.isOnline ||
-          (status.claims[p.id] !== undefined &&
-            status.claims[p.id] !== "CREW")),
-    )
+    .filter((p) => !p.isEliminated)
     .forEach((p) => {
       playerQuestions[p.id] = Math.floor(Math.random() * 10);
     });
@@ -553,14 +557,9 @@ export const gameMachine = setup({
       context.cabinSearchStatus?.state === "COMPLETED",
     cabinSearchCancelled: ({ context }) =>
       context.cabinSearchStatus?.state === "CANCELLED",
-    gunsStashAllReady: ({ context }) => {
-      if (!context.gunsStashStatus) return false;
-      // All non-eliminated players must be ready
-      const activePlayers = context.players.filter((p) => !p.isEliminated);
-      return activePlayers.every((p) =>
-        context.gunsStashStatus?.readyPlayers.includes(p.id),
-      );
-    },
+    gunsStashAllReady: ({ context }) =>
+      context.gunsStashStatus !== undefined &&
+      gunsStashAllReady(context.gunsStashStatus, context.players),
     gunsStashDistribution: ({ context }) =>
       context.gunsStashStatus?.state === "DISTRIBUTION",
     gunsStashComplete: ({ context }) =>
@@ -1745,9 +1744,6 @@ export const gameMachine = setup({
               on: {
                 CLAIM_CULT_CABIN_SEARCH_ROLE: {
                   actions: ["claimCabinSearchRole", "resolveCabinSetup"],
-                },
-                PLAYER_DISCONNECTED: {
-                  actions: ["playerDisconnected", "resolveCabinSetup"],
                 },
               },
               always: [

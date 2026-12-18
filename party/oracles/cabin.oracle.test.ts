@@ -3,19 +3,21 @@
  * After each setup event, the public snapshot must reflect all reservations.
  *
  * actor.send({type:"CLAIM_CULT_CABIN_SEARCH_ROLE",playerId:"p1",role:"CREW"}) // → shared Crew
- * actor.send({type:"PLAYER_DISCONNECTED",playerId:"p4"}) // → ACTIVE when only p4 was missing and officers are present
+ * actor.send({type:"PLAYER_DISCONNECTED",playerId:"p4"}) // → still SETUP when p4 has not claimed
  *
- * Why can the last disconnect start a search? Only online survivors owe
- * claims, but an offline officer keeps their reservation.
+ * Why does a dropped phone hold up the search? Every survivor owes a claim,
+ * online or not, so the setup waits until they come back and claim; an
+ * offline player keeps any claim they already made.
  * For every setup, Crew can repeat and competing officer claims cancel
  * (party/cult_cabin_search.test.ts, multiple claims).
  * For every change, the latest role replaces the old one (same suite, change role).
- * For every setup, a complete valid distribution starts immediately, even
- * after a disconnect. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-12:
- * reevaluate on disconnect and retain existing claims.
+ * For every setup, a complete valid distribution starts immediately, and a
+ * disconnect never starts it. Decision by Tuomas Ukkola (GitHub tuk-solita),
+ * 2026-12-18: every ready check waits for offline players; claims are kept.
  * For every valid sequence the actor must process events without errors.
  *
- * A map of reservations and a set of online survivors predict each prefix.
+ * A map of reservations and the survivors predict each prefix; the online
+ * set only decides who can claim.
  * We observe status and claims until setup ends. Five seats suffice to vary
  * all three officers and two Crew. Quiz results and transport are separate.
  */
@@ -59,7 +61,7 @@ const ready: Steps = [...officers, [3, "CREW"]];
 const sequences: Record<string, Steps> = {
   crew: [...ready, [4, "CREW"]],
   last: [...ready, [4, "away"]],
-  early: [...officers, [4, "away"], [3, "CREW"]],
+  early: [...officers, [4, "away"], [3, "CREW"], [4, "back"], [4, "CREW"]],
   reserved: [...officers, [1, "away"], [3, "CREW"], [4, "CREW"]],
   changed: [[0, "CREW"], ...ready, [4, "CREW"]],
   repeat: [
@@ -131,7 +133,9 @@ function plan({ out, steps: history }: History) {
     else continue;
     const held = [...claims.values()].filter((r) => r !== "CREW");
     const duplicate = new Set(held).size !== held.length;
-    const waiting = [...online].some((i) => !claims.has(id(i)));
+    const waiting = [0, 1, 2, 3, 4].some(
+      (i) => i !== out && !claims.has(id(i)),
+    );
     const phase = duplicate
       ? "CANCELLED"
       : waiting
@@ -156,13 +160,7 @@ function plan({ out, steps: history }: History) {
       timer: phase === "ACTIVE" ? [30000, {}] : undefined,
       questions:
         phase === "ACTIVE"
-          ? [0, 1, 2, 3, 4]
-              .filter(
-                (i) =>
-                  online.has(i) ||
-                  (claims.has(id(i)) && claims.get(id(i)) !== "CREW"),
-              )
-              .map((i) => [id(i), true])
+          ? [0, 1, 2, 3, 4].filter((i) => i !== out).map((i) => [id(i), true])
           : undefined,
     });
     if (phase !== "SETUP") break;
@@ -184,9 +182,8 @@ for (const [field, statement, authority, wrong] of [
   ],
   [
     "phase",
-    "For every setup, resolve complete claims immediately, retaining offline reservations.",
-    decision +
-      "Disconnecting the last unclaimed player advances a valid distribution.",
+    "For every setup, the search starts as soon as every survivor, online or not, has a claim; a disconnect never starts it, and an offline player keeps their claim.",
+    `${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players, so the setup waits for the last survivor to come back and claim.`,
     "SETUP",
   ],
   [
@@ -203,8 +200,8 @@ for (const [field, statement, authority, wrong] of [
   ],
   [
     "questions",
-    "For every search that starts, each survivor who is online or holds an officer claim gets one quiz question.",
-    `${decision.replace("2026-12-12", "2026-12-16")}An offline officer who keeps a claim gets a question.`,
+    "For every search that starts, each survivor gets one quiz question.",
+    `${decision.replace("2026-12-12", "2026-12-18")}every survivor has claimed before the search starts, so every survivor gets a question.`,
     [],
   ],
   [
@@ -249,6 +246,7 @@ for (const [field, statement, authority, wrong] of [
           reached.add("survivors");
       }
       const away = new Set<string>();
+      let returned = false;
       for (const [index, step] of steps.entries()) {
         const { playerId, action, claims, duplicate, phase } = step;
         const prior = steps[index - 1]?.claims[playerId];
@@ -256,9 +254,20 @@ for (const [field, statement, authority, wrong] of [
         else if (action === "away") {
           away.add(playerId);
           if (prior) reached.add("reserved");
-          if (phase[0] === "ACTIVE") reached.add("last");
+          const others = steps[index].claims;
+          if (
+            phase[0] === "SETUP" &&
+            !others[playerId] &&
+            [0, 1, 2, 3, 4].every(
+              (i) => i === history.out || id(i) === playerId || others[id(i)],
+            )
+          )
+            reached.add("last");
         } else if (action === "back") {
-          if (away.delete(playerId)) reached.add("returned");
+          if (away.delete(playerId)) {
+            reached.add("returned");
+            returned = true;
+          }
         } else {
           if (prior) reached.add(prior === action ? "repeat" : "changed");
           if (duplicate) {
@@ -271,7 +280,7 @@ for (const [field, statement, authority, wrong] of [
             )
               reached.add("closing");
           }
-          if (phase[0] === "ACTIVE" && away.size) reached.add("early");
+          if (phase[0] === "ACTIVE" && returned) reached.add("early");
           if (Object.values(claims).filter((r) => r === "CREW").length >= 2)
             reached.add("crew");
         }

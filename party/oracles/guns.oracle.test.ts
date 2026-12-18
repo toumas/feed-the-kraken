@@ -39,8 +39,10 @@
  * nobody gets a gun (cult_guns_stash.test.ts:323, gameMachine's stated
  * requirement). The result marks correct exactly the seats whose last answer
  * is the right option of their own question (the results screen's card).
- * The allocation starts as soon as every seat still in the game is ready and
- * not before, and a completed stash cannot start again until Back to Lobby,
+ * The allocation starts as soon as every seat still in the game is ready,
+ * online or not, and not before: an offline player holds it until they come
+ * back and tap Ready (Decision by Tuomas Ukkola, GitHub tuk-solita,
+ * 2026-12-18: every ready check waits for offline players), and a completed stash cannot start again until Back to Lobby,
  * while a cancelled one can (cult_guns_stash.test.ts:445). Every phone's
  * countdown ends 30 seconds after the allocation begins, and after a cancel
  * every phone is told who cancelled (types.ts endTime, the cancel dialog).
@@ -49,13 +51,14 @@
  * Leader on any seat, up to two seats eliminated before the stash, Ready
  * taps from any seat, allocations from any seat with counts from -1 to 3,
  * a fraction, an eliminated seat and a seat that does not exist, right and
- * wrong answers, and a cancel in either phase. Math.random follows draws in
+ * wrong answers, a player who drops out during the Ready check and may come
+ * back, and a cancel in either phase. Math.random follows draws in
  * the history, so the questions and the top-up vary; the top-up is checked
  * as an allowed set, never as one answer. Views are judged as JSON, as a
  * client receives them.
  *
- * Limits: no player goes offline during the stash; whether an offline seat
- * must be ready is not decided. GameServer's sockets are not driven. The
+ * Limits: no player goes offline once the allocation has begun. GameServer's
+ * sockets are not driven. The
  * countdown is checked at the default 30 seconds, not a configured length.
  */
 import { type Observation, oracleProperty } from "@tanstack/oracles";
@@ -64,7 +67,15 @@ import { vi } from "vitest";
 import { QUIZ_QUESTIONS } from "../../app/data/quiz";
 import type { GunsStashStatus, Role } from "../machine/types";
 import { viewFor } from "../visibility";
-import { calibration, check, decision, histories, id, voyage } from "./voyage";
+import {
+  calibration,
+  check,
+  decision,
+  histories,
+  id,
+  join,
+  voyage,
+} from "./voyage";
 
 const SEATS = 6;
 const GHOST = "p9";
@@ -90,6 +101,8 @@ type History = {
   fill: boolean;
   moves: Move[];
   cancel: { phase: 0 | 1; seat: number } | null;
+  // A seat that goes offline after the Ready taps, and whether it returns.
+  gone: { seat: number; returns: boolean } | null;
   lobby: boolean;
   draws: number[];
 };
@@ -127,6 +140,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
     fc.record({ phase: fc.constantFrom(0 as const, 1 as const), seat }),
     { nil: null },
   ),
+  gone: fc.option(fc.record({ seat, returns: fc.boolean() }), { nil: null }),
   lobby: fc.boolean(),
   draws: fc.array(fc.integer({ min: 0, max: 99 }), {
     minLength: 1,
@@ -150,12 +164,18 @@ function plan(h: History) {
     .map(id);
   const starter =
     active.find((p) => Number(p.slice(1)) >= h.starter) ?? active[0];
-  const canceller = (s: number) => (active.includes(id(s)) ? id(s) : active[0]);
+  // Only a seat still in the game can go offline; a cancel comes from a
+  // seat that is online.
+  const gone = h.gone && active.includes(id(h.gone.seat)) ? h.gone : null;
+  const online = active.filter((p) => p !== (gone && id(gone.seat)));
+  const canceller = (s: number) => (online.includes(id(s)) ? id(s) : online[0]);
   return {
     leader,
     leaderOut: h.out.includes(h.leader),
     active,
     starter,
+    gone: gone && { by: id(gone.seat), returns: gone.returns },
+    online: online[0],
     cancel: h.cancel && { ...h.cancel, by: canceller(h.cancel.seat) },
   };
 }
@@ -173,12 +193,14 @@ type Expected = {
   correct: string[][];
   view: Seen[];
   record: unknown[];
+  // Not observed: whether a seat went offline while the stash waited.
+  away: boolean;
 };
 
 // The model: the ready list, the saved allocation and the last answers,
 // advanced by the plan's events alone.
 function predict(h: History): Expected {
-  const { leader, leaderOut, active, starter, cancel } = plan(h);
+  const { leader, leaderOut, active, starter, gone, online, cancel } = plan(h);
   const e: Expected = {
     phase: [],
     saved: [],
@@ -186,6 +208,7 @@ function predict(h: History): Expected {
     correct: [],
     view: [],
     record: [],
+    away: false,
   };
   const ready = new Set([starter]);
   // Each seat once, as the ready list is sent.
@@ -234,6 +257,13 @@ function predict(h: History): Expected {
     if (phase !== "waiting") break;
     tap(id(s));
   }
+  // Going offline or coming back never changes who must be ready.
+  const away = gone && phase === "waiting";
+  if (away) {
+    e.away = true;
+    step();
+    if (gone.returns) step();
+  }
   let saved: Record<string, number> | undefined;
   const end = (state: "COMPLETED" | "CANCELLED") => {
     mark([state, "idle", readyList(), state === "COMPLETED"], cancel?.by);
@@ -248,10 +278,12 @@ function predict(h: History): Expected {
     mark(["WAITING_FOR_PLAYERS", "waiting", [starter], false]);
     return e;
   }
-  if (h.fill) for (const p of active) if (!ready.has(p)) tap(p);
+  if (h.fill)
+    for (const p of active)
+      if (!ready.has(p) && !(away && !gone.returns && p === gone.by)) tap(p);
   if (phase !== "distribution") {
     // Without everyone ready the stash waits; the driver cancels it.
-    mark(["CANCELLED", "idle", readyList(), false], active[0]);
+    mark(["CANCELLED", "idle", readyList(), false], online);
     mark(["WAITING_FOR_PLAYERS", "waiting", [starter], false]);
     return e;
   }
@@ -313,6 +345,7 @@ const base: History = {
   fill: true,
   moves: [],
   cancel: null,
+  gone: null,
   lobby: false,
   draws: [0, 37, 74, 11, 48, 85],
 };
@@ -371,6 +404,17 @@ const cases: Record<string, History> = {
   },
   again: { ...base, moves: [by(2, [[1, 3]])] },
   lobby: { ...base, lobby: true },
+  // Everyone else is ready when p5 drops out; the stash waits for p5.
+  offlineReturns: {
+    ...base,
+    readies: [1, 2, 3, 4],
+    gone: { seat: 5, returns: true },
+  },
+  offlineStays: {
+    ...base,
+    readies: [1, 2, 3, 4],
+    gone: { seat: 5, returns: false },
+  },
 };
 
 function reached(h: History) {
@@ -380,6 +424,8 @@ function reached(h: History) {
   const started = e.phase.some(([state]) => state === "DISTRIBUTION");
   if (h.readies.some((s, i) => h.readies.indexOf(s) !== i)) r.add("waiting");
   if (!h.fill && !started) r.add("waiting");
+  if (e.away)
+    r.add(h.gone?.returns && started ? "offlineReturns" : "offlineStays");
   if (h.readies.some((s) => h.out.includes(s))) r.add("eliminatedReady");
   if (cancel?.phase === 0 && !started) r.add("cancelWaiting");
   if (!started) return r;
@@ -430,7 +476,7 @@ function play(
   h: History,
   observe: (checkpoint: string, value: unknown) => void,
 ) {
-  const { active, starter, cancel } = plan(h);
+  const { active, starter, gone, online, cancel } = plan(h);
   voyage(
     SEATS,
     true,
@@ -530,6 +576,18 @@ function play(
         });
         phase();
       }
+      // The server reports a dropped connection; a return is a join.
+      const away =
+        gone !== null &&
+        actor.getSnapshot().matches({ playing: { gunsStash: "waiting" } });
+      if (away) {
+        actor.send({ type: "PLAYER_DISCONNECTED", playerId: gone.by });
+        phase();
+        if (gone.returns) {
+          actor.send(join(gone.by));
+          phase();
+        }
+      }
       if (cancel?.phase === 0 && stash()?.state === "WAITING_FOR_PLAYERS") {
         stop(cancel.by);
         start();
@@ -537,7 +595,10 @@ function play(
       }
       if (h.fill)
         for (const p of active)
-          if (!stash()?.readyPlayers.includes(p)) {
+          if (
+            !stash()?.readyPlayers.includes(p) &&
+            !(away && !gone.returns && p === gone.by)
+          ) {
             actor.send({
               type: "CONFIRM_CULT_GUNS_STASH_READY",
               playerId: p,
@@ -545,7 +606,7 @@ function play(
             phase();
           }
       if (stash()?.state !== "DISTRIBUTION") {
-        stop(active[0]);
+        stop(online);
         start();
         return;
       }
@@ -626,8 +687,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "phase",
-    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, and not before; completing it uses it up until Back to Lobby, and a cancel leaves it unused.",
-    `gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction.`,
+    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, online or not, and not before; completing it uses it up until Back to Lobby, and a cancel leaves it unused.",
+    `gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction; ${decision.replace("2026-12-12", "2026-12-18")}every ready check waits for offline players.`,
     "waiting",
     ["DISTRIBUTION", "distribution", [], false],
   ],
@@ -643,6 +704,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   oracleProperty<History, Expected>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#gunsStashAllReady",
+      "party/machine/gameMachine.ts#gunsStashNotUsed",
       "party/machine/gameMachine.ts#startGunsStash",
       "party/machine/gameMachine.ts#confirmGunsStashReady",
       "party/machine/gameMachine.ts#startGunsDistribution",
@@ -656,7 +719,7 @@ for (const [field, statement, authority, constructed, wrong] of [
       statement,
       authority,
       limits:
-        "Six seats on a manual deal, at most two eliminated before the stash, no seat going offline during it. Whether an offline seat must be ready is not decided. GameServer's sockets are not driven.",
+        "Six seats on a manual deal, at most two eliminated before the stash, at most one seat going offline during the Ready check and none once the allocation has begun. GameServer's sockets are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (h) => reached(h),
