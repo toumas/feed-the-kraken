@@ -7,7 +7,7 @@ export interface Identity {
 }
 
 export type Admission =
-  | { kind: "forward"; event: GameEvent }
+  | { kind: "forward"; event: GameEvent; offline?: string }
   | { kind: "reject"; error: string }
   | { kind: "drop" };
 
@@ -22,7 +22,9 @@ export function createIdentity(secrets: Record<string, string> = {}): Identity {
  * Decide what the game receives for one client message. A player ID is
  * public, so it never proves who sent a message: joining with the seat's
  * secret binds the connection to a seat, and that seat is the sender of
- * everything the connection sends afterwards.
+ * everything the connection sends afterwards. A join that moves the
+ * connection off another seat names that seat in offline when no other tab
+ * holds it.
  */
 export function admit(
   identity: Identity,
@@ -43,8 +45,14 @@ export function admit(
     if (known !== undefined && known !== secret)
       return { kind: "reject", error: "errors.seatTaken" };
     identity.secrets.set(seat, secret);
+    // A tab that joins as another seat leaves the one it held.
+    const left = release(identity, connectionId);
     identity.seats.set(connectionId, seat);
-    return { kind: "forward", event: fields as GameEvent };
+    return {
+      kind: "forward",
+      event: fields as GameEvent,
+      offline: left === seat ? undefined : left,
+    };
   }
 
   const seat = identity.seats.get(connectionId);

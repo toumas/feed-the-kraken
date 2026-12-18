@@ -24,7 +24,7 @@ import {
   isCabinRoleClaimedByOther,
   isCabinSetupComplete,
 } from "./cabin-claims";
-import { MIN_PLAYERS, quizDuration } from "./constants";
+import { BOT_ID_PREFIX, MIN_PLAYERS, quizDuration } from "./constants";
 import { isPromptedPlayer } from "./prompts";
 import type {
   CabinRole,
@@ -851,7 +851,12 @@ export const gameMachine = setup({
     addBot: assign(({ context }) => {
       const players = [
         ...context.players,
-        createPlayer(`bot-${Date.now()}`, generateBotName(), null, false),
+        createPlayer(
+          `${BOT_ID_PREFIX}${Date.now()}`,
+          generateBotName(),
+          null,
+          false,
+        ),
       ];
       return {
         players,

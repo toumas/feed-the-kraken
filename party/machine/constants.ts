@@ -24,5 +24,10 @@ export function setQuizDuration(ms: number) {
   if (Number.isFinite(ms) && ms > 0) quizDurationMs = ms;
 }
 
+/** A bot's player ID starts with this; no phone ever holds a bot's seat. */
+export const BOT_ID_PREFIX = "bot-";
+
+export const isBot = (playerId: string) => playerId.startsWith(BOT_ID_PREFIX);
+
 /** Default number of questions per player in quizzes */
 export const QUESTIONS_PER_PLAYER = 3;

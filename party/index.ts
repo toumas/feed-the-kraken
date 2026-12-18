@@ -16,7 +16,7 @@ import { admit, createIdentity, release } from "./identity";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
 import { setQuizDuration } from "./machine/constants";
 import { denialNotice } from "./machine/prompts";
-import { migratePersistedSnapshot } from "./snapshot";
+import { markPlayersOffline, migratePersistedSnapshot } from "./snapshot";
 import { gameStarted, viewFor } from "./visibility";
 
 // =============================================================================
@@ -29,7 +29,7 @@ export class GameServer extends Server<Env> {
   /**
    * XState actor - single source of truth for game state
    */
-  private gameActor: Actor<typeof gameMachine> | null = null;
+  private gameActor: Actor<typeof gameMachine> = createActor(gameMachine);
 
   /**
    * Which seat each connection holds
@@ -51,15 +51,12 @@ export class GameServer extends Server<Env> {
     const persistedSnapshot =
       await this.ctx.storage.get<Snapshot<unknown>>("gameSnapshot");
 
-    if (persistedSnapshot) {
-      // Rehydrate actor from persisted snapshot
+    if (persistedSnapshot)
       this.gameActor = createActor(gameMachine, {
-        snapshot: migratePersistedSnapshot(persistedSnapshot),
+        snapshot: markPlayersOffline(
+          migratePersistedSnapshot(persistedSnapshot),
+        ),
       });
-    } else {
-      // Create fresh actor
-      this.gameActor = createActor(gameMachine);
-    }
 
     // Subscribe to state changes and broadcast to all clients
     this.gameActor.subscribe((snapshot) => {
@@ -76,8 +73,6 @@ export class GameServer extends Server<Env> {
    * Handle new client connection
    */
   async onConnect(conn: Connection, _ctx: ConnectionContext) {
-    if (!this.gameActor) return;
-
     // Send current state to the connecting client
     const snapshot = this.gameActor.getSnapshot();
     conn.send(
@@ -92,16 +87,15 @@ export class GameServer extends Server<Env> {
    * Handle client disconnection
    */
   async onClose(conn: Connection) {
-    const playerId = release(this.identity, conn.id);
-    if (!playerId) return;
+    this.leave(release(this.identity, conn.id));
+  }
 
-    // Send disconnect event to the machine
-    if (this.gameActor) {
-      this.gameActor.send({
-        type: "PLAYER_DISCONNECTED",
-        playerId,
-      });
-    }
+  /**
+   * Show a seat offline once no connection holds it any more.
+   */
+  private leave(playerId: string | undefined) {
+    if (playerId)
+      this.gameActor.send({ type: "PLAYER_DISCONNECTED", playerId });
   }
 
   /**
@@ -111,8 +105,6 @@ export class GameServer extends Server<Env> {
    * The actor handles validation via guards and state transitions.
    */
   async onMessage(sender: Connection, message: string | ArrayBuffer) {
-    if (!this.gameActor) return;
-
     try {
       const data = JSON.parse(
         typeof message === "string"
@@ -155,6 +147,7 @@ export class GameServer extends Server<Env> {
         return;
       }
       const event = admission.event;
+      this.leave(admission.offline);
       if (event.type === "CREATE_LOBBY" || event.type === "JOIN_LOBBY")
         this.ctx.storage
           .put("seatSecrets", Object.fromEntries(this.identity.secrets))
@@ -252,8 +245,6 @@ export class GameServer extends Server<Env> {
    * Persist the current snapshot to durable storage
    */
   private async persistSnapshot() {
-    if (!this.gameActor) return;
-
     try {
       const snapshot = this.gameActor.getPersistedSnapshot();
       await this.ctx.storage.put("gameSnapshot", snapshot);
