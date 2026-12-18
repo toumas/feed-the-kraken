@@ -65,6 +65,18 @@ export function isPromptedPlayer(context: GameContext, event: GameEvent) {
 }
 
 /**
+ * Whether the sender asked for the request that `response` answers, so they
+ * may withdraw it. Only a waiting request asks this, so it is always there.
+ */
+export function isAsker(
+  context: GameContext,
+  event: GameEvent,
+  response: GameEvent["type"],
+) {
+  return (promptFor(context, response) as Prompt).initiatorId === sender(event);
+}
+
+/**
  * The notice the asker gets when the prompted player declines, read from the
  * context before the answer closes the prompt.
  */

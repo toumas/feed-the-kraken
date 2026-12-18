@@ -25,7 +25,7 @@ import {
   isCabinSetupComplete,
 } from "./cabin-claims";
 import { BOT_ID_PREFIX, MIN_PLAYERS, quizDuration } from "./constants";
-import { isPromptedPlayer } from "./prompts";
+import { isAsker, isPromptedPlayer } from "./prompts";
 import type {
   CabinRole,
   CabinSearchStatus,
@@ -757,11 +757,11 @@ export const gameMachine = setup({
       return remaining.length === 0;
     },
     isPromptedPlayer: ({ context, event }) => isPromptedPlayer(context, event),
-    // The sender is the player whose Captain's Cabin Search waits. Only the
-    // waiting search asks this, so its status is always there.
-    isSearcher: ({ context, event }) =>
-      (context.captainCabinSearchStatus as CaptainCabinSearchStatus)
-        .searcherId === (event as { playerId?: string }).playerId,
+    // The sender asked for the waiting request that `response` answers.
+    isAsker: (
+      { context, event },
+      { response }: { response: GameEvent["type"] },
+    ) => isAsker(context, event, response),
     isConfirmed: ({ event }) =>
       (event as { confirmed?: unknown }).confirmed === true,
     canStartManual: ({ context, event }) => {
@@ -1793,7 +1793,13 @@ export const gameMachine = setup({
             // A no, or the searcher or the host calling it off, uses
             // nothing up.
             CANCEL_REMOVAL_REQUEST: {
-              guard: or(["isSearcher", "isHost"]),
+              guard: or([
+                {
+                  type: "isAsker",
+                  params: { response: "CABIN_SEARCH_RESPONSE" as const },
+                },
+                "isHost",
+              ]),
               target: "idle",
               actions: "clearCaptainCabinSearchStatus",
             },
@@ -1803,7 +1809,15 @@ export const gameMachine = setup({
         floggingAction: {
           on: {
             CANCEL_REMOVAL_REQUEST: {
-              guard: "isHost",
+              guard: or([
+                {
+                  type: "isAsker",
+                  params: {
+                    response: "FLOGGING_CONFIRMATION_RESPONSE" as const,
+                  },
+                },
+                "isHost",
+              ]),
               target: "idle",
               actions: "clearFloggingStatus",
             },
@@ -1922,7 +1936,13 @@ export const gameMachine = setup({
         feedTheKraken: {
           on: {
             CANCEL_REMOVAL_REQUEST: {
-              guard: "isHost",
+              guard: or([
+                {
+                  type: "isAsker",
+                  params: { response: "FEED_THE_KRAKEN_RESPONSE" as const },
+                },
+                "isHost",
+              ]),
               target: "idle",
               actions: "cancelFeedTheKraken",
             },
@@ -1958,7 +1978,13 @@ export const gameMachine = setup({
         offWithTongueAction: {
           on: {
             CANCEL_REMOVAL_REQUEST: {
-              guard: "isHost",
+              guard: or([
+                {
+                  type: "isAsker",
+                  params: { response: "OFF_WITH_TONGUE_RESPONSE" as const },
+                },
+                "isHost",
+              ]),
               target: "idle",
               actions: "clearOffWithTongueStatus",
             },

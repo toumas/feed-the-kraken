@@ -29,14 +29,15 @@
  * eliminated player "cannot perform actions" (GameView.tsx:116); "The captain
  * cannot feed themselves to the Kraken".
  *
- * For every open request, only the asked player's answer or the host's
- * cancel closes it: yes carries the action out; no, or the host's cancel,
- * leaves everything as it was and uses nothing up (party/machine/prompts.ts
- * "Only the player a prompt asked may answer it"; the tests that deny each
- * action; Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-18: the host
- * can call off a waiting request, so a player who never answers cannot stop
- * the game). The host is seat 0, or after they leave the next seat at the
- * table.
+ * For every open request, only the asked player's answer, the asker's
+ * cancel or the host's cancel closes it: yes carries the action out; no, or
+ * a cancel, leaves everything as it was and uses nothing up
+ * (party/machine/prompts.ts "Only the player a prompt asked may answer it";
+ * the tests that deny each action; Decision by Tuomas Ukkola, GitHub
+ * tuk-solita, 2026-12-18: the host can call off a waiting request, so a
+ * player who never answers cannot stop the game, and the asker can cancel
+ * their own wait). The host is seat 0, or after they leave the next seat at
+ * the table.
  *
  * For every yes, Feed the Kraken eliminates the target, and its result names
  * the target and says the Cult won exactly when the target is the Cult
@@ -58,13 +59,14 @@
  * flogging card's allowed pair, the open request and the uses. It reads only
  * the history: six seats on a manual deal with the Cult Leader on any seat,
  * requests from any seat to any seat or to a seat nobody holds, answers from
- * the asked player or anyone else, cancels from the host or anyone else,
+ * the asked player or anyone else, cancels from the asker, the host or
+ * anyone else,
  * Denial of Command, players leaving, and Back to Lobby. Math.random follows
  * draws in the history, so the flogging card varies; it is checked as an
  * allowed pair, never as one answer.
  *
- * Limits: the asker cannot withdraw a request, and Back to Lobby still waits
- * for it to close: the host cancels it first. Back to Lobby is tried only
+ * Limits: Back to Lobby still waits for an open request to close: the host
+ * cancels it first. Back to Lobby is tried only
  * while all six players are at the table. No conversion happens, so no seat
  * is a converted Cultist. GameServer's sockets are not driven.
  */
@@ -323,9 +325,11 @@ function predict(h: History): Expected {
           }
         }
       } else if (s.kind === "cancel") {
-        // The host is whoever sits first at the table.
-        if (open && s.by === roster.find((p) => present.has(p))) {
-          reach("cancel");
+        // The host is whoever sits first at the table; the asker can cancel
+        // their own request.
+        const host = roster.find((p) => present.has(p));
+        if (open && (s.by === host || s.by === open.by)) {
+          reach(s.by === host ? "cancel" : "askerCancel");
           result = [open.action, null];
           open = null;
         } else if (open) reach("guestCancel");
@@ -620,10 +624,20 @@ const cases: Record<string, History> = {
     ask("feed", 1, 2),
     yes("feed"),
   ]),
-  // Nobody but the host can call a request off, not even the asker.
-  guestCancel: base([
+  // The asker withdraws each kind of request; nothing is used up.
+  askerCancel: base([
     ask("feed", 1, 2),
     { kind: "cancel", by: 1 },
+    ask("flog", 3, 2),
+    { kind: "cancel", by: 3 },
+    ask("tongue", 4, 5),
+    { kind: "cancel", by: 4 },
+    ask("tongue", 4, 5),
+    yes("tongue"),
+  ]),
+  // Nobody but the asker and the host can call a request off.
+  guestCancel: base([
+    ask("feed", 1, 2),
     { kind: "cancel", by: 2 },
     { kind: "cancel", by: 3 },
     yes("feed"),
@@ -659,8 +673,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "answer",
-    "For every open removal request, only the asked player's answer or the host's cancel closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, or the host's cancel, leaves everything as it was and uses nothing up.",
-    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, and the host can call off a waiting request; ` +
+    "For every open removal request, only the asked player's answer, the asker's cancel or the host's cancel closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, or a cancel, leaves everything as it was and uses nothing up.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, the host can call off a waiting request, and the asker can cancel their own; ` +
       PROMPT_AUTHORITY,
     "feed",
     ["feedTheKraken", ["p1", "p2"], null, null],
@@ -697,12 +711,14 @@ for (const [field, statement, authority, constructed, wrong] of [
       "party/machine/gameMachine.ts#executeFeedTheKraken",
       "party/machine/gameMachine.ts#cultWon",
       "party/machine/prompts.ts#isPromptedPlayer",
+      "party/machine/prompts.ts#isAsker",
+      "party/machine/gameMachine.ts#isHost",
     ],
     law: {
       statement,
       authority,
       limits:
-        "Six seats on a manual deal and no conversion. The asker cannot withdraw a request, and Back to Lobby still waits for it to close: the host cancels it first. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
+        "Six seats on a manual deal and no conversion. Back to Lobby still waits for an open request to close: the host cancels it first. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (h) => reached(h),

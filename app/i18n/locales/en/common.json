@@ -131,6 +131,7 @@
     }
   },
   "actions": {
+    "cancelRequest": "Cancel Request",
     "confirm": "Confirm",
     "cancel": "Cancel",
     "continue": "Continue",

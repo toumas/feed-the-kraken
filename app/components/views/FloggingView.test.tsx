@@ -15,6 +15,7 @@ let mockError: string | null = "Test error message";
 let mockFloggingReveal: object | null = null;
 const mockSetError = vi.fn();
 const mockHandleFloggingRequest = vi.fn();
+const mockCancelRemovalRequest = vi.fn();
 
 // Mock the useGame hook
 vi.mock("../../context/GameContext", () => ({
@@ -22,6 +23,7 @@ vi.mock("../../context/GameContext", () => ({
     lobby: mockLobby,
     myPlayerId: "player1",
     handleFloggingRequest: mockHandleFloggingRequest,
+    cancelRemovalRequest: mockCancelRemovalRequest,
     error: mockError,
     setError: mockSetError,
     floggingReveal: mockFloggingReveal,
@@ -36,6 +38,22 @@ vi.mock("../../i18n/client", () => ({
 }));
 
 describe("FloggingView", () => {
+  it("lets the asker cancel the wait for an answer", () => {
+    mockLobby = {
+      ...mockLobby,
+      floggingStatus: {
+        initiatorId: "player1",
+        targetPlayerId: "player2",
+        state: "PENDING",
+      },
+    };
+    const onDismiss = vi.fn();
+    render(<FloggingView onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByText("actions.cancelRequest"));
+    expect(mockCancelRemovalRequest).toHaveBeenCalled();
+    expect(onDismiss).toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     mockSetError.mockClear();
     mockHandleFloggingRequest.mockClear();

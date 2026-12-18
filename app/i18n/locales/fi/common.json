@@ -131,6 +131,7 @@
     }
   },
   "actions": {
+    "cancelRequest": "Peru pyyntö",
     "confirm": "Vahvista",
     "cancel": "Peruuta",
     "continue": "Jatka",

@@ -7,10 +7,17 @@ import { useT } from "../../i18n/client";
 import { GameHeader } from "../GameHeader";
 import { InlineError } from "../InlineError";
 import { PlayerSelectionList } from "../PlayerSelectionList";
+import { WaitingOverlay } from "../WaitingOverlay";
 
 export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
-  const { lobby, myPlayerId, handleOffWithTongueRequest, error, setError } =
-    useGame();
+  const {
+    lobby,
+    myPlayerId,
+    handleOffWithTongueRequest,
+    cancelRemovalRequest,
+    error,
+    setError,
+  } = useGame();
   const { t } = useT("common");
   const isPending = lobby?.offWithTongueStatus?.state === "PENDING";
 
@@ -77,19 +84,17 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
           </div>
         </div>
 
-        {/* Pending State Overlay */}
         {isPending && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm animate-in fade-in duration-300">
-            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-8 animate-in zoom-in-95 duration-300 flex flex-col items-center mx-4">
-              <div className="w-16 h-16 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mb-6" />
-              <h2 className="text-xl font-bold text-white mb-2">
-                {t("offWithTongue.waitingConfirmation")}
-              </h2>
-              <p className="text-slate-400 text-center">
-                {t("offWithTongue.waitingConfirmationDesc")}
-              </p>
-            </div>
-          </div>
+          <WaitingOverlay
+            title={t("offWithTongue.waitingConfirmation")}
+            description={t("offWithTongue.waitingConfirmationDesc")}
+            spinner="border-amber-500"
+            cancelLabel={t("actions.cancelRequest")}
+            onCancel={() => {
+              cancelRemovalRequest();
+              onDismiss();
+            }}
+          />
         )}
       </main>
     </div>

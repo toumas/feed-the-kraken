@@ -7,6 +7,7 @@ import { useT } from "../../i18n/client";
 import { GameHeader } from "../GameHeader";
 import { InlineError } from "../InlineError";
 import { PlayerSelectionList } from "../PlayerSelectionList";
+import { WaitingOverlay } from "../WaitingOverlay";
 
 export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
   const {
@@ -17,6 +18,7 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
     feedTheKrakenResult,
     error,
     setError,
+    cancelRemovalRequest,
   } = useGame();
   const { t } = useT("common");
   const [isPending, setIsPending] = useState(false);
@@ -96,19 +98,17 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
           </div>
         </div>
 
-        {/* Pending State Overlay */}
         {isPending && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm animate-in fade-in duration-300">
-            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-8 animate-in zoom-in-95 duration-300 flex flex-col items-center mx-4">
-              <div className="w-16 h-16 border-4 border-red-500 border-t-transparent rounded-full animate-spin mb-6" />
-              <h2 className="text-xl font-bold text-white mb-2">
-                {t("feedTheKraken.waitingConfirmation")}
-              </h2>
-              <p className="text-slate-400 text-center">
-                {t("feedTheKraken.waitingConfirmationDesc")}
-              </p>
-            </div>
-          </div>
+          <WaitingOverlay
+            title={t("feedTheKraken.waitingConfirmation")}
+            description={t("feedTheKraken.waitingConfirmationDesc")}
+            spinner="border-red-500"
+            cancelLabel={t("actions.cancelRequest")}
+            onCancel={() => {
+              cancelRemovalRequest();
+              onDismiss();
+            }}
+          />
         )}
       </main>
     </div>

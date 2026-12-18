@@ -448,7 +448,7 @@ for (const [law, statement, authority] of [
       "party/machine/gameMachine.ts#cabinSearchNotAtLimit",
       "party/machine/gameMachine.ts#isConfirmed",
       "party/machine/gameMachine.ts#isHost",
-      "party/machine/gameMachine.ts#isSearcher",
+      "party/machine/prompts.ts#isAsker",
       "party/machine/prompts.ts#isPromptedPlayer",
     ],
     law: {
