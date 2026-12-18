@@ -685,7 +685,7 @@ for (const [field, statement, authority, constructed, wrong] of [
   oracleProperty<History, Expected>({
     id: law,
     owns: [
-      "party/machine/gameMachine.ts#canAskForRemoval",
+      "party/machine/gameMachine.ts#canAsk",
       "party/machine/gameMachine.ts#floggingNotUsed",
       "party/machine/gameMachine.ts#feedTheKrakenNotAtLimit",
       "party/machine/gameMachine.ts#offWithTongueNotUsed",

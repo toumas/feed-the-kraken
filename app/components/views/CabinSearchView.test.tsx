@@ -136,6 +136,29 @@ describe("CabinSearchView", () => {
     expect(screen.getByText("Player 2")).toBeDefined();
   });
 
+  it("lets the searcher cancel the wait for an answer", () => {
+    const cancelRemovalRequest = vi.fn();
+    const onDismiss = vi.fn();
+    mockUseGame.mockReturnValue({
+      ...defaultContext,
+      lobby: {
+        ...defaultLobby,
+        captainCabinSearchStatus: {
+          searcherId: "p1",
+          targetPlayerId: "p2",
+          state: "PENDING",
+        },
+      },
+      cancelRemovalRequest,
+    });
+
+    render(<CabinSearchView onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByText("cabinSearch.cancelSearch"));
+
+    expect(cancelRemovalRequest).toHaveBeenCalled();
+    expect(onDismiss).toHaveBeenCalled();
+  });
+
   it("clears error when initiating a new search after a previous error", () => {
     const setError = vi.fn();
     mockUseGame.mockReturnValue({

@@ -244,7 +244,8 @@ export function useGameHandlers(config: GameHandlersConfig) {
     [sendMessage, myPlayerId],
   );
 
-  // The host calls off whichever removal request is waiting for an answer.
+  // The host calls off whichever request is waiting for an answer: a removal
+  // or the Captain's Cabin Search.
   const cancelRemovalRequest = useCallback(() => {
     sendMessage({ type: "CANCEL_REMOVAL_REQUEST", playerId: myPlayerId });
   }, [sendMessage, myPlayerId]);

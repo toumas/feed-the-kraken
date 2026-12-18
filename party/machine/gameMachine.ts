@@ -9,7 +9,7 @@
  * above the setup, which narrows events before calling them.
  */
 
-import { and, assign, setup } from "xstate";
+import { and, assign, or, setup } from "xstate";
 import { QUIZ_QUESTIONS } from "@/app/data/quiz";
 import { isEligibleConversionTarget } from "@/app/utils/conversion-targets";
 import {
@@ -29,6 +29,7 @@ import { isPromptedPlayer } from "./prompts";
 import type {
   CabinRole,
   CabinSearchStatus,
+  CaptainCabinSearchStatus,
   ConversionRound,
   ConversionStatus,
   FeedTheKrakenStatus,
@@ -266,15 +267,12 @@ function scoreQuiz(
 }
 
 /**
- * Whether a removal request asks someone who can answer it: the asker and the
- * target are two different players still in the game, and the target of Off
- * with the Tongue still has a tongue. A request to anyone else would wait
- * for an answer that never comes, or spend the action on nobody.
+ * Whether a request asks someone who can answer it: the asker and the target
+ * are two different players still in the game, and the target of Off with the
+ * Tongue still has a tongue. A request to anyone else would wait for an
+ * answer that never comes, or spend the action on nobody.
  */
-function canAskForRemoval(
-  { players }: GameContext,
-  event: RemovalRequest,
-): boolean {
+function canAsk({ players }: GameContext, event: TargetedRequest): boolean {
   const inGame = (p: Player) => !p.isEliminated;
   const asker = players.find((p) => p.id === event.playerId);
   const target = players.find((p) => p.id === event.targetPlayerId);
@@ -305,6 +303,47 @@ type RemovalRequest = Extract<
       | "OFF_WITH_TONGUE_REQUEST";
   }
 >;
+type CabinSearchRequest = Extract<GameEvent, { type: "CABIN_SEARCH_REQUEST" }>;
+/** A request that waits for one other player's answer. */
+type TargetedRequest = RemovalRequest | CabinSearchRequest;
+
+/** The Captain's Cabin Search the target is asked to allow. */
+function askCabinSearch({
+  playerId,
+  targetPlayerId,
+}: CabinSearchRequest): CaptainCabinSearchStatus {
+  return { searcherId: playerId, targetPlayerId, state: "PENDING" };
+}
+
+/**
+ * Shows the searcher the target's role and original role, makes the target
+ * unconvertible, and uses one search.
+ */
+function completeCabinSearch(
+  {
+    players,
+    assignments = {},
+    originalRoles = {},
+    cabinSearchCount,
+  }: GameContext,
+  status: CaptainCabinSearchStatus,
+): Partial<GameContext> {
+  const target = status.targetPlayerId;
+  return {
+    captainCabinSearchStatus: {
+      ...status,
+      state: "COMPLETED",
+      result: {
+        role: assignments[target],
+        originalRole: originalRoles[target],
+      },
+    },
+    cabinSearchCount: cabinSearchCount + 1,
+    players: players.map((p) =>
+      p.id === target ? { ...p, isUnconvertible: true } : p,
+    ),
+  };
+}
 
 /** The open request the target is asked to answer. */
 function askForRemoval({ playerId, targetPlayerId }: RemovalRequest) {
@@ -705,9 +744,8 @@ export const gameMachine = setup({
         context,
         "initiatorId" in event ? event.initiatorId : event.playerId,
       ),
-    // Only removal requests carry this guard.
-    canAskForRemoval: ({ context, event }) =>
-      canAskForRemoval(context, event as RemovalRequest),
+    // Only requests that wait for another player's answer carry this guard.
+    canAsk: ({ context, event }) => canAsk(context, event as TargetedRequest),
     conversionNotAtLimit: ({ context }) => (context.conversionCount || 0) < 3,
     feedTheKrakenNotAtLimit: ({ context }) =>
       (context.feedTheKrakenCount || 0) < 2,
@@ -719,6 +757,11 @@ export const gameMachine = setup({
       return remaining.length === 0;
     },
     isPromptedPlayer: ({ context, event }) => isPromptedPlayer(context, event),
+    // The sender is the player whose Captain's Cabin Search waits. Only the
+    // waiting search asks this, so its status is always there.
+    isSearcher: ({ context, event }) =>
+      (context.captainCabinSearchStatus as CaptainCabinSearchStatus)
+        .searcherId === (event as { playerId?: string }).playerId,
     isConfirmed: ({ event }) =>
       (event as { confirmed?: unknown }).confirmed === true,
     canStartManual: ({ context, event }) => {
@@ -1182,46 +1225,15 @@ export const gameMachine = setup({
     clearConversionStatus: assign({ conversionStatus: undefined }),
 
     // Captain's Cabin Search actions (role reveal)
-    startCaptainCabinSearch: assign(({ event }) => {
-      if (event.type !== "CABIN_SEARCH_REQUEST") return {};
-      // Use the initiator's ID (any player can be captain/searcher)
-      return {
-        captainCabinSearchStatus: {
-          searcherId: event.playerId,
-          targetPlayerId: event.targetPlayerId,
-          state: "PENDING" as const,
-        },
-      };
-    }),
+    startCaptainCabinSearch: assign(({ event }) => ({
+      captainCabinSearchStatus: askCabinSearch(event as CabinSearchRequest),
+    })),
 
-    completeCaptainCabinSearch: assign(({ context }) => {
-      if (!context.captainCabinSearchStatus || !context.assignments) return {};
-      const targetId = context.captainCabinSearchStatus.targetPlayerId;
-      const role = context.assignments[targetId];
-      const originalRole = context.originalRoles?.[targetId];
-      return {
-        captainCabinSearchStatus: {
-          ...context.captainCabinSearchStatus,
-          state: "COMPLETED" as const,
-          result: { role, originalRole },
-        },
-        cabinSearchCount: (context.cabinSearchCount || 0) + 1,
-        // Mark target as unconvertible
-        players: context.players.map((p) =>
-          p.id === targetId ? { ...p, isUnconvertible: true } : p,
-        ),
-      };
-    }),
-
-    cancelCaptainCabinSearch: assign(({ context }) => {
-      if (!context.captainCabinSearchStatus) return {};
-      return {
-        captainCabinSearchStatus: {
-          ...context.captainCabinSearchStatus,
-          state: "CANCELLED" as const,
-        },
-      };
-    }),
+    completeCaptainCabinSearch: assign(({ context }) =>
+      context.captainCabinSearchStatus
+        ? completeCabinSearch(context, context.captainCabinSearchStatus)
+        : {},
+    ),
 
     clearCaptainCabinSearchStatus: assign({
       captainCabinSearchStatus: undefined,
@@ -1680,12 +1692,12 @@ export const gameMachine = setup({
               actions: "startConversion",
             },
             CABIN_SEARCH_REQUEST: {
-              guard: and(["cabinSearchNotAtLimit", "isInGame"]),
+              guard: and(["cabinSearchNotAtLimit", "canAsk"]),
               target: "cabinSearchAction",
               actions: "startCaptainCabinSearch",
             },
             FLOGGING_REQUEST: {
-              guard: and(["floggingNotUsed", "canAskForRemoval"]),
+              guard: and(["floggingNotUsed", "canAsk"]),
               target: "floggingAction",
               actions: "startFlogging",
             },
@@ -1704,12 +1716,12 @@ export const gameMachine = setup({
               actions: "startGunsStash",
             },
             FEED_THE_KRAKEN_REQUEST: {
-              guard: and(["feedTheKrakenNotAtLimit", "canAskForRemoval"]),
+              guard: and(["feedTheKrakenNotAtLimit", "canAsk"]),
               target: "feedTheKraken",
               actions: "startFeedTheKraken",
             },
             OFF_WITH_TONGUE_REQUEST: {
-              guard: and(["offWithTongueNotUsed", "canAskForRemoval"]),
+              guard: and(["offWithTongueNotUsed", "canAsk"]),
               target: "offWithTongueAction",
               actions: "startOffWithTongue",
             },
@@ -1775,12 +1787,16 @@ export const gameMachine = setup({
               {
                 guard: "isPromptedPlayer",
                 target: "idle",
-                actions: [
-                  "cancelCaptainCabinSearch",
-                  "clearCaptainCabinSearchStatus",
-                ],
+                actions: "clearCaptainCabinSearchStatus",
               },
             ],
+            // A no, or the searcher or the host calling it off, uses
+            // nothing up.
+            CANCEL_REMOVAL_REQUEST: {
+              guard: or(["isSearcher", "isHost"]),
+              target: "idle",
+              actions: "clearCaptainCabinSearchStatus",
+            },
           },
         },
 

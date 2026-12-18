@@ -112,11 +112,13 @@ export function GameView({
 
   const roleInfo = getRoleDetails(myRole);
   const me = lobby.players.find((p) => p.id === myPlayerId);
-  // The player a removal request is waiting for, if one is.
+  // The player a removal request or the Captain's Cabin Search is waiting
+  // for, if one is.
   const waitingRequest = [
     lobby.feedTheKrakenStatus,
     lobby.floggingStatus,
     lobby.offWithTongueStatus,
+    lobby.captainCabinSearchStatus,
   ].find((s) => s?.state === "PENDING");
   const waitingFor = lobby.players.find(
     (p) => p.id === waitingRequest?.targetPlayerId,

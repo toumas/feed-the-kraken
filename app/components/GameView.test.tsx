@@ -213,6 +213,30 @@ describe("GameView", () => {
     expect(onCancelRemovalRequest).toHaveBeenCalled();
   });
 
+  it("lets the host call off a cabin search that waits for an answer", () => {
+    const onCancelRemovalRequest = vi.fn();
+    const { floggingStatus: _, ...idle } = waitingLobby("p1");
+    render(
+      <GameView
+        {...defaultProps}
+        lobby={{
+          ...idle,
+          captainCabinSearchStatus: {
+            searcherId: "p1",
+            targetPlayerId: "p2",
+            state: "PENDING",
+          },
+        }}
+        onCancelRemovalRequest={onCancelRemovalRequest}
+      />,
+    );
+    revealRole();
+    fireEvent.click(
+      screen.getByText("Call off the request waiting for Player 2"),
+    );
+    expect(onCancelRemovalRequest).toHaveBeenCalled();
+  });
+
   it("shows the call-off button to nobody but the host", () => {
     render(<GameView {...defaultProps} lobby={waitingLobby("p2")} />);
     revealRole();

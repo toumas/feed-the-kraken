@@ -22,6 +22,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
     lobby,
     myPlayerId,
     handleCabinSearch,
+    cancelRemovalRequest,
     cabinSearchResult,
     clearCabinSearchResult,
     error,
@@ -149,6 +150,16 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
               <p className="text-slate-400 text-center">
                 {t("cabinSearch.waitingConfirmationDesc")}
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelRemovalRequest();
+                  onDismiss();
+                }}
+                className="mt-6 w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-colors"
+              >
+                {t("cabinSearch.cancelSearch")}
+              </button>
             </div>
           </div>
         )}

@@ -199,6 +199,7 @@
     "confirmSearch": "Tarkasta",
     "waitingConfirmation": "Odotetaan vahvistusta",
     "waitingConfirmationDesc": "Henkilöstön jäsenen on sallittava tarkastus...",
+    "cancelSearch": "Peru tarkastus",
     "searchedTitle": "Hytti tarkastettu",
     "searchedDesc": "Napauta 5 kertaa paljastaaksesi roolikortti.",
     "foundCard": "{{name}}",

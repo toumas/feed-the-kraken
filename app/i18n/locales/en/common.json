@@ -199,6 +199,7 @@
     "confirmSearch": "Confirm Search",
     "waitingConfirmation": "Waiting for Confirmation",
     "waitingConfirmationDesc": "The crewmate must allow the search...",
+    "cancelSearch": "Cancel Search",
     "searchedTitle": "Cabin Searched",
     "searchedDesc": "Tap 5 times to reveal the loyalty card.",
     "foundCard": "You found {{name}}'s loyalty card!",
