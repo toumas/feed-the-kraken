@@ -1,0 +1,684 @@
+/**
+ * This oracle owns the Cult's Guns Stash: who must be ready before the Cult
+ * Leader hands out three guns, which allocation counts, what the timer gives
+ * out, how the cover quiz is scored, and what each seat's view of the stash
+ * holds. It owns the guns stash functions in gameMachine and viewFor.
+ *
+ * ```ts
+ * viewFor(sailor, snapshot).context.gunsStashStatus // → the sailor's own question, answer and result; no other seat's
+ * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION", playerId: sailor, distribution: { p1: 1 } }) // → saved allocation unchanged
+ * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION", playerId: leader, distribution: { p1: 5 } }) // → saved allocation unchanged
+ * clock.increment(31_000) // → exactly 3 guns, the Cult Leader's kept, all to seats still in the game
+ * // → no guns when the Cult Leader was eliminated
+ * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_ACTION", playerId: p, answer: rightOption }) // → p marked correct
+ * actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: "p3" }) // → every phone told p3 cancelled
+ * ```
+ *
+ * Why does every seat answer a quiz? So that nobody at the table can tell
+ * whose phone is busy handing out guns. The Cult Leader gets a question too
+ * and never answers it, so once the others have answered, a list of every
+ * question and answer names the Cult Leader, and so does a shared list of
+ * correct answers that never contains them.
+ *
+ * Three parts decide the stash: the ready list, the saved allocation, and the
+ * answers. The ready list starts with whoever started the stash; the
+ * allocation begins once it holds every seat still in the game. The saved
+ * allocation changes only on a legal allocation from the Cult Leader. When
+ * the timer ends, the saved allocation is kept and topped up to three.
+ *
+ * For every seat and every moment, that seat's view of the stash holds its
+ * own quiz question, answer and result and no other seat's; the rest of the
+ * stash is the same for every seat (party/visibility.ts: a role appears in a
+ * view only when the rules let that player know it). For every stash, an
+ * allocation is saved only when the Cult Leader sends whole counts of at
+ * least zero, at most three in total, to seats still in the game; anything
+ * else leaves the saved one ("Distribute 3 guns total.", and only the Cult
+ * Leader's screen offers it). When the timer ends with the Cult Leader in
+ * the game, exactly three guns go out, each saved gun where it was saved and
+ * the rest to any seats still in the game; with the Cult Leader eliminated,
+ * nobody gets a gun (cult_guns_stash.test.ts:323, gameMachine's stated
+ * requirement). The result marks correct exactly the seats whose last answer
+ * is the right option of their own question (the results screen's card).
+ * The allocation starts as soon as every seat still in the game is ready and
+ * not before, and a completed stash cannot start again until Back to Lobby,
+ * while a cancelled one can (cult_guns_stash.test.ts:445). Every phone's
+ * countdown ends 30 seconds after the allocation begins, and after a cancel
+ * every phone is told who cancelled (types.ts endTime, the cancel dialog).
+ *
+ * The model reads only the plan: six seats on a manual deal with the Cult
+ * Leader on any seat, up to two seats eliminated before the stash, Ready
+ * taps from any seat, allocations from any seat with counts from -1 to 3,
+ * a fraction, an eliminated seat and a seat that does not exist, right and
+ * wrong answers, and a cancel in either phase. Math.random follows draws in
+ * the history, so the questions and the top-up vary; the top-up is checked
+ * as an allowed set, never as one answer. Views are judged as JSON, as a
+ * client receives them.
+ *
+ * Limits: no player goes offline during the stash; whether an offline seat
+ * must be ready is not decided. GameServer's sockets are not driven. The
+ * countdown is checked at the default 30 seconds, not a configured length.
+ */
+import { type Observation, oracleProperty } from "@tanstack/oracles";
+import * as fc from "fast-check";
+import { vi } from "vitest";
+import { QUIZ_QUESTIONS } from "../../app/data/quiz";
+import type { GunsStashStatus, Role } from "../machine/types";
+import { viewFor } from "../visibility";
+import { calibration, check, decision, histories, id, voyage } from "./voyage";
+
+const SEATS = 6;
+const GHOST = "p9";
+// Six seats deal three Sailors, two Pirates and the Cult Leader.
+const deck: Role[] = [
+  "CULT_LEADER",
+  "PIRATE",
+  "PIRATE",
+  "SAILOR",
+  "SAILOR",
+  "SAILOR",
+];
+const counts = [-1, 0, 1, 2, 3, 1.5] as const;
+
+type Move =
+  | { kind: "allocate"; seat: number; guns: Array<[number, number]> }
+  | { kind: "answer"; seat: number; right: boolean };
+type History = {
+  leader: number;
+  out: number[];
+  starter: number;
+  readies: number[];
+  fill: boolean;
+  moves: Move[];
+  cancel: { phase: 0 | 1; seat: number } | null;
+  lobby: boolean;
+  draws: number[];
+};
+
+const seat = fc.integer({ min: 0, max: SEATS - 1 });
+const arbitrary: fc.Arbitrary<History> = fc.record({
+  leader: seat,
+  out: fc.uniqueArray(seat, { maxLength: 2 }),
+  starter: seat,
+  readies: fc.array(seat, { maxLength: 8 }),
+  fill: fc.boolean(),
+  moves: fc.array(
+    fc.oneof(
+      fc.record({
+        kind: fc.constant("allocate" as const),
+        seat,
+        // Target SEATS is a seat that does not exist.
+        guns: fc.array(
+          fc.tuple(
+            fc.integer({ min: 0, max: SEATS }),
+            fc.constantFrom(...counts),
+          ),
+          { maxLength: 3 },
+        ),
+      }),
+      fc.record({
+        kind: fc.constant("answer" as const),
+        seat,
+        right: fc.boolean(),
+      }),
+    ),
+    { maxLength: 8 },
+  ),
+  cancel: fc.option(
+    fc.record({ phase: fc.constantFrom(0 as const, 1 as const), seat }),
+    { nil: null },
+  ),
+  lobby: fc.boolean(),
+  draws: fc.array(fc.integer({ min: 0, max: 99 }), {
+    minLength: 1,
+    maxLength: 8,
+  }),
+});
+
+const target = (n: number) => (n === SEATS ? GHOST : id(n));
+const allocation = (guns: Array<[number, number]>) =>
+  Object.fromEntries(guns.map(([to, n]) => [target(to), n]));
+const total = (d: Record<string, number>) =>
+  Object.values(d).reduce((sum, n) => sum + n, 0);
+
+// Reduce a history to the events the driver sends, using the plan alone.
+// An eliminated seat cannot start the stash, so the next seat in the game
+// starts it. The cancel is sent by a seat still in the game.
+function plan(h: History) {
+  const leader = id(h.leader);
+  const active = [...Array(SEATS).keys()]
+    .filter((s) => !h.out.includes(s))
+    .map(id);
+  const starter =
+    active.find((p) => Number(p.slice(1)) >= h.starter) ?? active[0];
+  const canceller = (s: number) => (active.includes(id(s)) ? id(s) : active[0]);
+  return {
+    leader,
+    leaderOut: h.out.includes(h.leader),
+    active,
+    starter,
+    cancel: h.cancel && { ...h.cancel, by: canceller(h.cancel.seat) },
+  };
+}
+
+type Phase = [string | undefined, string, string[], boolean];
+type Seen = [string, string[], string[], string[] | null, boolean];
+type Expected = {
+  phase: Phase[];
+  saved: Array<Record<string, number> | undefined>;
+  result: Array<{
+    saved: Record<string, number>;
+    leaderOut: boolean;
+    active: string[];
+  }>;
+  correct: string[][];
+  view: Seen[];
+  record: unknown[];
+};
+
+// The model: the ready list, the saved allocation and the last answers,
+// advanced by the plan's events alone.
+function predict(h: History): Expected {
+  const { leader, leaderOut, active, starter, cancel } = plan(h);
+  const e: Expected = {
+    phase: [],
+    saved: [],
+    result: [],
+    correct: [],
+    view: [],
+    record: [],
+  };
+  const ready = new Set([starter]);
+  // Each seat once, as the ready list is sent.
+  const readyList = () => active.filter((p) => ready.has(p));
+  const allReady = () => active.every((p) => ready.has(p));
+  const answers = new Map<string, boolean>();
+  // Every seat's view of an open stash: before the allocation nobody has a
+  // question; during it each seat still in the game has its own.
+  const views = (correct: string[] | null, open = true) => {
+    for (const p of [...Array(SEATS).keys()].map(id))
+      e.view.push([
+        p,
+        open && active.includes(p) ? [p] : [],
+        open && answers.has(p) ? [p] : [],
+        correct && (correct.includes(p) ? [p] : []),
+        true,
+      ]);
+  };
+  // The public record: the countdown when the allocation begins, and who
+  // cancelled when a stash is cancelled.
+  const mark = (entry: Phase, by = "") => {
+    e.phase.push(entry);
+    if (entry[0] === "WAITING_FOR_PLAYERS") views(null, false);
+    if (entry[0] === "DISTRIBUTION") {
+      views(null);
+      e.record.push(["countdown", 30_000, true]);
+    }
+    if (entry[0] === "CANCELLED")
+      e.record.push(["cancelled", `actions.cancelledByPlayer|name:${by}`]);
+  };
+  let phase = "waiting";
+  const step = () =>
+    mark([
+      phase === "waiting" ? "WAITING_FOR_PLAYERS" : "DISTRIBUTION",
+      phase,
+      readyList(),
+      false,
+    ]);
+  step();
+  const tap = (p: string) => {
+    ready.add(p);
+    if (allReady()) phase = "distribution";
+    step();
+  };
+  for (const s of h.readies) {
+    if (phase !== "waiting") break;
+    tap(id(s));
+  }
+  let saved: Record<string, number> | undefined;
+  const end = (state: "COMPLETED" | "CANCELLED") => {
+    mark([state, "idle", readyList(), state === "COMPLETED"], cancel?.by);
+    // A completed stash cannot start again in this game; after Back to
+    // Lobby, or after a cancel, it starts with only the starter ready.
+    if (h.lobby || state === "CANCELLED")
+      mark(["WAITING_FOR_PLAYERS", "waiting", [starter], false]);
+    else mark(["COMPLETED", "idle", readyList(), true]);
+  };
+  if (cancel?.phase === 0 && phase === "waiting") {
+    mark(["CANCELLED", "idle", readyList(), false], cancel.by);
+    mark(["WAITING_FOR_PLAYERS", "waiting", [starter], false]);
+    return e;
+  }
+  if (h.fill) for (const p of active) if (!ready.has(p)) tap(p);
+  if (phase !== "distribution") {
+    // Without everyone ready the stash waits; the driver cancels it.
+    mark(["CANCELLED", "idle", readyList(), false], active[0]);
+    mark(["WAITING_FOR_PLAYERS", "waiting", [starter], false]);
+    return e;
+  }
+  for (const m of h.moves) {
+    if (m.kind === "allocate") {
+      const d = allocation(m.guns);
+      const legal =
+        id(m.seat) === leader &&
+        total(d) <= 3 &&
+        Object.entries(d).every(
+          ([to, n]) => active.includes(to) && Number.isInteger(n) && n >= 0,
+        );
+      if (legal) saved = d;
+      e.saved.push(saved);
+    } else answers.set(id(m.seat), m.right);
+    views(null);
+  }
+  if (cancel) {
+    end("CANCELLED");
+    return e;
+  }
+  const correct = active.filter((p) => answers.get(p) === true).sort();
+  e.result.push({ saved: saved ?? {}, leaderOut, active });
+  e.correct.push(correct);
+  views(correct);
+  end("COMPLETED");
+  return e;
+}
+
+// What a result breaks of the timer's law: the allowed set is every final
+// allocation that keeps the saved guns and gives exactly three, all to
+// seats still in the game, or none when the Cult Leader is out.
+function broken(
+  final: unknown,
+  { saved, leaderOut, active }: Expected["result"][number],
+) {
+  const d = (final ?? {}) as Record<string, number>;
+  const given = Object.entries(d).filter(([, n]) => n !== 0);
+  const problems: string[] = [];
+  if (given.some(([, n]) => !Number.isInteger(n) || n < 0))
+    problems.push("a count that is not a whole number of zero or more");
+  if (leaderOut) {
+    if (given.length) problems.push("guns given with the Cult Leader out");
+    return problems;
+  }
+  if (total(d) !== 3) problems.push(`${total(d)} guns given, not 3`);
+  if (given.some(([p]) => !active.includes(p)))
+    problems.push("a gun given to a seat not in the game");
+  if (Object.entries(saved).some(([p, n]) => (d[p] ?? 0) < n))
+    problems.push("a saved gun was moved");
+  return problems;
+}
+
+const base: History = {
+  leader: 2,
+  out: [],
+  starter: 0,
+  readies: [],
+  fill: true,
+  moves: [],
+  cancel: null,
+  lobby: false,
+  draws: [0, 37, 74, 11, 48, 85],
+};
+const by = (seat: number, guns: Array<[number, number]>): Move => ({
+  kind: "allocate",
+  seat,
+  guns,
+});
+const cases: Record<string, History> = {
+  legal: {
+    ...base,
+    moves: [
+      by(2, [
+        [0, 1],
+        [4, 2],
+      ]),
+    ],
+  },
+  partial: { ...base, moves: [by(2, [[3, 1]])] },
+  outsider: { ...base, moves: [by(3, [[3, 1]])] },
+  overflow: {
+    ...base,
+    moves: [
+      by(2, [
+        [0, 3],
+        [1, 2],
+      ]),
+    ],
+  },
+  negative: { ...base, moves: [by(2, [[0, -1]])] },
+  fraction: { ...base, moves: [by(2, [[0, 1.5]])] },
+  ghost: { ...base, moves: [by(2, [[SEATS, 2]])] },
+  eliminatedTarget: { ...base, out: [5], moves: [by(2, [[5, 3]])] },
+  leaderOut: { ...base, out: [2], moves: [by(2, [[0, 3]])] },
+  rightAnswer: {
+    ...base,
+    moves: [
+      { kind: "answer", seat: 0, right: true },
+      { kind: "answer", seat: 1, right: false },
+    ],
+  },
+  changedAnswer: {
+    ...base,
+    moves: [
+      { kind: "answer", seat: 4, right: false },
+      { kind: "answer", seat: 4, right: true },
+    ],
+  },
+  waiting: { ...base, readies: [1, 1], fill: false },
+  eliminatedReady: { ...base, out: [3], readies: [3, 1, 2, 4, 5] },
+  cancelWaiting: { ...base, readies: [1], cancel: { phase: 0, seat: 4 } },
+  cancelAllocation: {
+    ...base,
+    moves: [by(2, [[0, 3]])],
+    cancel: { phase: 1, seat: 1 },
+  },
+  again: { ...base, moves: [by(2, [[1, 3]])] },
+  lobby: { ...base, lobby: true },
+};
+
+function reached(h: History) {
+  const { leader, leaderOut, active, cancel } = plan(h);
+  const r = new Set<string>();
+  const e = predict(h);
+  const started = e.phase.some(([state]) => state === "DISTRIBUTION");
+  if (h.readies.some((s, i) => h.readies.indexOf(s) !== i)) r.add("waiting");
+  if (!h.fill && !started) r.add("waiting");
+  if (h.readies.some((s) => h.out.includes(s))) r.add("eliminatedReady");
+  if (cancel?.phase === 0 && !started) r.add("cancelWaiting");
+  if (!started) return r;
+  if (cancel) r.add("cancelAllocation");
+  else {
+    r.add(h.lobby ? "lobby" : "again");
+    if (leaderOut) r.add("leaderOut");
+    const last = e.result[0]?.saved ?? {};
+    if (!leaderOut && total(last) < 3) r.add("partial");
+  }
+  const said = new Map<string, boolean>();
+  for (const m of h.moves) {
+    if (m.kind === "answer") {
+      const p = id(m.seat);
+      if (said.has(p) && said.get(p) !== m.right) r.add("changedAnswer");
+      if (m.right && active.includes(p)) r.add("rightAnswer");
+      said.set(p, m.right);
+      continue;
+    }
+    const d = allocation(m.guns);
+    if (id(m.seat) !== leader) r.add("outsider");
+    else if (total(d) > 3) r.add("overflow");
+    else if (Object.values(d).some((n) => n < 0)) r.add("negative");
+    else if (Object.values(d).some((n) => !Number.isInteger(n)))
+      r.add("fraction");
+    else if (GHOST in d) r.add("ghost");
+    else if (Object.keys(d).some((p) => !active.includes(p)))
+      r.add("eliminatedTarget");
+    else r.add("legal");
+  }
+  return r;
+}
+
+type Actor = Parameters<Parameters<typeof voyage>[3]>[0];
+// Every stash field but a seat's own quiz entries, as JSON.
+function shared(status: GunsStashStatus | undefined) {
+  if (!status) return "none";
+  const {
+    playerQuestions: _q,
+    playerAnswers: _a,
+    results: _r,
+    ...rest
+  } = status;
+  return JSON.stringify(rest);
+}
+
+function play(
+  h: History,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  const { active, starter, cancel } = plan(h);
+  voyage(
+    SEATS,
+    true,
+    observe,
+    (actor: Actor, clock) => {
+      const deal = () => {
+        const roles = [...deck];
+        [roles[0], roles[h.leader]] = [roles[h.leader], roles[0]];
+        roles.forEach((role, i) => {
+          actor.send({ type: "SELECT_ROLE", playerId: id(i), role });
+          actor.send({ type: "CONFIRM_ROLE", playerId: id(i) });
+        });
+      };
+      deal();
+      let draw = 0;
+      vi.mocked(Math.random).mockImplementation(
+        () => h.draws[draw++ % h.draws.length] / 100,
+      );
+      for (const s of h.out)
+        actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(s) });
+      const stash = () => actor.getSnapshot().context.gunsStashStatus;
+      const phase = () => {
+        const snap = actor.getSnapshot();
+        const name = snap.matches({ playing: { gunsStash: "waiting" } })
+          ? "waiting"
+          : snap.matches({ playing: { gunsStash: "distribution" } })
+            ? "distribution"
+            : snap.matches({ playing: "idle" })
+              ? "idle"
+              : JSON.stringify(snap.value);
+        const status = stash();
+        observe("phase", [
+          status?.state,
+          name,
+          (status?.readyPlayers ?? []).filter((p) => active.includes(p)).sort(),
+          snap.context.isGunsStashUsed,
+        ]);
+        if (
+          status?.state === "WAITING_FOR_PLAYERS" ||
+          status?.state === "DISTRIBUTION"
+        )
+          views();
+        // The countdown runs from when the last Ready landed.
+        if (status?.state === "DISTRIBUTION")
+          observe("record", [
+            "countdown",
+            (status.endTime ?? Number.NaN) - (status.startTime ?? Number.NaN),
+            (status.startTime ?? 0) >= opened &&
+              (status.startTime ?? 0) <= Date.now(),
+          ]);
+        if (status?.state === "CANCELLED")
+          observe("record", ["cancelled", status.cancellationReason]);
+      };
+      // What each seat's phone receives, judged as JSON.
+      const views = () => {
+        const snap = actor.getSnapshot();
+        const server = shared(snap.context.gunsStashStatus);
+        for (let i = 0; i < SEATS; i++) {
+          const view = JSON.parse(JSON.stringify(viewFor(id(i), snap)));
+          const status = view.context.gunsStashStatus as
+            | GunsStashStatus
+            | undefined;
+          observe("view", [
+            id(i),
+            Object.keys(status?.playerQuestions ?? {}).sort(),
+            Object.keys(status?.playerAnswers ?? {}).sort(),
+            status?.results ? [...status.results.correctAnswers].sort() : null,
+            shared(status) === server,
+          ]);
+        }
+      };
+      let opened = 0;
+      const start = () => {
+        opened = Date.now();
+        actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: starter });
+        phase();
+      };
+      const finish = () => {
+        if (h.lobby) {
+          actor.send({ type: "BACK_TO_LOBBY", playerId: id(0) });
+          actor.send({ type: "START_GAME", playerId: id(0) });
+          deal();
+        }
+        start();
+      };
+      const stop = (by: string) => {
+        actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: by });
+        phase();
+      };
+      start();
+      for (const s of h.readies) {
+        if (!actor.getSnapshot().matches({ playing: { gunsStash: "waiting" } }))
+          break;
+        actor.send({
+          type: "CONFIRM_CULT_GUNS_STASH_READY",
+          playerId: id(s),
+        });
+        phase();
+      }
+      if (cancel?.phase === 0 && stash()?.state === "WAITING_FOR_PLAYERS") {
+        stop(cancel.by);
+        start();
+        return;
+      }
+      if (h.fill)
+        for (const p of active)
+          if (!stash()?.readyPlayers.includes(p)) {
+            actor.send({
+              type: "CONFIRM_CULT_GUNS_STASH_READY",
+              playerId: p,
+            });
+            phase();
+          }
+      if (stash()?.state !== "DISTRIBUTION") {
+        stop(active[0]);
+        start();
+        return;
+      }
+      for (const m of h.moves) {
+        const playerId = id(m.seat);
+        if (m.kind === "allocate") {
+          actor.send({
+            type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
+            playerId,
+            distribution: allocation(m.guns),
+          });
+          observe("saved", stash()?.distribution);
+        } else {
+          // The seat reads its own question from its own view, as its phone does.
+          const mine = viewFor(playerId, actor.getSnapshot()).context
+            .gunsStashStatus?.playerQuestions?.[playerId];
+          const question =
+            mine === undefined ? undefined : QUIZ_QUESTIONS[mine];
+          const answer = m.right
+            ? (question?.correctAnswer ?? "none")
+            : (question?.options.find((o) => o.id !== question.correctAnswer)
+                ?.id ?? "none");
+          actor.send({
+            type: "SUBMIT_CULT_GUNS_STASH_ACTION",
+            playerId,
+            answer,
+          });
+        }
+        views();
+      }
+      if (cancel) {
+        stop(cancel.by);
+        finish();
+        return;
+      }
+      clock.increment(31_000);
+      const done = stash();
+      observe("result", done?.distribution);
+      observe("correct", [...(done?.results?.correctAnswers ?? [])].sort());
+      views();
+      phase();
+      finish();
+    },
+    0,
+    false,
+    id,
+  );
+}
+
+for (const [field, statement, authority, constructed, wrong] of [
+  [
+    "view",
+    "For every seat and every moment of a guns stash, that seat's view of the stash holds its own quiz question, answer and result and no other seat's; the rest of the stash is the same for every seat.",
+    "party/visibility.ts viewFor: a role appears in a view only when the rules let that player know it; the quiz and results screens read only the player's own entries (app/components/views/CultGunsStashView.tsx:169, :338).",
+    "rightAnswer",
+    ["p0", ["p0", "p2"], [], null, true],
+  ],
+  [
+    "saved",
+    "For every guns stash, an allocation is saved only when the Cult Leader sends whole counts of zero or more, at most 3 in total, to seats still in the game; any other allocation leaves the saved one as it was.",
+    'app/i18n/locales/en/common.json:256 "Distribute 3 guns total."; only the Cult Leader\'s screen offers the allocation, over seats still in the game (app/components/views/CultGunsStashView.tsx:218).',
+    "legal",
+    { p0: 5 },
+  ],
+  [
+    "result",
+    "For every guns stash whose timer ends with the Cult Leader in the game, exactly 3 guns are given, every saved gun where it was saved and the rest to seats still in the game; with the Cult Leader eliminated, nobody gets a gun.",
+    'party/cult_guns_stash.test.ts:323 "should have exactly 3 guns distributed after completion"; gameMachine.ts completeGunsStash: "Requirement: If Cult Leader is eliminated, no guns are distributed."',
+    "partial",
+    { p3: 5 },
+  ],
+  [
+    "correct",
+    "For every guns stash, the result marks correct exactly the seats whose last answer is the right option of the question they were given.",
+    "app/components/views/CultGunsStashView.tsx:404 shows Correct or Wrong from results.correctAnswers; CultGunsStashView.test.tsx:243.",
+    "rightAnswer",
+    [],
+  ],
+  [
+    "phase",
+    "For every voyage, a guns stash moves to the allocation as soon as every seat still in the game is ready, and not before; completing it uses it up until Back to Lobby, and a cancel leaves it unused.",
+    `gameMachine.ts gunsStashAllReady "All non-eliminated players must be ready"; party/cult_guns_stash.test.ts:445-482 One-Time Use Restriction.`,
+    "waiting",
+    ["DISTRIBUTION", "distribution", [], false],
+  ],
+  [
+    "record",
+    "For every guns stash, every phone's countdown ends 30 seconds after the allocation begins, and after a cancel every phone is told who cancelled, by name.",
+    `${decision.replace("2026-12-12", "2026-12-18")}the stash's public record is its countdown and who cancelled; party/machine/types.ts GunsStashStatus.endTime "startTime + 30000 for client-side timer sync"; party/cult_guns_stash.test.ts "should allow cancellation"; the cancel dialog in app/[lng]/game/page.tsx.`,
+    "cancelAllocation",
+    ["cancelled", "actions.cancelledByPlayer|name:p9"],
+  ],
+] as const) {
+  const law = `guns-${field}`;
+  oracleProperty<History, Expected>({
+    id: law,
+    owns: [
+      "party/machine/gameMachine.ts#startGunsStash",
+      "party/machine/gameMachine.ts#confirmGunsStashReady",
+      "party/machine/gameMachine.ts#startGunsDistribution",
+      "party/machine/gameMachine.ts#submitGunsDistribution",
+      "party/machine/gameMachine.ts#submitGunsStashAnswer",
+      "party/machine/gameMachine.ts#completeGunsStash",
+      "party/machine/gameMachine.ts#cancelGunsStash",
+      "party/visibility.ts#viewFor",
+    ],
+    law: {
+      statement,
+      authority,
+      limits:
+        "Six seats on a manual deal, at most two eliminated before the stash, no seat going offline during it. Whether an offline seat must be ready is not decided. GameServer's sockets are not driven.",
+    },
+    histories: histories(arbitrary, cases),
+    reached: (h) => reached(h),
+    model: predict,
+    driver: play,
+    check: (_, trace, expected) => {
+      if (field !== "result") return check(law, trace, field, expected[field]);
+      const results = trace.filter((x) => x.checkpoint === "result");
+      return check(
+        law,
+        results
+          .map(
+            (x, i): Observation => ({
+              checkpoint: "result",
+              value: broken(x.value, expected.result[i]),
+            }),
+          )
+          .concat(trace.filter((x) => x.checkpoint === "error")),
+        "result",
+        expected.result.map(() => []),
+      );
+    },
+    calibrations: calibration(law, constructed, field, wrong),
+  });
+}

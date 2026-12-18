@@ -33,6 +33,7 @@ import type {
   ConversionStatus,
   GameContext,
   GameEvent,
+  GunsStashStatus,
   Player,
   Role,
   RoleCounts,
@@ -261,6 +262,123 @@ function scoreQuiz(
         QUIZ_QUESTIONS[playerQuestions[playerId]]?.correctAnswer === answerId,
     )
     .map(([playerId]) => playerId);
+}
+
+/** Whoever starts the stash is the first one ready. */
+function startGunsStash(initiatorId: string): GunsStashStatus {
+  return { state: "WAITING_FOR_PLAYERS", readyPlayers: [initiatorId] };
+}
+
+function confirmGunsStashReady(
+  status: GunsStashStatus,
+  playerId: string,
+): GunsStashStatus {
+  const readyPlayers = [...status.readyPlayers];
+  if (!readyPlayers.includes(playerId)) {
+    readyPlayers.push(playerId);
+  }
+  return { ...status, readyPlayers };
+}
+
+function startGunsDistribution(
+  status: GunsStashStatus,
+  players: Player[],
+): GunsStashStatus {
+  // Generate questions for all players
+  const playerQuestions: Record<string, number> = {};
+  const activePlayers = players.filter((p) => !p.isEliminated);
+  activePlayers.forEach((p) => {
+    playerQuestions[p.id] = Math.floor(Math.random() * 10);
+  });
+
+  return {
+    ...status,
+    state: "DISTRIBUTION",
+    startTime: Date.now(),
+    endTime: Date.now() + quizDuration(),
+    playerQuestions,
+  };
+}
+
+/**
+ * Saves an allocation only from the Cult Leader, in whole counts of zero or
+ * more, at most three in total, to seats still in the game.
+ */
+function submitGunsDistribution(
+  { players }: GameContext,
+  assignments: Record<string, Role>,
+  status: GunsStashStatus,
+  playerId: string,
+  distribution: Record<string, number>,
+): GunsStashStatus {
+  const inGame = (id: string) =>
+    players.some((p) => p.id === id && !p.isEliminated);
+  const counts = Object.entries(distribution);
+  const legal =
+    assignments[playerId] === "CULT_LEADER" &&
+    counts.every(([id, n]) => inGame(id) && Number.isInteger(n) && n >= 0) &&
+    counts.reduce((sum, [, n]) => sum + n, 0) <= 3;
+  return legal ? { ...status, distribution } : status;
+}
+
+function submitGunsStashAnswer(
+  status: GunsStashStatus,
+  playerId: string,
+  answer: string,
+): GunsStashStatus {
+  return {
+    ...status,
+    playerAnswers: { ...status.playerAnswers, [playerId]: answer },
+  };
+}
+
+/**
+ * Scores the quiz and hands out three guns: the Cult Leader's saved ones,
+ * and the rest at random to seats still in the game. With the Cult Leader
+ * eliminated, nobody gets a gun.
+ */
+function completeGunsStash(
+  { players }: GameContext,
+  assignments: Record<string, Role>,
+  status: GunsStashStatus,
+): Partial<GameContext> {
+  const leaderOut = players.some(
+    (p) => p.isEliminated && assignments[p.id] === "CULT_LEADER",
+  );
+  const distribution = leaderOut ? {} : { ...status.distribution };
+  if (!leaderOut) {
+    const inGame = players.filter((p) => !p.isEliminated).map((p) => p.id);
+    const given = Object.values(distribution).reduce((a, n) => a + n, 0);
+    for (let gun = given; gun < 3; gun++) {
+      const id = inGame[Math.floor(Math.random() * inGame.length)];
+      distribution[id] = (distribution[id] ?? 0) + 1;
+    }
+  }
+  return {
+    isGunsStashUsed: true,
+    gunsStashStatus: {
+      ...status,
+      state: "COMPLETED",
+      distribution,
+      results: {
+        correctAnswers: scoreQuiz(
+          status.playerQuestions ?? {},
+          status.playerAnswers ?? {},
+        ),
+      },
+    },
+  };
+}
+
+function cancelGunsStash(
+  status: GunsStashStatus,
+  playerName: string,
+): GunsStashStatus {
+  return {
+    ...status,
+    state: "CANCELLED",
+    cancellationReason: `actions.cancelledByPlayer|name:${playerName}`,
+  };
 }
 
 function startCultCabinSearch(initiatorId: string): CabinSearchStatus {
@@ -1048,165 +1166,84 @@ export const gameMachine = setup({
     clearCabinSearchStatus: assign({ cabinSearchStatus: undefined }),
 
     // Guns stash actions
-    startGunsStash: assign(({ event }) => {
-      if (event.type !== "START_CULT_GUNS_STASH") return {};
-      return {
-        gunsStashStatus: {
-          state: "WAITING_FOR_PLAYERS" as const,
-          readyPlayers: [event.initiatorId],
-        },
-      };
-    }),
+    startGunsStash: assign(({ event }) =>
+      event.type === "START_CULT_GUNS_STASH"
+        ? { gunsStashStatus: startGunsStash(event.initiatorId) }
+        : {},
+    ),
 
-    confirmGunsStashReady: assign(({ context, event }) => {
-      if (
-        event.type !== "CONFIRM_CULT_GUNS_STASH_READY" ||
-        !context.gunsStashStatus
-      )
-        return {};
-
-      const readyPlayers = [...context.gunsStashStatus.readyPlayers];
-      if (!readyPlayers.includes(event.playerId)) {
-        readyPlayers.push(event.playerId);
-      }
-
-      return {
-        gunsStashStatus: {
-          ...context.gunsStashStatus,
-          readyPlayers,
-        },
-      };
-    }),
+    confirmGunsStashReady: assign(({ context, event }) =>
+      event.type === "CONFIRM_CULT_GUNS_STASH_READY" && context.gunsStashStatus
+        ? {
+            gunsStashStatus: confirmGunsStashReady(
+              context.gunsStashStatus,
+              event.playerId,
+            ),
+          }
+        : {},
+    ),
 
     // Called automatically when all cult members are ready
-    startGunsDistribution: assign(({ context }) => {
-      if (!context.gunsStashStatus) return {};
+    startGunsDistribution: assign(({ context }) =>
+      context.gunsStashStatus
+        ? {
+            gunsStashStatus: startGunsDistribution(
+              context.gunsStashStatus,
+              context.players,
+            ),
+          }
+        : {},
+    ),
 
-      // Generate questions for all players
-      const playerQuestions: Record<string, number> = {};
-      const activePlayers = context.players.filter((p) => !p.isEliminated);
-      activePlayers.forEach((p) => {
-        playerQuestions[p.id] = Math.floor(Math.random() * 10);
-      });
+    submitGunsDistribution: assign(({ context, event }) =>
+      event.type === "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION" &&
+      context.gunsStashStatus &&
+      context.assignments
+        ? {
+            gunsStashStatus: submitGunsDistribution(
+              context,
+              context.assignments,
+              context.gunsStashStatus,
+              event.playerId,
+              event.distribution,
+            ),
+          }
+        : {},
+    ),
 
-      return {
-        gunsStashStatus: {
-          ...context.gunsStashStatus,
-          state: "DISTRIBUTION" as const,
-          startTime: Date.now(),
-          endTime: Date.now() + quizDuration(),
-          playerQuestions,
-          playerAnswers: {},
-        },
-      };
-    }),
+    submitGunsStashAnswer: assign(({ context, event }) =>
+      event.type === "SUBMIT_CULT_GUNS_STASH_ACTION" && context.gunsStashStatus
+        ? {
+            gunsStashStatus: submitGunsStashAnswer(
+              context.gunsStashStatus,
+              event.playerId,
+              event.answer,
+            ),
+          }
+        : {},
+    ),
 
-    submitGunsDistribution: assign(({ context, event }) => {
-      if (
-        event.type !== "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION" ||
-        !context.gunsStashStatus
-      )
-        return {};
-      return {
-        gunsStashStatus: {
-          ...context.gunsStashStatus,
-          // Only update distribution, keep other fields intact
-          distribution: event.distribution,
-        },
-      };
-    }),
+    completeGunsStash: assign(({ context }) =>
+      context.gunsStashStatus && context.assignments
+        ? completeGunsStash(
+            context,
+            context.assignments,
+            context.gunsStashStatus,
+          )
+        : {},
+    ),
 
-    submitGunsStashAnswer: assign(({ context, event }) => {
-      if (
-        event.type !== "SUBMIT_CULT_GUNS_STASH_ACTION" ||
-        !context.gunsStashStatus
-      )
-        return {};
-      return {
-        gunsStashStatus: {
-          ...context.gunsStashStatus,
-          playerAnswers: {
-            ...context.gunsStashStatus.playerAnswers,
-            [event.playerId]: event.answer,
-          },
-        },
-      };
-    }),
-
-    completeGunsStash: assign(({ context }) => {
-      if (!context.gunsStashStatus) return {};
-
-      // Requirement: If Cult Leader is eliminated, no guns are distributed.
-      const cultLeaderId = Object.entries(context.assignments || {}).find(
-        ([_, role]) => role === "CULT_LEADER",
-      )?.[0];
-      const isCultLeaderEliminated = context.players.find(
-        (p) => p.id === cultLeaderId,
-      )?.isEliminated;
-
-      if (isCultLeaderEliminated) {
-        return {
-          isGunsStashUsed: true,
-          gunsStashStatus: {
-            ...context.gunsStashStatus,
-            state: "COMPLETED" as const,
-            distribution: {}, // No guns distributed
-            results: { correctAnswers: [] },
-          },
-        };
-      }
-
-      // Get current distribution or empty object
-      const currentDistribution = context.gunsStashStatus.distribution || {};
-      const distributedGuns = Object.values(currentDistribution).reduce(
-        (sum, count) => sum + count,
-        0,
-      );
-      const remainingGuns = 3 - distributedGuns;
-
-      // If all guns distributed, use current distribution as-is
-      const finalDistribution = { ...currentDistribution };
-
-      // If there are remaining guns, distribute randomly to active players
-      if (remainingGuns > 0) {
-        const activePlayers = context.players
-          .filter((p) => !p.isEliminated)
-          .map((p) => p.id);
-
-        // Randomly assign each remaining gun to a random player
-        for (let i = 0; i < remainingGuns; i++) {
-          const randomPlayerId =
-            activePlayers[Math.floor(Math.random() * activePlayers.length)];
-          finalDistribution[randomPlayerId] =
-            (finalDistribution[randomPlayerId] || 0) + 1;
-        }
-      }
-
-      return {
-        isGunsStashUsed: true,
-        gunsStashStatus: {
-          ...context.gunsStashStatus,
-          state: "COMPLETED" as const,
-          distribution: finalDistribution,
-          results: { correctAnswers: [] },
-        },
-      };
-    }),
-
-    cancelGunsStash: assign(({ context, event }) => {
-      if (event.type !== "CANCEL_CULT_GUNS_STASH" || !context.gunsStashStatus)
-        return {};
-      const playerName =
-        context.players.find((p) => p.id === event.playerId)?.name ??
-        event.playerId;
-      return {
-        gunsStashStatus: {
-          ...context.gunsStashStatus,
-          state: "CANCELLED" as const,
-          cancellationReason: `actions.cancelledByPlayer|name:${playerName}`,
-        },
-      };
-    }),
+    cancelGunsStash: assign(({ context, event }) =>
+      event.type === "CANCEL_CULT_GUNS_STASH" && context.gunsStashStatus
+        ? {
+            gunsStashStatus: cancelGunsStash(
+              context.gunsStashStatus,
+              context.players.find((p) => p.id === event.playerId)?.name ??
+                event.playerId,
+            ),
+          }
+        : {},
+    ),
 
     clearGunsStashStatus: assign({ gunsStashStatus: undefined }),
 

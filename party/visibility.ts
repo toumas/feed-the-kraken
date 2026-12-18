@@ -38,6 +38,8 @@ export type SeatView = { value: GameSnapshot["value"]; context: SeatContext };
  *   roles;
  * - a converted player: the Cult Leader and their own conversion;
  * - the searcher of a Captain's Cabin Search: its result.
+ * Of the Cult's Guns Stash quiz, each seat sees only its own question,
+ * answer and result.
  * A connection without a seat, or whose player left the roster, sees no role. The initial deal kept for resets
  * never leaves the server.
  */
@@ -51,12 +53,16 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
     conversionStatus,
     captainCabinSearchStatus,
     cabinSearchStatus,
+    gunsStashStatus,
     ...shared
   } = snapshot.context;
   const me = shared.players.some((p) => p.id === seat) ? seat : undefined;
   const role = me ? assignments?.[me] : undefined;
   const leads = role === "CULT_LEADER";
   const turned = me !== undefined && convertedPlayerIds.includes(me);
+  const own = <T>(entries: Record<string, T> | undefined) =>
+    entries &&
+    Object.fromEntries(Object.entries(entries).filter(([id]) => id === me));
 
   const current: Known = {};
   const original: Known = {};
@@ -136,6 +142,18 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
           ? captainCabinSearchStatus
           : { ...captainCabinSearchStatus, result: undefined }),
       cabinSearchStatus,
+      // Every seat answers the cover quiz but the Cult Leader, so another
+      // seat's question, answer or result would name the Cult Leader.
+      gunsStashStatus: gunsStashStatus && {
+        ...gunsStashStatus,
+        playerQuestions: own(gunsStashStatus.playerQuestions),
+        playerAnswers: own(gunsStashStatus.playerAnswers),
+        results: gunsStashStatus.results && {
+          correctAnswers: gunsStashStatus.results.correctAnswers.filter(
+            (id) => id === me,
+          ),
+        },
+      },
     },
   };
 }

@@ -37,6 +37,16 @@ function setupPlayingGame() {
   return actor;
 }
 
+// Only the Cult Leader's allocation counts.
+function cultLeader(actor: ReturnType<typeof setupPlayingGame>) {
+  const { assignments } = actor.getSnapshot().context;
+  return (
+    Object.entries(assignments ?? {}).find(
+      ([, role]) => role === "CULT_LEADER",
+    )?.[0] ?? ""
+  );
+}
+
 describe("Cult Guns Stash Flow - XState", () => {
   let actor: ReturnType<typeof createActor<typeof gameMachine>>;
 
@@ -97,7 +107,7 @@ describe("Cult Guns Stash Flow - XState", () => {
     // Submit distribution
     actor.send({
       type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
-      playerId: "p1",
+      playerId: cultLeader(actor),
       distribution: { p2: 1, p3: 1, p4: 1 },
     });
 
@@ -304,7 +314,7 @@ describe("Cult Guns Stash Flow - XState", () => {
       // Submit partial distribution (only 1 gun out of 3)
       actor.send({
         type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
-        playerId: "p1",
+        playerId: cultLeader(actor),
         distribution: { p2: 1 },
       });
 
@@ -332,7 +342,7 @@ describe("Cult Guns Stash Flow - XState", () => {
       // Submit partial distribution (only 1 gun out of 3)
       actor.send({
         type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
-        playerId: "p1",
+        playerId: cultLeader(actor),
         distribution: { p2: 1 },
       });
 
@@ -370,7 +380,7 @@ describe("Cult Guns Stash Flow - XState", () => {
       // Submit full distribution
       actor.send({
         type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
-        playerId: "p1",
+        playerId: cultLeader(actor),
         distribution: { p2: 1, p3: 1, p4: 1 },
       });
 
