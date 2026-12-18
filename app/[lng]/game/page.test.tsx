@@ -434,7 +434,6 @@ describe("GamePage", () => {
       if (mockedGameContext.lobby) {
         mockedGameContext.lobby.gunsStashStatus = {
           state: "WAITING_FOR_PLAYERS",
-          initiatorId: "p1",
           readyPlayers: [],
         };
       }
@@ -489,7 +488,6 @@ describe("GamePage", () => {
         ];
         mockedGameContext.lobby.gunsStashStatus = {
           state: "WAITING_FOR_PLAYERS",
-          initiatorId: "p2",
           readyPlayers: [],
         };
       }

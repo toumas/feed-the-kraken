@@ -101,7 +101,6 @@ export function rehydrateGameState(
       : undefined,
     gunsStashStatus: anonymizedState.gunsStashState
       ? {
-          initiatorId: "unknown",
           state: anonymizedState.gunsStashState as any,
           readyPlayers: [],
         }

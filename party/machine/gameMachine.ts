@@ -1052,7 +1052,6 @@ export const gameMachine = setup({
       if (event.type !== "START_CULT_GUNS_STASH") return {};
       return {
         gunsStashStatus: {
-          initiatorId: event.initiatorId,
           state: "WAITING_FOR_PLAYERS" as const,
           readyPlayers: [event.initiatorId],
         },

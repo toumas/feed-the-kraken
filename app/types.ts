@@ -90,7 +90,6 @@ export type LobbyState = {
     };
   };
   gunsStashStatus?: {
-    initiatorId: string;
     state: "WAITING_FOR_PLAYERS" | "DISTRIBUTION" | "COMPLETED" | "CANCELLED";
     readyPlayers: string[]; // List of playerIds who have Pressed "Ready"
     startTime?: number; // For the timer during distribution

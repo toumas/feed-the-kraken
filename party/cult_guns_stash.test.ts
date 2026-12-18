@@ -51,21 +51,14 @@ describe("Cult Guns Stash Flow - XState", () => {
     const context = actor.getSnapshot().context;
     expect(context.gunsStashStatus).toBeDefined();
     expect(context.gunsStashStatus?.state).toBe("WAITING_FOR_PLAYERS");
-    expect(context.gunsStashStatus?.initiatorId).toBe("p1");
+    expect(context.gunsStashStatus?.readyPlayers).toEqual(["p1"]);
   });
 
   it("should allow any player to start guns stash", () => {
     actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: "p3" });
 
     const context = actor.getSnapshot().context;
-    expect(context.gunsStashStatus?.initiatorId).toBe("p3");
-  });
-
-  it("should track initiator when starting", () => {
-    actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: "p1" });
-
-    const context = actor.getSnapshot().context;
-    expect(context.gunsStashStatus?.initiatorId).toBe("p1");
+    expect(context.gunsStashStatus?.readyPlayers).toEqual(["p3"]);
   });
 
   it("should allow players to confirm ready", () => {

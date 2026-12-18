@@ -967,7 +967,7 @@ describe("XState Game Machine", () => {
       const context = actor.getSnapshot().context;
       expect(context.gunsStashStatus).toBeDefined();
       expect(context.gunsStashStatus?.state).toBe("WAITING_FOR_PLAYERS");
-      expect(context.gunsStashStatus?.initiatorId).toBe("host_1");
+      expect(context.gunsStashStatus?.readyPlayers).toEqual(["host_1"]);
     });
 
     it("should initialize with initiator already ready (auto-confirmed)", () => {

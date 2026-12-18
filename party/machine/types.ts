@@ -91,7 +91,6 @@ export interface CabinSearchStatus {
 }
 
 export interface GunsStashStatus {
-  initiatorId: string;
   state: "WAITING_FOR_PLAYERS" | "DISTRIBUTION" | "COMPLETED" | "CANCELLED";
   readyPlayers: string[];
   startTime?: number;
