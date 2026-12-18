@@ -18,10 +18,11 @@
  * who is not at the table can never be answered, so it would hold the whole
  * voyage forever.
  *
- * For every removal request, the asked player is asked only when the asker is
- * a player still in the game, the target is another player still in the
- * game, the target of Off with the Tongue still has a tongue, and the action
- * has not used up its limit; any other request changes nothing. The target
+ * For every removal request, the asked player is asked only when the voyage
+ * is not over, the asker is a player still in the game, the target is
+ * another player still in the game, the target of Off with the Tongue still
+ * has a tongue, and the action has not used up its limit; any other request
+ * changes nothing. The target
  * picker offers only other players still in the game
  * (app/components/PlayerSelectionList.tsx:86, :94) and, for Off with the
  * Tongue, only players with a tongue (OffWithTongueView.tsx:66); an
@@ -35,7 +36,11 @@
  *
  * For every yes, Feed the Kraken eliminates the target, and its result names
  * the target and says the Cult won exactly when the target is the Cult
- * Leader; Off with the Tongue silences the target; flogging shows a card that is one of the two roles
+ * Leader, and then the voyage is over: no request opens and nothing else in
+ * the game changes until the host goes Back to Lobby (Decision by Tuomas
+ * Ukkola, GitHub tuk-solita, 2026-12-18: feeding the Cult Leader ends the
+ * voyage, as "the Cult immediately wins the game"); Off with the Tongue
+ * silences the target; flogging shows a card that is one of the two roles
  * the target does not hold (a Cult Leader counts as a Cultist) and makes the
  * target unconvertible. Every seat's view shows the same outcome (the result
  * screens; the dashboard's "not X" list).
@@ -53,10 +58,8 @@
  * Back to Lobby. Math.random follows draws in the history, so the flogging
  * card varies; it is checked as an allowed pair, never as one answer.
  *
- * Limits: not decided yet, and so not checked: whether the voyage ends when
- * the Cult Leader is fed (a history stops there), and whether a request that
- * waits can be withdrawn or overridden by Back to Lobby (it is checked to
- * wait).
+ * Limits: not decided yet, and so not checked: whether a request that waits
+ * can be withdrawn or overridden by Back to Lobby (it is checked to wait).
  * Back to Lobby is tried only while all six players are at the table. No conversion happens, so no seat
  * is a converted Cultist. GameServer's sockets are not driven.
  */
@@ -65,7 +68,7 @@ import * as fc from "fast-check";
 import { vi } from "vitest";
 import type { Role } from "../machine/types";
 import { viewFor } from "../visibility";
-import { calibration, histories, id, voyage } from "./voyage";
+import { calibration, decision, histories, id, voyage } from "./voyage";
 
 const SEATS = 6;
 const GHOST = 6;
@@ -220,10 +223,12 @@ function predict(h: History): Expected {
   let feeds = 0;
   let used = { tongue: false, flog: false };
   let open: { action: Action; by: string; target: string } | null = null;
+  // Feeding the Cult Leader ends the voyage until Back to Lobby.
+  let over = false;
   const reach = (tag: string) => e.reached.push(tag);
   // What phones show: the waiting screen, and each action's open request.
   const waiting = () => [
-    open ? WAITING[open.action] : "idle",
+    over ? "over" : open ? WAITING[open.action] : "idle",
     ...actions.map((a) => (open?.action === a ? [open.by, open.target] : null)),
   ];
   const views = () => {
@@ -253,6 +258,7 @@ function predict(h: History): Expected {
       if (a !== "tongue" && mute.has(target) && !out.has(target))
         reach("silencedTarget");
       if (
+        !over &&
         !open &&
         present.has(by) &&
         !out.has(by) &&
@@ -282,7 +288,10 @@ function predict(h: History): Expected {
             if (feeds === 2) reach("feedTwice");
             const won = role(h, target) === "CULT_LEADER";
             result = ["feed", [target, won]];
-            if (won) reach("cultWin");
+            if (won) {
+              reach("cultWin");
+              over = true;
+            }
           } else if (s.action === "tongue") {
             reach("tongue");
             mute.add(target);
@@ -300,11 +309,12 @@ function predict(h: History): Expected {
       } else if (open) {
         reach("whileOpen");
       } else if (s.kind === "deny") {
-        if (present.has(s.by)) out.add(s.by);
+        if (present.has(s.by) && !over) out.add(s.by);
       } else if (s.kind === "leave") {
         present.delete(s.by);
       } else if (present.size === SEATS) {
         if (feeds || used.tongue || used.flog) reach("lobbyRestores");
+        over = false;
         present = new Set(roster);
         out = new Set();
         mute = new Set();
@@ -317,8 +327,6 @@ function predict(h: History): Expected {
     }
     e.effect.push(views());
     e.limit.push([feeds, used.tongue, used.flog]);
-    // Whether the voyage ends here is not decided: the history stops.
-    if (e.reached.includes("cultWin")) break;
   }
   return e;
 }
@@ -357,9 +365,11 @@ function play(
       return [
         a
           ? WAITING[a]
-          : snap.matches({ playing: "idle" })
-            ? "idle"
-            : JSON.stringify(snap.value),
+          : snap.matches({ playing: "over" })
+            ? "over"
+            : snap.matches({ playing: "idle" })
+              ? "idle"
+              : JSON.stringify(snap.value),
         // A phone shows a request while its state is PENDING.
         ...actions.map((x) => {
           const s = status(x);
@@ -443,7 +453,6 @@ function play(
         c.isOffWithTongueUsed,
         c.isFloggingUsed,
       ]);
-      if (c.feedTheKrakenStatus?.result?.cultVictory) break;
     }
   });
 }
@@ -560,11 +569,16 @@ const cases: Record<string, History> = {
     ask("feed", 1, 2),
     yes("feed"),
   ]),
+  // After the Cult wins, only leaving and Back to Lobby do anything.
   cultWin: base([
     ask("feed", 1, 5),
     yes("feed"),
     ask("tongue", 1, 2),
     yes("tongue"),
+    { kind: "deny", by: 3 },
+    { kind: "lobby" },
+    ask("feed", 1, 2),
+    yes("feed"),
   ]),
 };
 
@@ -578,22 +592,25 @@ const PROMPT_AUTHORITY =
 for (const [field, statement, authority, constructed, wrong] of [
   [
     "ask",
-    "For every removal request, the target is asked only when the asker is a player still in the game, the target is another player still in the game, the target of Off with the Tongue still has a tongue, and the action has not used up its limit; any other request changes nothing.",
-    'app/components/PlayerSelectionList.tsx:86 and :94 offer only other players still in the game; app/components/views/OffWithTongueView.tsx:66 disables players already silenced; app/components/GameView.tsx:116 "You\'ve been eliminated and cannot perform actions."; app/i18n/locales/en/common.json:298 "The captain cannot feed themselves to the Kraken."',
+    "For every removal request, the target is asked only when the voyage is not over, the asker is a player still in the game, the target is another player still in the game, the target of Off with the Tongue still has a tongue, and the action has not used up its limit; any other request changes nothing.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage; ` +
+      'app/components/PlayerSelectionList.tsx:86 and :94 offer only other players still in the game; app/components/views/OffWithTongueView.tsx:66 disables players already silenced; app/components/GameView.tsx:116 "You\'ve been eliminated and cannot perform actions."; app/i18n/locales/en/common.json:298 "The captain cannot feed themselves to the Kraken."',
     "feed",
     ["idle", null, null, null],
   ],
   [
     "answer",
-    "For every open removal request, only the asked player's answer closes it: yes carries the action out, and no leaves everything as it was and uses nothing up.",
-    PROMPT_AUTHORITY,
+    "For every open removal request, only the asked player's answer closes it: yes carries the action out, feeding the Cult Leader ending the voyage, and no leaves everything as it was and uses nothing up.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage; ` +
+      PROMPT_AUTHORITY,
     "feed",
     ["feedTheKraken", ["p1", "p2"], null, null],
   ],
   [
     "effect",
-    "For every yes, Feed the Kraken eliminates the target and its result names the target and says the Cult won exactly when the target is the Cult Leader; Off with the Tongue silences the target; flogging shows one of the two roles the target does not hold, a Cult Leader counting as a Cultist, and makes the target unconvertible; every seat's view shows the same outcome.",
-    'app/i18n/locales/en/common.json:160 "The Cult Leader was fed to the Kraken! The Cult Leader and all Cultists immediately win the game."; the Feed the Kraken result modal in app/[lng]/game/page.tsx; app/components/GameView.tsx:298 lists every flogged player\'s "not" role; offWithTongue.requestDesc; party/machine/gameMachine.test.ts "should execute flogging when confirmed".',
+    "For every yes, Feed the Kraken eliminates the target and its result names the target and says the Cult won exactly when the target is the Cult Leader, after which nothing in the game changes until Back to Lobby; Off with the Tongue silences the target; flogging shows one of the two roles the target does not hold, a Cult Leader counting as a Cultist, and makes the target unconvertible; every seat's view shows the same outcome.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage; ` +
+      'app/i18n/locales/en/common.json:160 "The Cult Leader was fed to the Kraken! The Cult Leader and all Cultists immediately win the game."; the Feed the Kraken result modal in app/[lng]/game/page.tsx; app/components/GameView.tsx:298 lists every flogged player\'s "not" role; offWithTongue.requestDesc; party/machine/gameMachine.test.ts "should execute flogging when confirmed".',
     "feed",
     "nothing",
   ],
@@ -619,13 +636,14 @@ for (const [field, statement, authority, constructed, wrong] of [
       "party/machine/gameMachine.ts#executeOffWithTongue",
       "party/machine/gameMachine.ts#cancelFeedTheKraken",
       "party/machine/gameMachine.ts#executeFeedTheKraken",
+      "party/machine/gameMachine.ts#cultWon",
       "party/machine/prompts.ts#isPromptedPlayer",
     ],
     law: {
       statement,
       authority,
       limits:
-        "Six seats on a manual deal and no conversion. Whether the voyage ends when the Cult Leader is fed is not decided: a history stops there. Whether a waiting request can be withdrawn or overridden by Back to Lobby is not decided: it is checked to wait. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
+        "Six seats on a manual deal and no conversion. Whether a waiting request can be withdrawn or overridden by Back to Lobby is not decided: it is checked to wait. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (h) => reached(h),

@@ -123,29 +123,32 @@ describe("Feed the Kraken - XState", () => {
     expect(targetPlayer?.isEliminated).toBe(true);
   });
 
-  it("should transition back to idle and set cult victory after feeding cult leader", () => {
+  it("should end the voyage with a cult victory after feeding the cult leader", () => {
     // Find the cult leader in the assignments
     const context = actor.getSnapshot().context;
     const cultLeaderPlayerId = Object.entries(context.assignments || {}).find(
       ([_, role]) => role === "CULT_LEADER",
     )?.[0];
 
-    if (cultLeaderPlayerId) {
+    // The deal is random: whoever asks must not be the Cult Leader.
+    const asker = context.players.find((p) => p.id !== cultLeaderPlayerId)?.id;
+
+    if (cultLeaderPlayerId && asker) {
       actor.send({
         type: "FEED_THE_KRAKEN_REQUEST",
         targetPlayerId: cultLeaderPlayerId,
-        playerId: "captain",
+        playerId: asker,
       });
       actor.send({
         type: "FEED_THE_KRAKEN_RESPONSE",
         playerId: cultLeaderPlayerId,
-        captainId: "captain",
+        captainId: asker,
         confirmed: true,
       });
 
-      // Should be back to idle
+      // The Cult has won: the voyage is over until Back to Lobby
       const snapshot = actor.getSnapshot();
-      expect(snapshot.value).toEqual({ playing: "idle" });
+      expect(snapshot.value).toEqual({ playing: "over" });
 
       // Assert Cult Leader is eliminated (NEW REQUIREMENT)
       const targetPlayer = snapshot.context.players.find(

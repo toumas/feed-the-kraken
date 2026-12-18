@@ -455,14 +455,15 @@ const plays: Record<string, Play> = {
 
 // Before the request nothing is open: a stray answer changes nothing and
 // tells no one. Until the target answers, the prompt stays open and nobody is
-// told. The target's answer closes it, and a refusal tells the asker.
+// told. The target's answer closes it, and a refusal tells the asker. Where
+// the game goes once the prompt closes is each action's own law.
 function answered(p: Play) {
-  const out: unknown[] = p.stray ? [["idle", null]] : [];
+  const out: unknown[] = p.stray ? [["closed", null]] : [];
   const [, , state, denied] = prompts[p.prompt];
   for (const [who, confirmed] of p.answers) {
     const closes = who === p.target;
     const notice = closes && !confirmed ? { to: id(0), message: denied } : null;
-    out.push([closes ? "idle" : state, notice]);
+    out.push([closes ? "closed" : state, notice]);
     if (closes) break;
   }
   return out;
@@ -545,11 +546,16 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
             const notice = denialNotice(snapshot().context, event);
             actor.send(event);
             const value = snapshot().value as { playing?: unknown };
+            const open = value.playing === prompts[kind][2];
             observe("prompt", [
-              typeof value.playing === "string" ? value.playing : "unexpected",
+              open
+                ? value.playing
+                : typeof value.playing === "string"
+                  ? "closed"
+                  : "unexpected",
               notice ?? null,
             ]);
-            return value.playing === "idle";
+            return !open;
           };
           if (checkpoint === "prompt") {
             if (p.stray) answer(...p.stray);

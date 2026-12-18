@@ -414,7 +414,8 @@ export type PlayingActionStateValue =
   | "cultCabinSearch"
   | "gunsStash"
   | "feedTheKraken"
-  | "offWithTongue";
+  | "offWithTongue"
+  | "over";
 
 export type GameStateValue =
   | { lobby: LobbyStateValue }

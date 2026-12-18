@@ -355,6 +355,14 @@ function cancelFeedTheKraken(
   return { feedTheKrakenStatus: { ...status, state: "CANCELLED" } };
 }
 
+/**
+ * Whether the Cult Leader has been fed to the Kraken. That ends the voyage:
+ * "the Cult Leader and all Cultists immediately win the game".
+ */
+function cultWon({ feedTheKrakenStatus }: GameContext) {
+  return feedTheKrakenStatus?.result?.cultVictory === true;
+}
+
 /** Eliminates the target. The Cult wins when the target is the Cult Leader. */
 function executeFeedTheKraken(
   { players, feedTheKrakenCount }: GameContext,
@@ -683,6 +691,7 @@ export const gameMachine = setup({
     gunsStashNotUsed: ({ context }) => context.isGunsStashUsed !== true,
     cabinSearchNotUsed: ({ context }) => context.isCultCabinSearchUsed !== true,
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
+    cultWon: ({ context }) => cultWon(context),
     // Only removal requests carry this guard.
     canAskForRemoval: ({ context, event }) =>
       canAskForRemoval(context, event as RemovalRequest),
@@ -1643,6 +1652,7 @@ export const gameMachine = setup({
         },
 
         idle: {
+          always: { guard: "cultWon", target: "over" },
           on: {
             START_CONVERSION: {
               // A ritual starts even with no one to convert, so no screen
@@ -1874,6 +1884,20 @@ export const gameMachine = setup({
                 actions: "cancelFeedTheKraken",
               },
             ],
+          },
+        },
+
+        // The Cult won: nothing in the game moves until Back to Lobby.
+        over: {
+          on: {
+            BACK_TO_LOBBY: {
+              guard: "isHost",
+              target: "#game.lobby.waiting",
+              actions: "backToLobby",
+            },
+            LEAVE_LOBBY: {
+              actions: "removePlayer",
+            },
           },
         },
 
