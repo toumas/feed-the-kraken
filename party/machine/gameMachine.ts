@@ -31,6 +31,8 @@ import type {
   CabinSearchStatus,
   ConversionRound,
   ConversionStatus,
+  FeedTheKrakenStatus,
+  FloggingStatus,
   GameContext,
   GameEvent,
   GunsStashStatus,
@@ -262,6 +264,118 @@ function scoreQuiz(
         QUIZ_QUESTIONS[playerQuestions[playerId]]?.correctAnswer === answerId,
     )
     .map(([playerId]) => playerId);
+}
+
+/**
+ * Whether a removal request asks someone who can answer it: the asker and the
+ * target are two different players still in the game, and the target of Off
+ * with the Tongue still has a tongue. A request to anyone else would wait
+ * for an answer that never comes, or spend the action on nobody.
+ */
+function canAskForRemoval(
+  { players }: GameContext,
+  event: RemovalRequest,
+): boolean {
+  const inGame = (p: Player) => !p.isEliminated;
+  const asker = players.find((p) => p.id === event.playerId);
+  const target = players.find((p) => p.id === event.targetPlayerId);
+  return (
+    asker !== undefined &&
+    target !== undefined &&
+    asker !== target &&
+    inGame(asker) &&
+    inGame(target) &&
+    (event.type !== "OFF_WITH_TONGUE_REQUEST" || target.hasTongue)
+  );
+}
+
+type RemovalRequest = Extract<
+  GameEvent,
+  {
+    type:
+      | "FLOGGING_REQUEST"
+      | "FEED_THE_KRAKEN_REQUEST"
+      | "OFF_WITH_TONGUE_REQUEST";
+  }
+>;
+
+/** The open request the target is asked to answer. */
+function askForRemoval({ playerId, targetPlayerId }: RemovalRequest) {
+  return {
+    initiatorId: playerId,
+    targetPlayerId,
+    state: "PENDING" as const,
+  };
+}
+
+/**
+ * Shows a card that is one of the two roles the target does not hold (a
+ * Cult Leader counts as a Cultist), and makes the target unconvertible.
+ */
+function executeFlogging(
+  players: Player[],
+  status: FloggingStatus,
+  assignments: Record<string, Role>,
+): Partial<GameContext> {
+  const targetId = status.targetPlayerId;
+  const targetRole = assignments[targetId];
+  const isCult = targetRole === "CULT_LEADER" || targetRole === "CULTIST";
+  const deck: Role[] = isCult
+    ? ["SAILOR", "PIRATE"]
+    : targetRole === "SAILOR"
+      ? ["PIRATE", "CULTIST"]
+      : ["SAILOR", "CULTIST"]; // targetRole === "PIRATE"
+  const notRole = deck[Math.floor(Math.random() * deck.length)];
+  return {
+    isFloggingUsed: true,
+    floggingStatus: { ...status, state: "COMPLETED", result: { notRole } },
+    players: players.map((p) =>
+      p.id === targetId ? { ...p, notRole, isUnconvertible: true } : p,
+    ),
+  };
+}
+
+function executeOffWithTongue(
+  players: Player[],
+  status: NonNullable<GameContext["offWithTongueStatus"]>,
+): Partial<GameContext> {
+  return {
+    isOffWithTongueUsed: true,
+    offWithTongueStatus: { ...status, state: "COMPLETED" },
+    players: players.map((p) =>
+      p.id === status.targetPlayerId ? { ...p, hasTongue: false } : p,
+    ),
+  };
+}
+
+/** The target refused: the request closes and nothing is used up. */
+function cancelFeedTheKraken(
+  status: FeedTheKrakenStatus,
+): Partial<GameContext> {
+  return { feedTheKrakenStatus: { ...status, state: "CANCELLED" } };
+}
+
+/** Eliminates the target. The Cult wins when the target is the Cult Leader. */
+function executeFeedTheKraken(
+  { players, feedTheKrakenCount }: GameContext,
+  status: FeedTheKrakenStatus,
+  assignments: Record<string, Role>,
+): Partial<GameContext> {
+  const targetId = status.targetPlayerId;
+  return {
+    feedTheKrakenStatus: {
+      ...status,
+      state: "COMPLETED",
+      result: {
+        targetPlayerId: targetId,
+        cultVictory: assignments[targetId] === "CULT_LEADER",
+      },
+    },
+    players: players.map((p) =>
+      p.id === targetId ? { ...p, isEliminated: true } : p,
+    ),
+    feedTheKrakenCount: feedTheKrakenCount + 1,
+  };
 }
 
 /** Whoever starts the stash is the first one ready. */
@@ -569,6 +683,9 @@ export const gameMachine = setup({
     gunsStashNotUsed: ({ context }) => context.isGunsStashUsed !== true,
     cabinSearchNotUsed: ({ context }) => context.isCultCabinSearchUsed !== true,
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
+    // Only removal requests carry this guard.
+    canAskForRemoval: ({ context, event }) =>
+      canAskForRemoval(context, event as RemovalRequest),
     conversionNotAtLimit: ({ context }) => (context.conversionCount || 0) < 3,
     feedTheKrakenNotAtLimit: ({ context }) =>
       (context.feedTheKrakenCount || 0) < 2,
@@ -580,10 +697,8 @@ export const gameMachine = setup({
       return remaining.length === 0;
     },
     isPromptedPlayer: ({ context, event }) => isPromptedPlayer(context, event),
-    isConfirmed: ({ event }) => {
-      if (!("confirmed" in event)) return false;
-      return event.confirmed === true;
-    },
+    isConfirmed: ({ event }) =>
+      (event as { confirmed?: unknown }).confirmed === true,
     canStartManual: ({ context, event }) => {
       if (!("playerId" in event)) return false;
       const player = context.players.find((p) => p.id === event.playerId);
@@ -1249,129 +1364,53 @@ export const gameMachine = setup({
     clearGunsStashStatus: assign({ gunsStashStatus: undefined }),
 
     // Flogging actions
-    startFlogging: assign(({ context, event }) => {
-      if (event.type !== "FLOGGING_REQUEST") return {};
-      // Live requests receive their actor ID from the connection. Keep the host
-      // fallback for legacy events that predate the requester field.
-      const initiator = context.players.find((p) =>
-        event.playerId ? p.id === event.playerId : p.isHost,
-      );
-      return {
-        floggingStatus: {
-          initiatorId: initiator?.id ?? "",
-          targetPlayerId: event.targetPlayerId,
-          state: "PENDING" as const,
-        },
-      };
-    }),
+    startFlogging: assign(({ event }) => ({
+      floggingStatus: askForRemoval(event as RemovalRequest),
+    })),
 
-    executeFlogging: assign(({ context }) => {
-      if (!context.floggingStatus || !context.assignments)
-        return { isFloggingUsed: true };
-      const targetId = context.floggingStatus.targetPlayerId;
-      const targetRole = context.assignments[targetId];
-      // Build deck: Sailor, Pirate, Cultist (Cult Leader counts as Cultist)
-      // Remove card matching current role, then pick randomly from remaining
-      const isCult = targetRole === "CULT_LEADER" || targetRole === "CULTIST";
-      const deck: Role[] = isCult
-        ? ["SAILOR", "PIRATE"]
-        : targetRole === "SAILOR"
-          ? ["PIRATE", "CULTIST"]
-          : ["SAILOR", "CULTIST"]; // targetRole === "PIRATE"
-      const notRole = deck[Math.floor(Math.random() * deck.length)];
-      return {
-        isFloggingUsed: true,
-        floggingStatus: {
-          ...context.floggingStatus,
-          state: "COMPLETED" as const,
-          result: { notRole: notRole as Role },
-        },
-        players: context.players.map((p) =>
-          p.id === targetId
-            ? { ...p, notRole: notRole as Role, isUnconvertible: true }
-            : p,
-        ),
-      };
-    }),
+    executeFlogging: assign(({ context }) =>
+      context.floggingStatus && context.assignments
+        ? executeFlogging(
+            context.players,
+            context.floggingStatus,
+            context.assignments,
+          )
+        : {},
+    ),
 
     clearFloggingStatus: assign({ floggingStatus: undefined }),
 
     // Off with the Tongue actions
-    startOffWithTongue: assign(({ event }) => {
-      if (event.type !== "OFF_WITH_TONGUE_REQUEST") return {};
-      return {
-        offWithTongueStatus: {
-          initiatorId: event.playerId,
-          targetPlayerId: event.targetPlayerId,
-          state: "PENDING" as const,
-        },
-      };
-    }),
-
-    executeOffWithTongue: assign(({ context }) => {
-      if (!context.offWithTongueStatus) return {};
-      const targetId = context.offWithTongueStatus.targetPlayerId;
-
-      return {
-        isOffWithTongueUsed: true,
-        offWithTongueStatus: {
-          ...context.offWithTongueStatus,
-          state: "COMPLETED" as const,
-          result: { outcome: "SILENCED" as const },
-        },
-        players: context.players.map((p) =>
-          p.id === targetId ? { ...p, hasTongue: false } : p,
-        ),
-      };
-    }),
-
-    // Feed The Kraken actions
-    startFeedTheKraken: assign(({ event }) => {
-      if (event.type !== "FEED_THE_KRAKEN_REQUEST") return {};
-      return {
-        feedTheKrakenStatus: {
-          initiatorId: event.playerId,
-          targetPlayerId: event.targetPlayerId,
-          state: "PENDING" as const,
-        },
-      };
-    }),
-
-    cancelFeedTheKraken: assign(({ context }) => ({
-      feedTheKrakenStatus: context.feedTheKrakenStatus
-        ? { ...context.feedTheKrakenStatus, state: "CANCELLED" }
-        : undefined,
+    startOffWithTongue: assign(({ event }) => ({
+      offWithTongueStatus: askForRemoval(event as RemovalRequest),
     })),
 
-    executeFeedTheKraken: assign(({ context }) => {
-      if (!context.feedTheKrakenStatus || !context.assignments) return {};
+    executeOffWithTongue: assign(({ context }) =>
+      context.offWithTongueStatus
+        ? executeOffWithTongue(context.players, context.offWithTongueStatus)
+        : {},
+    ),
 
-      const targetId = context.feedTheKrakenStatus.targetPlayerId;
-      const targetRole = context.assignments[targetId];
-      const isCultLeader = targetRole === "CULT_LEADER";
+    // Feed The Kraken actions
+    startFeedTheKraken: assign(({ event }) => ({
+      feedTheKrakenStatus: askForRemoval(event as RemovalRequest),
+    })),
 
-      return {
-        feedTheKrakenStatus: {
-          ...context.feedTheKrakenStatus,
-          state: "COMPLETED" as const,
-          result: {
-            targetPlayerId: targetId,
-            cultVictory: isCultLeader,
-          },
-        },
-        players: context.players.map((p) => {
-          if (p.id !== targetId) return p;
+    cancelFeedTheKraken: assign(({ context }) =>
+      context.feedTheKrakenStatus
+        ? cancelFeedTheKraken(context.feedTheKrakenStatus)
+        : {},
+    ),
 
-          // If Cult Leader is fed, what happens to them? They die, but Cult wins.
-          // If not Cult Leader, they are eliminated.
-          return {
-            ...p,
-            isEliminated: true,
-          };
-        }),
-        feedTheKrakenCount: (context.feedTheKrakenCount || 0) + 1,
-      };
-    }),
+    executeFeedTheKraken: assign(({ context }) =>
+      context.feedTheKrakenStatus && context.assignments
+        ? executeFeedTheKraken(
+            context,
+            context.feedTheKrakenStatus,
+            context.assignments,
+          )
+        : {},
+    ),
 
     clearFeedTheKrakenStatus: assign({
       feedTheKrakenStatus: undefined,
@@ -1618,7 +1657,7 @@ export const gameMachine = setup({
               actions: "startCaptainCabinSearch",
             },
             FLOGGING_REQUEST: {
-              guard: "floggingNotUsed",
+              guard: and(["floggingNotUsed", "canAskForRemoval"]),
               target: "floggingAction",
               actions: "startFlogging",
             },
@@ -1636,12 +1675,12 @@ export const gameMachine = setup({
               actions: "startGunsStash",
             },
             FEED_THE_KRAKEN_REQUEST: {
-              guard: "feedTheKrakenNotAtLimit",
+              guard: and(["feedTheKrakenNotAtLimit", "canAskForRemoval"]),
               target: "feedTheKraken",
               actions: "startFeedTheKraken",
             },
             OFF_WITH_TONGUE_REQUEST: {
-              guard: "offWithTongueNotUsed",
+              guard: and(["offWithTongueNotUsed", "canAskForRemoval"]),
               target: "offWithTongueAction",
               actions: "startOffWithTongue",
             },

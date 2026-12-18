@@ -4,7 +4,7 @@ import { gameMachine } from "./gameMachine";
 import type { GameEvent } from "./types";
 
 const actions: GameEvent[] = [
-  { type: "FLOGGING_REQUEST", targetPlayerId: "player-2" },
+  { type: "FLOGGING_REQUEST", playerId: "host", targetPlayerId: "player-2" },
   {
     type: "CABIN_SEARCH_REQUEST",
     playerId: "host",

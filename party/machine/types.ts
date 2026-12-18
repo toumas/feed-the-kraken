@@ -166,7 +166,6 @@ export interface GameContext {
     initiatorId: string;
     targetPlayerId: string;
     state: "PENDING" | "COMPLETED" | "CANCELLED";
-    result?: { outcome: "SILENCED" };
   };
   feedTheKrakenStatus?: FeedTheKrakenStatus;
   captainId?: string;
@@ -254,7 +253,7 @@ export type CabinSearchResponseEvent = {
 export type FloggingRequestEvent = {
   type: "FLOGGING_REQUEST";
   targetPlayerId: string;
-  playerId?: string;
+  playerId: string;
 };
 export type FloggingConfirmationResponseEvent = {
   type: "FLOGGING_CONFIRMATION_RESPONSE";

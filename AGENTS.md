@@ -72,7 +72,7 @@ optimization project.
   as well as `npm run lint` (Biome).
 - Oracle files: `party/oracles/*.oracle.test.ts`. Gap check:
   `npm run test:oracles` (`oracle-gaps --package . --source
-  party/machine/gameMachine.ts,party/machine/cabin-claims.ts,party/visibility.ts
+  party/machine/gameMachine.ts,party/machine/cabin-claims.ts,party/machine/prompts.ts,party/visibility.ts
   --seed 1212`). Add each new owned source file to `--source`.
 
 <!-- END @tanstack/oracles -->

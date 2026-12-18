@@ -46,7 +46,6 @@ export type LobbyState = {
     initiatorId: string;
     targetPlayerId: string;
     state: "PENDING" | "COMPLETED" | "CANCELLED";
-    result?: { outcome: "SILENCED" };
   };
   conversionCount?: number;
   feedTheKrakenCount?: number;

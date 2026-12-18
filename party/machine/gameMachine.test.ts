@@ -685,7 +685,11 @@ describe("XState Game Machine", () => {
     });
 
     it("should start flogging and set floggingStatus", () => {
-      actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: "player_1" });
+      actor.send({
+        type: "FLOGGING_REQUEST",
+        playerId: "host_1",
+        targetPlayerId: "player_1",
+      });
       const context = actor.getSnapshot().context;
       expect(context.floggingStatus).toBeDefined();
       expect(context.floggingStatus?.targetPlayerId).toBe("player_1");
@@ -693,7 +697,11 @@ describe("XState Game Machine", () => {
     });
 
     it("should execute flogging when confirmed", () => {
-      actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: "player_1" });
+      actor.send({
+        type: "FLOGGING_REQUEST",
+        playerId: "host_1",
+        targetPlayerId: "player_1",
+      });
       actor.send({
         type: "FLOGGING_CONFIRMATION_RESPONSE",
         playerId: "player_1",
@@ -709,7 +717,11 @@ describe("XState Game Machine", () => {
     });
 
     it("should clear floggingStatus when denied", () => {
-      actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: "player_1" });
+      actor.send({
+        type: "FLOGGING_REQUEST",
+        playerId: "host_1",
+        targetPlayerId: "player_1",
+      });
       actor.send({
         type: "FLOGGING_CONFIRMATION_RESPONSE",
         playerId: "player_1",
@@ -749,7 +761,11 @@ describe("XState Game Machine", () => {
         const targetRole = midContext.assignments?.[targetId];
         expect(targetRole).toBeDefined();
 
-        actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: targetId });
+        actor.send({
+          type: "FLOGGING_REQUEST",
+          playerId: "host_1",
+          targetPlayerId: targetId,
+        });
         actor.send({
           type: "FLOGGING_CONFIRMATION_RESPONSE",
           playerId: targetId,
@@ -1042,7 +1058,11 @@ describe("XState Game Machine", () => {
 
     it("should clear all status fields when resetGame is called", () => {
       // Start flogging to set floggingStatus
-      actor.send({ type: "FLOGGING_REQUEST", targetPlayerId: "player_1" });
+      actor.send({
+        type: "FLOGGING_REQUEST",
+        playerId: "host_1",
+        targetPlayerId: "player_1",
+      });
 
       // Verify flogging status is set
       let context = actor.getSnapshot().context;
