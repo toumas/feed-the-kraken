@@ -9,6 +9,7 @@ import {
   Search,
   Skull,
   Target,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 import { Avatar } from "../components/Avatar";
@@ -44,6 +45,7 @@ interface GameViewProps {
 
   onOpenResetGame: () => void;
   onOpenBackToLobby: () => void;
+  onCancelRemovalRequest: () => void;
   onOpenFeedback: () => void;
   className?: string;
 }
@@ -67,6 +69,7 @@ export function GameView({
 
   onOpenResetGame,
   onOpenBackToLobby,
+  onCancelRemovalRequest,
   onOpenFeedback,
   className,
 }: GameViewProps) {
@@ -109,6 +112,15 @@ export function GameView({
 
   const roleInfo = getRoleDetails(myRole);
   const me = lobby.players.find((p) => p.id === myPlayerId);
+  // The player a removal request is waiting for, if one is.
+  const waitingRequest = [
+    lobby.feedTheKrakenStatus,
+    lobby.floggingStatus,
+    lobby.offWithTongueStatus,
+  ].find((s) => s?.state === "PENDING");
+  const waitingFor = lobby.players.find(
+    (p) => p.id === waitingRequest?.targetPlayerId,
+  );
   const isEliminated = me?.isEliminated;
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -630,6 +642,21 @@ export function GameView({
 
           {me?.isHost && (
             <>
+              {waitingFor && (
+                <button
+                  type="button"
+                  onClick={onCancelRemovalRequest}
+                  className="w-full py-3 px-4 bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-900/50 rounded-xl font-bold transition-colors flex items-center gap-3"
+                >
+                  <span className="w-8 shrink-0 flex justify-center">
+                    <X className="w-5 h-5" />
+                  </span>
+                  <span className="text-left">
+                    {t("game.cancelRequest", { name: waitingFor.name })}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onOpenResetGame}

@@ -91,6 +91,7 @@ export default function GamePage() {
 
     offWithTonguePrompt,
     handleOffWithTongueResponse,
+    cancelRemovalRequest,
   } = useGame();
   const { t } = useT("common");
 
@@ -342,6 +343,7 @@ export default function GamePage() {
               onStartGunsStash={startGunsStash}
               onOpenResetGame={() => setShowResetConfirm(true)}
               onOpenBackToLobby={() => setShowBackToLobbyConfirm(true)}
+              onCancelRemovalRequest={cancelRemovalRequest}
               onOpenFeedback={() => setShowFeedback(true)}
             />
           </main>

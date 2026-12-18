@@ -118,6 +118,7 @@
     "resetGame": "Reset Game?",
     "resetGameDesc": "This will revert the game to the start of the voyage. All actions (Cabin Searches, Floggings, Conversions) will be undone. Roles will remain the same.",
     "backToLobby": "Back to Lobby?",
+    "cancelRequest": "Call off the request waiting for {{name}}",
     "backToLobbyDesc": "This will completely reset the game state and return everyone to the lobby. Roles will be cleared and the voyage will end.",
     "not": "NOT",
     "unavailable": "Unavailable",

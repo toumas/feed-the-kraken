@@ -44,6 +44,7 @@ describe("GameView", () => {
     onOpenDenial: vi.fn(),
     onOpenResetGame: vi.fn(),
     onOpenBackToLobby: vi.fn(),
+    onCancelRemovalRequest: vi.fn(),
     onOpenFeedback: vi.fn(),
   };
 
@@ -175,6 +176,53 @@ describe("GameView", () => {
     const button = screen.getByText("Feed the Kraken");
     fireEvent.click(button);
     expect(onOpenFeedTheKraken).toHaveBeenCalled();
+  });
+
+  // A flogging request from p1 that waits for p2's answer.
+  const waitingLobby = (hostId: string): LobbyState => ({
+    ...mockLobby,
+    players: [
+      { ...mockLobby.players[0], isHost: hostId === "p1" },
+      {
+        ...mockLobby.players[0],
+        id: "p2",
+        name: "Player 2",
+        isHost: hostId === "p2",
+      },
+    ],
+    floggingStatus: {
+      initiatorId: "p1",
+      targetPlayerId: "p2",
+      state: "PENDING",
+    },
+  });
+
+  it("lets the host call off a request that waits for an answer", () => {
+    const onCancelRemovalRequest = vi.fn();
+    render(
+      <GameView
+        {...defaultProps}
+        lobby={waitingLobby("p1")}
+        onCancelRemovalRequest={onCancelRemovalRequest}
+      />,
+    );
+    revealRole();
+    fireEvent.click(
+      screen.getByText("Call off the request waiting for Player 2"),
+    );
+    expect(onCancelRemovalRequest).toHaveBeenCalled();
+  });
+
+  it("shows the call-off button to nobody but the host", () => {
+    render(<GameView {...defaultProps} lobby={waitingLobby("p2")} />);
+    revealRole();
+    expect(screen.queryByText(/Call off the request/)).toBeNull();
+  });
+
+  it("shows no call-off button while nothing waits", () => {
+    render(<GameView {...defaultProps} />);
+    revealRole();
+    expect(screen.queryByText(/Call off the request/)).toBeNull();
   });
 
   it("calls onOpenOffWithTongue when not used", () => {

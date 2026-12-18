@@ -223,6 +223,7 @@ export type MessagePayload =
       answer: string;
     }
   | { type: "CANCEL_CULT_GUNS_STASH"; playerId: string }
+  | { type: "CANCEL_REMOVAL_REQUEST"; playerId: string }
   | { type: "RESET_GAME" }
   | { type: "BACK_TO_LOBBY"; playerId: string }
   | {

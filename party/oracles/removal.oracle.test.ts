@@ -14,9 +14,9 @@
  * ```
  *
  * Why does a bad target matter so much? While a request waits, nothing else
- * in the game moves, not even the host's Back to Lobby. A request to someone
- * who is not at the table can never be answered, so it would hold the whole
- * voyage forever.
+ * in the game moves, not even the host's Back to Lobby, until the target
+ * answers or the host calls it off. A request to someone who is not at the
+ * table can never be answered.
  *
  * For every removal request, the asked player is asked only when the voyage
  * is not over, the asker is a player still in the game, the target is
@@ -29,10 +29,14 @@
  * eliminated player "cannot perform actions" (GameView.tsx:116); "The captain
  * cannot feed themselves to the Kraken".
  *
- * For every open request, only the asked player's answer closes it: yes
- * carries the action out, no leaves everything as it was and uses nothing up
- * (party/machine/prompts.ts "Only the player a prompt asked may answer it";
- * the tests that deny each action).
+ * For every open request, only the asked player's answer or the host's
+ * cancel closes it: yes carries the action out; no, or the host's cancel,
+ * leaves everything as it was and uses nothing up (party/machine/prompts.ts
+ * "Only the player a prompt asked may answer it"; the tests that deny each
+ * action; Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-18: the host
+ * can call off a waiting request, so a player who never answers cannot stop
+ * the game). The host is seat 0, or after they leave the next seat at the
+ * table.
  *
  * For every yes, Feed the Kraken eliminates the target, and its result names
  * the target and says the Cult won exactly when the target is the Cult
@@ -54,13 +58,14 @@
  * flogging card's allowed pair, the open request and the uses. It reads only
  * the history: six seats on a manual deal with the Cult Leader on any seat,
  * requests from any seat to any seat or to a seat nobody holds, answers from
- * the asked player or anyone else, Denial of Command, players leaving, and
- * Back to Lobby. Math.random follows draws in the history, so the flogging
- * card varies; it is checked as an allowed pair, never as one answer.
+ * the asked player or anyone else, cancels from the host or anyone else,
+ * Denial of Command, players leaving, and Back to Lobby. Math.random follows
+ * draws in the history, so the flogging card varies; it is checked as an
+ * allowed pair, never as one answer.
  *
- * Limits: not decided yet, and so not checked: whether a request that waits
- * can be withdrawn or overridden by Back to Lobby (it is checked to wait).
- * Back to Lobby is tried only while all six players are at the table. No conversion happens, so no seat
+ * Limits: the asker cannot withdraw a request, and Back to Lobby still waits
+ * for it to close: the host cancels it first. Back to Lobby is tried only
+ * while all six players are at the table. No conversion happens, so no seat
  * is a converted Cultist. GameServer's sockets are not driven.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
@@ -106,6 +111,7 @@ type Step =
   | { kind: "answer"; action: Action; by: number; yes: boolean }
   | { kind: "deny"; by: number }
   | { kind: "leave"; by: number }
+  | { kind: "cancel"; by: number }
   | { kind: "lobby" };
 type History = { leader: number; steps: Step[]; draws: number[] };
 
@@ -125,7 +131,7 @@ const allowed = (r: Role) => {
 type Resolved =
   | { kind: "request"; action: Action; by: string; target: string }
   | { kind: "answer"; action: Action; by: string; yes: boolean }
-  | { kind: "deny" | "leave"; by: string }
+  | { kind: "deny" | "leave" | "cancel"; by: string }
   | { kind: "lobby" };
 function plan(h: History): Resolved[] {
   let asked = id(0);
@@ -172,6 +178,16 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   {
     weight: 1,
     arbitrary: fc.record({ kind: fc.constant("leave" as const), by: seat0 }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("cancel" as const),
+      by: fc.oneof(
+        { weight: 2, arbitrary: fc.constant(0) },
+        { weight: 1, arbitrary: seat0 },
+      ),
+    }),
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant("lobby" as const) }) },
 );
@@ -306,6 +322,13 @@ function predict(h: History): Expected {
             result = ["flog", anyOf(options)];
           }
         }
+      } else if (s.kind === "cancel") {
+        // The host is whoever sits first at the table.
+        if (open && s.by === roster.find((p) => present.has(p))) {
+          reach("cancel");
+          result = [open.action, null];
+          open = null;
+        } else if (open) reach("guestCancel");
       } else if (open) {
         reach("whileOpen");
       } else if (s.kind === "deny") {
@@ -433,6 +456,18 @@ function play(
                     : "done",
             ]);
           }
+        } else if (s.kind === "cancel") {
+          const before = actions.map(status);
+          actor.send({ type: "CANCEL_REMOVAL_REQUEST", playerId: s.by });
+          // A cancel that settled a request: it shows no result.
+          actions.forEach((a, i) => {
+            const after = status(a);
+            if (after !== before[i])
+              observe("effect", [
+                a,
+                after?.state === "COMPLETED" ? "completed" : null,
+              ]);
+          });
         } else if (s.kind === "deny") {
           actor.send({ type: "DENIAL_OF_COMMAND", playerId: s.by });
         } else if (s.kind === "leave") {
@@ -560,6 +595,22 @@ const cases: Record<string, History> = {
     ask("tongue", 3, 4),
     yes("feed"),
   ]),
+  // The host calls off each kind of request; when the host leaves, the next
+  // seat hosts. Nothing is used up: the Kraken is still fed twice after.
+  cancel: base([
+    ask("feed", 1, 2),
+    { kind: "cancel", by: 0 },
+    yes("feed"),
+    ask("flog", 1, 2),
+    { kind: "cancel", by: 0 },
+    ask("tongue", 1, 2),
+    { kind: "leave", by: 0 },
+    { kind: "cancel", by: 1 },
+    ask("feed", 1, 2),
+    yes("feed"),
+    ask("feed", 1, 3),
+    yes("feed"),
+  ]),
   // A silenced player can still be flogged and fed.
   silencedTarget: base([
     ask("tongue", 1, 2),
@@ -567,6 +618,14 @@ const cases: Record<string, History> = {
     ask("flog", 1, 2),
     yes("flog"),
     ask("feed", 1, 2),
+    yes("feed"),
+  ]),
+  // Nobody but the host can call a request off, not even the asker.
+  guestCancel: base([
+    ask("feed", 1, 2),
+    { kind: "cancel", by: 1 },
+    { kind: "cancel", by: 2 },
+    { kind: "cancel", by: 3 },
     yes("feed"),
   ]),
   // After the Cult wins, only leaving and Back to Lobby do anything.
@@ -600,8 +659,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "answer",
-    "For every open removal request, only the asked player's answer closes it: yes carries the action out, feeding the Cult Leader ending the voyage, and no leaves everything as it was and uses nothing up.",
-    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage; ` +
+    "For every open removal request, only the asked player's answer or the host's cancel closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, or the host's cancel, leaves everything as it was and uses nothing up.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, and the host can call off a waiting request; ` +
       PROMPT_AUTHORITY,
     "feed",
     ["feedTheKraken", ["p1", "p2"], null, null],
@@ -643,7 +702,7 @@ for (const [field, statement, authority, constructed, wrong] of [
       statement,
       authority,
       limits:
-        "Six seats on a manual deal and no conversion. Whether a waiting request can be withdrawn or overridden by Back to Lobby is not decided: it is checked to wait. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
+        "Six seats on a manual deal and no conversion. The asker cannot withdraw a request, and Back to Lobby still waits for it to close: the host cancels it first. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (h) => reached(h),

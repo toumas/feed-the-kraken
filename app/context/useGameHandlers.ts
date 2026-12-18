@@ -244,6 +244,11 @@ export function useGameHandlers(config: GameHandlersConfig) {
     [sendMessage, myPlayerId],
   );
 
+  // The host calls off whichever removal request is waiting for an answer.
+  const cancelRemovalRequest = useCallback(() => {
+    sendMessage({ type: "CANCEL_REMOVAL_REQUEST", playerId: myPlayerId });
+  }, [sendMessage, myPlayerId]);
+
   // ==========================================================================
   // Feed the Kraken Actions
   // ==========================================================================
@@ -384,6 +389,7 @@ export function useGameHandlers(config: GameHandlersConfig) {
     submitGunsStashDistribution,
     cancelGunsStash,
     submitGunsStashAction,
+    cancelRemovalRequest,
     // Feed the kraken
     handleFeedTheKrakenRequest,
     handleFeedTheKrakenResponse,

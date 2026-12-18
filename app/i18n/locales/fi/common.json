@@ -118,6 +118,7 @@
     "resetGame": "Nollaa peli?",
     "resetGameDesc": "Tämä palauttaa pelin matkan alkuun. Kaikki toiminnot (Hytin tarkastukset, ruoskinnat, kultin liittymistoiminnot) perutaan. Roolit pysyvät samoina.",
     "backToLobby": "Takaisin aulaan?",
+    "cancelRequest": "Peru pyyntö, joka odottaa pelaajaa {{name}}",
     "backToLobbyDesc": "Tämä nollaa pelin tilan täysin ja palauttaa kaikki aulaan. Roolit tyhjennetään ja matka päättyy.",
     "not": "Muu kuin",
     "unavailable": "Ei valittavissa",

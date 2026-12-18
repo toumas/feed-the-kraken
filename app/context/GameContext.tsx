@@ -110,6 +110,9 @@ export interface GameContextValue {
   isGunsStashDismissed: boolean;
   setIsGunsStashDismissed: (dismissed: boolean) => void;
 
+  // The host calls off a waiting Feed the Kraken, flogging or Off with Tongue
+  cancelRemovalRequest: () => void;
+
   // Feed the Kraken Actions
   handleFeedTheKrakenRequest: (targetPlayerId: string) => void;
   handleFeedTheKrakenResponse: (confirmed: boolean) => void;

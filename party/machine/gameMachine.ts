@@ -1765,6 +1765,11 @@ export const gameMachine = setup({
 
         floggingAction: {
           on: {
+            CANCEL_REMOVAL_REQUEST: {
+              guard: "isHost",
+              target: "idle",
+              actions: "clearFloggingStatus",
+            },
             FLOGGING_CONFIRMATION_RESPONSE: [
               {
                 guard: and(["isPromptedPlayer", "isConfirmed"]),
@@ -1872,6 +1877,11 @@ export const gameMachine = setup({
 
         feedTheKraken: {
           on: {
+            CANCEL_REMOVAL_REQUEST: {
+              guard: "isHost",
+              target: "idle",
+              actions: "cancelFeedTheKraken",
+            },
             FEED_THE_KRAKEN_RESPONSE: [
               {
                 guard: and(["isPromptedPlayer", "isConfirmed"]),
@@ -1903,6 +1913,11 @@ export const gameMachine = setup({
 
         offWithTongueAction: {
           on: {
+            CANCEL_REMOVAL_REQUEST: {
+              guard: "isHost",
+              target: "idle",
+              actions: "clearOffWithTongueStatus",
+            },
             OFF_WITH_TONGUE_RESPONSE: [
               {
                 guard: and(["isPromptedPlayer", "isConfirmed"]),

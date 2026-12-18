@@ -350,6 +350,12 @@ export type OffWithTongueResponseEvent = {
   confirmed: boolean;
 };
 
+// The host calls off whichever removal request is waiting for its answer.
+export type CancelRemovalRequestEvent = {
+  type: "CANCEL_REMOVAL_REQUEST";
+  playerId: string;
+};
+
 // Game management events
 export type ResetGameEvent = { type: "RESET_GAME"; playerId: string };
 export type BackToLobbyEvent = { type: "BACK_TO_LOBBY"; playerId: string };
@@ -391,6 +397,7 @@ export type GameEvent =
   | SubmitCultGunsStashDistributionEvent
   | SubmitCultGunsStashActionEvent
   | CancelCultGunsStashEvent
+  | CancelRemovalRequestEvent
   | FeedTheKrakenRequestEvent
   | FeedTheKrakenResponseEvent
   | OffWithTongueRequestEvent
