@@ -17,7 +17,7 @@
  * Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-17: re-pick when
  * the confirmed picks do not match.
  *
- * Five seats with the default counts: three Sailors, a Pirate and the Cult
+ * Five seats with the counts set to three Sailors, a Pirate and the Cult
  * Leader. Each round every seat picks once in seat order, and the first
  * `confirms` seats confirm; only the last round may stay open. Picks are
  * drawn half the time as a shuffle of the counts so matches are common.
@@ -107,12 +107,13 @@ for (const [field, statement, authority] of [
     owns: [
       "party/machine/gameMachine.ts#picksDealt",
       "party/machine/gameMachine.ts#confirmPick",
+      "party/machine/gameMachine.ts#dealSelectedRoles",
     ],
     law: {
       statement,
       authority,
       limits:
-        "Five seats with default counts; each seat picks once per round and confirms in seat order. Changing a confirmed pick and the host's cancel are not driven.",
+        "Five seats with counts of three Sailors, a Pirate and the Cult Leader; each seat picks once per round and confirms in seat order. Changing a confirmed pick and the host's cancel are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: ({ rounds, confirms }) => {
@@ -132,32 +133,41 @@ for (const [field, statement, authority] of [
     },
     model: (history) => (field === "round" ? predict(history) : []),
     driver({ rounds, confirms }, observe) {
-      voyage(SEATS, true, observe, (actor) => {
-        const snapshot = () => actor.getSnapshot();
-        for (const [r, roles] of rounds.entries()) {
-          const confirmed = r === rounds.length - 1 ? confirms : SEATS;
-          roles.forEach((role, s) => {
-            actor.send({ type: "SELECT_ROLE", playerId: id(s), role });
-            if (s < confirmed)
-              actor.send({ type: "CONFIRM_ROLE", playerId: id(s) });
-          });
-          const c = snapshot().context;
-          const status = c.roleSelectionStatus;
-          const dealt = snapshot().matches({ playing: "idle" });
-          observe("round", [
-            dealt
-              ? "dealt"
-              : snapshot().matches({ playing: "roleSelection" })
-                ? "selecting"
-                : "other",
-            status?.state,
-            dealt ? undefined : status?.selections,
-            status?.unmatched === true,
-            dealt ? c.assignments : null,
-          ]);
-          if (dealt || confirmed < SEATS) break;
-        }
-      });
+      voyage(
+        SEATS,
+        true,
+        observe,
+        (actor) => {
+          const snapshot = () => actor.getSnapshot();
+          for (const [r, roles] of rounds.entries()) {
+            const confirmed = r === rounds.length - 1 ? confirms : SEATS;
+            roles.forEach((role, s) => {
+              actor.send({ type: "SELECT_ROLE", playerId: id(s), role });
+              if (s < confirmed)
+                actor.send({ type: "CONFIRM_ROLE", playerId: id(s) });
+            });
+            const c = snapshot().context;
+            const status = c.roleSelectionStatus;
+            const dealt = snapshot().matches({ playing: "idle" });
+            observe("round", [
+              dealt
+                ? "dealt"
+                : snapshot().matches({ playing: "roleSelection" })
+                  ? "selecting"
+                  : "other",
+              status?.state,
+              dealt ? undefined : status?.selections,
+              status?.unmatched === true,
+              dealt ? c.assignments : null,
+            ]);
+            if (dealt || confirmed < SEATS) break;
+          }
+        },
+        0.25,
+        false,
+        id,
+        { SAILOR: 3, PIRATE: 1, CULT_LEADER: 1, CULTIST: 0 },
+      );
     },
     check: (_, trace, expected) =>
       field === "error"

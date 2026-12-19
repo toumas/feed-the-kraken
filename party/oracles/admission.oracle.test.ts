@@ -90,7 +90,7 @@ for (const [field, statement, authority] of [
     id: law,
     owns: [
       "party/machine/gameMachine.ts#isExistingPlayer",
-      "party/machine/gameMachine.ts#hasInitialGameState",
+      "party/machine/gameMachine.ts#hasDealtRoles",
       "party/machine/gameMachine.ts#setOnline",
     ],
     law: {

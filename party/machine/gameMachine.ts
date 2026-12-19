@@ -17,7 +17,6 @@ import {
   getRolesForRoleCounts,
   getShuffledRolesForRoleCounts,
   isValidComposition,
-  isValidRoleCounts,
   ROLE_KEYS,
 } from "@/app/utils/role-utils";
 import {
@@ -37,10 +36,12 @@ import type {
   GameContext,
   GameEvent,
   GunsStashStatus,
+  KickPlayerEvent,
   Player,
   Role,
   RoleCounts,
   RoleSelectionStatus,
+  SetRoleCountsEvent,
 } from "./types";
 
 // =============================================================================
@@ -68,22 +69,26 @@ function createPlayer(
   };
 }
 
-function generateBotName(): string {
-  const adjectives = ["Swift", "Brave", "Silent", "Dark", "Wild"];
-  const nouns = ["Sailor", "Pirate", "Captain", "Mate", "Swabbie"];
-  const adj = adjectives[Math.floor(Math.random() * adjectives.length)];
-  const noun = nouns[Math.floor(Math.random() * nouns.length)];
-  return `${adj} ${noun}`;
-}
+const LOST_SEAT_ROLES = ["SAILOR", "PIRATE", "CULTIST"] as const;
 
+/**
+ * Edited counts follow the crew: each new seat is a Sailor, and each lost
+ * seat takes a Sailor, else a Pirate, else a Cultist, never the Cult Leader.
+ */
 function adjustRoleCountsForPlayerCount(
   roleCounts: RoleCounts,
   playerCountDelta: number,
 ): RoleCounts {
-  return {
+  const counts = {
     ...roleCounts,
-    SAILOR: Math.max(0, roleCounts.SAILOR + playerCountDelta),
+    SAILOR: roleCounts.SAILOR + Math.max(0, playerCountDelta),
   };
+  for (let lost = -playerCountDelta; lost > 0; lost--) {
+    const role = LOST_SEAT_ROLES.find((r) => counts[r] > 0);
+    if (!role) break;
+    counts[role]--;
+  }
+  return counts;
 }
 
 /** Whether every seat has confirmed a pick that matches the role counts. */
@@ -128,25 +133,193 @@ function confirmPick(
     : next;
 }
 
-function getCurrentRoleCounts(context: GameContext): RoleCounts {
-  return (
-    context.roleCounts ??
-    getDefaultRoleCountsForPlayerCount(context.players.length)
-  );
-}
-
 function getRoleCountsForNextPlayerCount(
   context: GameContext,
   nextPlayerCount: number,
 ): RoleCounts {
   if (context.roleCountsCustomized) {
     return adjustRoleCountsForPlayerCount(
-      getCurrentRoleCounts(context),
+      context.roleCounts,
       nextPlayerCount - context.players.length,
     );
   }
 
   return getDefaultRoleCountsForPlayerCount(nextPlayerCount);
+}
+
+/** The lobby's new seats, with the role counts that follow them. */
+function seat(context: GameContext, players: Player[]) {
+  return {
+    players,
+    roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
+  };
+}
+
+/**
+ * A player leaves. The first remaining seat hosts when the host leaves. An
+ * emptied lobby keeps its counts: nobody holds a seat to see them, and
+ * CREATE_LOBBY sets the table's again.
+ */
+function unseat(context: GameContext, playerId: string) {
+  const players = context.players.filter((p) => p.id !== playerId);
+  if (
+    players.length > 0 &&
+    context.players.find((p) => p.id === playerId)?.isHost
+  ) {
+    players[0] = { ...players[0], isHost: true };
+  }
+  return seat(context, players);
+}
+
+/**
+ * A bot takes the first `bot-<n>` no seat holds, so no two seats share an
+ * ID, and is named Bot <n> after it.
+ */
+function seatBot(context: GameContext) {
+  const taken = new Set(context.players.map((p) => p.id));
+  let n = 1;
+  while (taken.has(`${BOT_ID_PREFIX}${n}`)) n++;
+  return seat(context, [
+    ...context.players,
+    createPlayer(`${BOT_ID_PREFIX}${n}`, `Bot ${n}`, null, false),
+  ]);
+}
+
+const isHostId = (context: GameContext, playerId: string | undefined) =>
+  context.players.some((p) => p.isHost && p.id === playerId);
+
+/** The host may edit the counts to whole non-negative numbers with one Cult Leader. */
+function canSetRoleCounts(
+  context: GameContext,
+  { playerId, counts }: { playerId: string; counts: RoleCounts | null },
+) {
+  return (
+    isHostId(context, playerId) &&
+    typeof counts === "object" &&
+    counts !== null &&
+    Object.keys(counts).length === ROLE_KEYS.length &&
+    counts.CULT_LEADER === 1 &&
+    ROLE_KEYS.every(
+      (role) => Number.isInteger(counts[role]) && counts[role] >= 0,
+    )
+  );
+}
+
+const tableRoleCounts = (context: GameContext) => ({
+  roleCounts: getDefaultRoleCountsForPlayerCount(context.players.length),
+  roleCountsCustomized: false,
+});
+
+/**
+ * Only the host starts, with enough seats and counts that fit them. Stored
+ * counts are always whole numbers with one Cult Leader: the table's, or an
+ * edit canSetRoleCounts accepted.
+ */
+function canStart(
+  context: GameContext,
+  event: GameEvent,
+  mode: GameContext["roleDistributionMode"],
+) {
+  return (
+    "playerId" in event &&
+    isHostId(context, event.playerId) &&
+    context.players.length >= MIN_PLAYERS &&
+    ROLE_KEYS.reduce((seats, role) => seats + context.roleCounts[role], 0) ===
+      context.players.length &&
+    context.roleDistributionMode === mode
+  );
+}
+
+function canKickPlayer(
+  context: GameContext,
+  { playerId, targetPlayerId }: { playerId: string; targetPlayerId: string },
+) {
+  const target = context.players.find((p) => p.id === targetPlayerId);
+  return isHostId(context, playerId) && target !== undefined && !target.isHost;
+}
+
+/** What a voyage changes besides roles and seats, as it stands at the start. */
+const VOYAGE_START = {
+  isFloggingUsed: false,
+  isGunsStashUsed: false,
+  isCultCabinSearchUsed: false,
+  isOffWithTongueUsed: false,
+  conversionCount: 0,
+  feedTheKrakenCount: 0,
+  cabinSearchCount: 0,
+  convertedPlayerIds: [],
+  conversionStatus: undefined,
+  cabinSearchStatus: undefined,
+  captainCabinSearchStatus: undefined,
+  gunsStashStatus: undefined,
+  floggingStatus: undefined,
+  feedTheKrakenStatus: undefined,
+  offWithTongueStatus: undefined,
+} satisfies Partial<GameContext>;
+
+/** A seat as every voyage deals it: in the game, convertible, tongue intact. */
+function freshSeat(player: Player): Player {
+  return {
+    ...player,
+    isEliminated: false,
+    isUnconvertible: false,
+    notRole: null,
+    hasTongue: true,
+  };
+}
+
+/**
+ * A voyage begins with these roles and a Captain drawn among the seats.
+ * originalRoles keeps the deal for RESET_GAME: only the deal and Back to
+ * Lobby write it. The seats need no copy: a voyage starts from the lobby,
+ * where the initial context and backToLobby leave every seat fresh and
+ * nothing of an earlier voyage.
+ */
+function beginVoyage(context: GameContext, assignments: Record<string, Role>) {
+  return {
+    assignments,
+    captainId:
+      context.players[Math.floor(Math.random() * context.players.length)].id,
+    originalRoles: { ...assignments },
+  };
+}
+
+/** Shuffles the role counts into the seats. */
+function dealRoles(context: GameContext) {
+  const shuffled = getShuffledRolesForRoleCounts(context.roleCounts);
+  return beginVoyage(
+    context,
+    Object.fromEntries(context.players.map((p, i) => [p.id, shuffled[i]])),
+  );
+}
+
+/**
+ * Deals the roles the seats picked and confirmed. Runs only once
+ * allRolesConfirmed holds, which needs a role selection.
+ */
+function dealSelectedRoles(context: GameContext) {
+  const status = context.roleSelectionStatus as RoleSelectionStatus;
+  return {
+    ...beginVoyage(
+      context,
+      Object.fromEntries(
+        Object.entries(status.selections).map(([id, s]) => [id, s.role]),
+      ),
+    ),
+    roleSelectionStatus: { ...status, state: "COMPLETED" as const },
+  };
+}
+
+/**
+ * RESET_GAME: the voyage's dealt roles and Captain, every seat back in the
+ * game as dealt, and nothing else of the voyage kept.
+ */
+function resetVoyage(context: GameContext) {
+  return {
+    ...VOYAGE_START,
+    assignments: { ...context.originalRoles },
+    players: context.players.map(freshSeat),
+  };
 }
 
 // =============================================================================
@@ -648,41 +821,15 @@ export const gameMachine = setup({
   guards: {
     // The server sets playerId on every client event to the sending seat.
     isHost: ({ context, event }) =>
-      context.players.some(
-        (p) => p.isHost && p.id === (event as { playerId?: string }).playerId,
-      ),
+      isHostId(context, (event as { playerId?: string }).playerId),
     hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
     canJoinLobby: () => true,
-    hasInitialGameState: ({ context }) =>
-      context.initialGameState !== undefined,
+    hasDealtRoles: ({ context }) => context.originalRoles !== undefined,
     isExistingPlayer: ({ context, event }) =>
       event.type === "JOIN_LOBBY" &&
       context.players.some((player) => player.id === event.playerId),
-    hasValidRoleCounts: ({ context }) =>
-      isValidRoleCounts(getCurrentRoleCounts(context), context.players.length),
-    canSetRoleCounts: ({ context, event }) => {
-      if (event.type !== "SET_ROLE_COUNTS") return false;
-      const player = context.players.find((p) => p.id === event.playerId);
-      if (player?.isHost !== true) return false;
-      if (!event.counts || typeof event.counts !== "object") return false;
-      if (Object.keys(event.counts).length !== ROLE_KEYS.length) return false;
-
-      return (
-        event.counts.CULT_LEADER === 1 &&
-        ROLE_KEYS.every(
-          (role) =>
-            Number.isInteger(event.counts[role]) && event.counts[role] >= 0,
-        ) &&
-        Object.values(event.counts).every(
-          (count) => Number.isInteger(count) && count >= 0,
-        )
-      );
-    },
-    canResetRoleCounts: ({ context, event }) => {
-      if (event.type !== "RESET_ROLE_COUNTS") return false;
-      const player = context.players.find((p) => p.id === event.playerId);
-      return player?.isHost === true;
-    },
+    canSetRoleCounts: ({ context, event }) =>
+      canSetRoleCounts(context, event as SetRoleCountsEvent),
     isManualMode: ({ context }) => context.roleDistributionMode === "manual",
     isAutomaticMode: ({ context }) =>
       context.roleDistributionMode === "automatic",
@@ -691,7 +838,7 @@ export const gameMachine = setup({
       picksDealt(
         context.roleSelectionStatus,
         context.players,
-        getCurrentRoleCounts(context),
+        context.roleCounts,
       ),
     conversionCancelled: ({ context }) =>
       context.conversionStatus?.state === "CANCELLED",
@@ -764,40 +911,11 @@ export const gameMachine = setup({
     ) => isAsker(context, event, response),
     isConfirmed: ({ event }) =>
       (event as { confirmed?: unknown }).confirmed === true,
-    canStartManual: ({ context, event }) => {
-      if (!("playerId" in event)) return false;
-      const player = context.players.find((p) => p.id === event.playerId);
-      return (
-        player?.isHost === true &&
-        context.players.length >= MIN_PLAYERS &&
-        isValidRoleCounts(
-          getCurrentRoleCounts(context),
-          context.players.length,
-        ) &&
-        context.roleDistributionMode === "manual"
-      );
-    },
-    canStartAutomatic: ({ context, event }) => {
-      if (!("playerId" in event)) return false;
-      const player = context.players.find((p) => p.id === event.playerId);
-      return (
-        player?.isHost === true &&
-        context.players.length >= MIN_PLAYERS &&
-        isValidRoleCounts(
-          getCurrentRoleCounts(context),
-          context.players.length,
-        ) &&
-        context.roleDistributionMode === "automatic"
-      );
-    },
-    canKickPlayer: ({ context, event }) => {
-      if (!("playerId" in event) || !("targetPlayerId" in event)) return false;
-      const kicker = context.players.find((p) => p.id === event.playerId);
-      const target = context.players.find(
-        (p) => p.id === (event as { targetPlayerId: string }).targetPlayerId,
-      );
-      return kicker?.isHost === true && target !== undefined && !target.isHost;
-    },
+    canStartManual: ({ context, event }) => canStart(context, event, "manual"),
+    canStartAutomatic: ({ context, event }) =>
+      canStart(context, event, "automatic"),
+    canKickPlayer: ({ context, event }) =>
+      canKickPlayer(context, event as KickPlayerEvent),
     lastKickedPlayerLeaving: ({ context, event }) => {
       if (!("targetPlayerId" in event)) return false;
       const remaining = context.players.filter(
@@ -831,7 +949,7 @@ export const gameMachine = setup({
       if (context.players.some((p) => p.id === event.playerId))
         // A rejoin keeps the seat's profile; UPDATE_PROFILE changes it.
         return { players: setOnline(context.players, event.playerId, true) };
-      const players = [
+      return seat(context, [
         ...context.players,
         createPlayer(
           event.playerId,
@@ -839,46 +957,21 @@ export const gameMachine = setup({
           event.playerPhoto,
           false,
         ),
-      ];
-      return {
-        players,
-        roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
-      };
+      ]);
     }),
 
-    removePlayer: assign(({ context, event }) => {
-      if (event.type !== "LEAVE_LOBBY") return {};
-      const filtered = context.players.filter((p) => p.id !== event.playerId);
+    removePlayer: assign(({ context, event }) =>
+      event.type === "LEAVE_LOBBY" ? unseat(context, event.playerId) : {},
+    ),
 
-      if (
-        filtered.length > 0 &&
-        !filtered.some((p) => p.isHost) &&
-        context.players.find((p) => p.id === event.playerId)?.isHost
-      ) {
-        filtered[0] = { ...filtered[0], isHost: true };
-      }
-
-      return {
-        players: filtered,
-        roleCounts:
-          filtered.length === 0
-            ? getDefaultRoleCountsForPlayerCount(filtered.length)
-            : getRoleCountsForNextPlayerCount(context, filtered.length),
-        roleCountsCustomized:
-          filtered.length === 0 ? false : context.roleCountsCustomized,
-      };
-    }),
-
-    kickPlayer: assign(({ context, event }) => {
-      if (event.type !== "KICK_PLAYER") return {};
-      const players = context.players.filter(
-        (p) => p.id !== event.targetPlayerId,
-      );
-      return {
-        players,
-        roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
-      };
-    }),
+    kickPlayer: assign(({ context, event }) =>
+      event.type === "KICK_PLAYER"
+        ? seat(
+            context,
+            context.players.filter((p) => p.id !== event.targetPlayerId),
+          )
+        : {},
+    ),
 
     updateProfile: assign(({ context, event }) => {
       if (event.type !== "UPDATE_PROFILE") return {};
@@ -891,21 +984,7 @@ export const gameMachine = setup({
       };
     }),
 
-    addBot: assign(({ context }) => {
-      const players = [
-        ...context.players,
-        createPlayer(
-          `${BOT_ID_PREFIX}${Date.now()}`,
-          generateBotName(),
-          null,
-          false,
-        ),
-      ];
-      return {
-        players,
-        roleCounts: getRoleCountsForNextPlayerCount(context, players.length),
-      };
-    }),
+    addBot: assign(({ context }) => seatBot(context)),
 
     setRoleDistributionMode: assign(({ event }) => {
       if (event.type !== "SET_ROLE_DISTRIBUTION_MODE") return {};
@@ -920,60 +999,13 @@ export const gameMachine = setup({
       };
     }),
 
-    resetRoleCounts: assign(({ context }) => ({
-      roleCounts: getDefaultRoleCountsForPlayerCount(context.players.length),
-      roleCountsCustomized: false,
-    })),
+    resetRoleCounts: assign(({ context }) => tableRoleCounts(context)),
 
     // Role assignment actions
-    assignRolesAutomatic: assign(({ context }) => {
-      const shuffled = getShuffledRolesForRoleCounts(
-        getCurrentRoleCounts(context),
-      );
-      const captainId =
-        context.players[Math.floor(Math.random() * context.players.length)].id;
-
-      const assignments: Record<string, Role> = {};
-      context.players.forEach((p, index) => {
-        assignments[p.id] = shuffled[index];
-      });
-
-      return {
-        assignments,
-        captainId,
-        originalRoles: { ...assignments },
-        isFloggingUsed: false,
-        isGunsStashUsed: false,
-        isCultCabinSearchUsed: false,
-        isOffWithTongueUsed: false,
-        conversionCount: 0,
-        feedTheKrakenCount: 0,
-        cabinSearchCount: 0,
-        convertedPlayerIds: [],
-        // Explicitly clear all game status fields
-        conversionStatus: undefined,
-        cabinSearchStatus: undefined,
-        captainCabinSearchStatus: undefined,
-        gunsStashStatus: undefined,
-        floggingStatus: undefined,
-        feedTheKrakenStatus: undefined,
-        feedTheKrakenResult: undefined,
-        offWithTongueStatus: undefined,
-        initialGameState: {
-          assignments: { ...assignments },
-          originalRoles: { ...assignments },
-          players: context.players.map((p) => ({
-            id: p.id,
-            isEliminated: p.isEliminated,
-            isUnconvertible: p.isUnconvertible,
-            notRole: p.notRole,
-          })),
-        },
-      };
-    }),
+    assignRolesAutomatic: assign(({ context }) => dealRoles(context)),
 
     initManualRoleSelection: assign(({ context }) => {
-      const roles = getRolesForRoleCounts(getCurrentRoleCounts(context));
+      const roles = getRolesForRoleCounts(context.roleCounts);
       return {
         roleSelectionStatus: {
           state: "SELECTING" as const,
@@ -1021,61 +1053,13 @@ export const gameMachine = setup({
         roleSelectionStatus: confirmPick(
           context.roleSelectionStatus,
           context.players,
-          getCurrentRoleCounts(context),
+          context.roleCounts,
           event.playerId,
         ),
       };
     }),
 
-    finalizeManualRoles: assign(({ context }) => {
-      if (!context.roleSelectionStatus) return {};
-
-      const assignments: Record<string, Role> = {};
-      for (const [playerId, selection] of Object.entries(
-        context.roleSelectionStatus.selections,
-      )) {
-        assignments[playerId] = selection.role;
-      }
-
-      return {
-        assignments,
-        captainId:
-          context.players[Math.floor(Math.random() * context.players.length)]
-            .id,
-        originalRoles: { ...assignments },
-        roleSelectionStatus: {
-          ...context.roleSelectionStatus,
-          state: "COMPLETED" as const,
-        },
-        isFloggingUsed: false,
-        isGunsStashUsed: false,
-        isCultCabinSearchUsed: false,
-        isOffWithTongueUsed: false,
-        conversionCount: 0,
-        feedTheKrakenCount: 0,
-        cabinSearchCount: 0,
-        convertedPlayerIds: [],
-        // Explicitly clear all game status fields
-        conversionStatus: undefined,
-        cabinSearchStatus: undefined,
-        captainCabinSearchStatus: undefined,
-        gunsStashStatus: undefined,
-        floggingStatus: undefined,
-        feedTheKrakenStatus: undefined,
-        feedTheKrakenResult: undefined,
-        offWithTongueStatus: undefined,
-        initialGameState: {
-          assignments: { ...assignments },
-          originalRoles: { ...assignments },
-          players: context.players.map((p) => ({
-            id: p.id,
-            isEliminated: p.isEliminated,
-            isUnconvertible: p.isUnconvertible,
-            notRole: p.notRole,
-          })),
-        },
-      };
-    }),
+    finalizeManualRoles: assign(({ context }) => dealSelectedRoles(context)),
 
     cancelRoleSelection: assign(({ context, event }) => {
       if (
@@ -1456,87 +1440,17 @@ export const gameMachine = setup({
     }),
 
     clearOffWithTongueStatus: assign({ offWithTongueStatus: undefined }),
-    resetGame: assign(({ context }) => {
-      if (!context.initialGameState) return {};
-      return {
-        assignments: context.initialGameState.assignments,
-        originalRoles: context.initialGameState.originalRoles,
-        isFloggingUsed: false,
-        isGunsStashUsed: false,
-        isCultCabinSearchUsed: false,
-        isOffWithTongueUsed: false,
-        conversionCount: 0,
-        feedTheKrakenCount: 0,
-        cabinSearchCount: 0,
-        convertedPlayerIds: [],
-
-        // Clear all game status fields (matching backToLobby)
-        conversionStatus: undefined,
-        cabinSearchStatus: undefined,
-        captainCabinSearchStatus: undefined,
-        gunsStashStatus: undefined,
-        floggingStatus: undefined,
-        feedTheKrakenStatus: undefined,
-        feedTheKrakenResult: undefined,
-        offWithTongueStatus: undefined,
-        captainId: context.captainId,
-
-        players: context.players.map((p) => {
-          const initial = context.initialGameState?.players.find(
-            (ip) => ip.id === p.id,
-          );
-          if (initial) {
-            return {
-              ...p,
-              isEliminated: initial.isEliminated,
-              isUnconvertible: initial.isUnconvertible,
-              notRole: initial.notRole,
-              hasTongue: true,
-            };
-          }
-          return {
-            ...p,
-            isEliminated: false,
-            isUnconvertible: false,
-            notRole: null,
-            hasTongue: true,
-          };
-        }),
-      };
-    }),
+    resetGame: assign(({ context }) => resetVoyage(context)),
 
     backToLobby: assign(({ context }) => ({
+      ...VOYAGE_START,
       assignments: undefined,
       originalRoles: undefined,
       captainId: undefined,
       roleSelectionStatus: undefined,
-      isFloggingUsed: false,
-      isGunsStashUsed: false,
-      isCultCabinSearchUsed: false,
-      isOffWithTongueUsed: false,
-      conversionCount: 0,
-      feedTheKrakenCount: 0,
-      cabinSearchCount: 0,
-      convertedPlayerIds: [],
-
-      // Explicitly clear all game status fields
-      conversionStatus: undefined,
-      cabinSearchStatus: undefined,
-      captainCabinSearchStatus: undefined,
-      gunsStashStatus: undefined,
-      floggingStatus: undefined,
-      feedTheKrakenStatus: undefined,
-      feedTheKrakenResult: undefined,
-      offWithTongueStatus: undefined,
-
-      initialGameState: undefined,
       players: context.players.map((p) => ({
-        ...p,
+        ...freshSeat(p),
         isReady: false,
-        isEliminated: false,
-        isUnconvertible: false,
-        notRole: null,
-        hasTongue: true,
       })),
     })),
 
@@ -1618,7 +1532,7 @@ export const gameMachine = setup({
               actions: "setRoleCounts",
             },
             RESET_ROLE_COUNTS: {
-              guard: "canResetRoleCounts",
+              guard: "isHost",
               actions: "resetRoleCounts",
             },
             START_GAME: [
@@ -1652,7 +1566,7 @@ export const gameMachine = setup({
         },
         // An unfinished manual deal has no initial game state to restore.
         RESET_GAME: {
-          guard: and(["isHost", "hasInitialGameState"]),
+          guard: and(["isHost", "hasDealtRoles"]),
           target: ".idle",
           actions: "resetGame",
         },

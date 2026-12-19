@@ -461,29 +461,43 @@ for (const [law, statement, authority] of [
     model: (h) => walk(h),
     reached: (h) => walk(h).map((w) => w.state),
     driver(h, observe) {
-      voyage(SEATS, true, observe, (actor) => {
-        for (const [i] of deck.entries()) {
-          const playerId = id(i);
-          actor.send({ type: "SELECT_ROLE", playerId, role: role(h.turn, i) });
-          actor.send({ type: "CONFIRM_ROLE", playerId });
-        }
-        for (const s of h.out)
-          actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(s) });
-        for (const w of walk(h)) {
-          actor.send(w.event as Parameters<typeof actor.send>[0]);
-          const snapshot = actor.getSnapshot();
-          const c = snapshot.context;
-          observe("step", {
-            phase: phaseOf(snapshot.value),
-            status: c.captainCabinSearchStatus ?? null,
-            count: c.cabinSearchCount,
-            protected: c.players
-              .filter((p) => p.isUnconvertible)
-              .map((p) => p.id)
-              .sort(),
-          });
-        }
-      });
+      voyage(
+        SEATS,
+        true,
+        observe,
+        (actor) => {
+          for (const [i] of deck.entries()) {
+            const playerId = id(i);
+            actor.send({
+              type: "SELECT_ROLE",
+              playerId,
+              role: role(h.turn, i),
+            });
+            actor.send({ type: "CONFIRM_ROLE", playerId });
+          }
+          for (const s of h.out)
+            actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(s) });
+          for (const w of walk(h)) {
+            actor.send(w.event as Parameters<typeof actor.send>[0]);
+            const snapshot = actor.getSnapshot();
+            const c = snapshot.context;
+            observe("step", {
+              phase: phaseOf(snapshot.value),
+              status: c.captainCabinSearchStatus ?? null,
+              count: c.cabinSearchCount,
+              protected: c.players
+                .filter((p) => p.isUnconvertible)
+                .map((p) => p.id)
+                .sort(),
+            });
+          }
+        },
+        0.25,
+        false,
+        id,
+        // The deck needs the 3-Sailor composition of the two the table allows.
+        { SAILOR: 3, PIRATE: 1, CULT_LEADER: 1, CULTIST: 0 },
+      );
     },
     check(_h, trace, expected) {
       const errors = trace.filter((o) => o.checkpoint === "error");

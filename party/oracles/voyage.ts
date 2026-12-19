@@ -7,6 +7,7 @@ import {
 import type { Arbitrary } from "fast-check";
 import { vi } from "vitest";
 import { createActor, SimulatedClock } from "xstate";
+import type { RoleCounts } from "../../app/types";
 import { gameMachine } from "../machine/gameMachine";
 
 export const decision =
@@ -31,6 +32,9 @@ export function voyage(
   draw = 0.25,
   lobby = false,
   name = id,
+  // Counts the host sets before Start, for an oracle whose deal needs one
+  // composition where the table allows two.
+  counts?: RoleCounts,
 ) {
   const clock = new SimulatedClock();
   const actor = createActor(gameMachine, { clock });
@@ -46,6 +50,8 @@ export function voyage(
         playerId: name(0),
         mode: "manual",
       });
+    if (counts)
+      actor.send({ type: "SET_ROLE_COUNTS", playerId: name(0), counts });
     if (!lobby) actor.send({ type: "START_GAME", playerId: name(0) });
     run(actor, clock);
   } catch (error) {

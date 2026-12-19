@@ -107,17 +107,6 @@ export interface FeedTheKrakenResult {
   cultVictory: boolean;
 }
 
-export interface InitialGameState {
-  assignments: Record<string, Role>;
-  originalRoles: Record<string, Role>;
-  players: Array<{
-    id: string;
-    isEliminated: boolean;
-    isUnconvertible: boolean;
-    notRole: Role | null;
-  }>;
-}
-
 // =============================================================================
 // XState Machine Context
 // =============================================================================
@@ -169,7 +158,11 @@ export interface GameContext {
   };
   feedTheKrakenStatus?: FeedTheKrakenStatus;
   captainId?: string;
-  initialGameState?: InitialGameState;
+  /**
+   * Only in snapshots saved before 2026-12-19, when RESET_GAME read a copy of
+   * the deal here. Nothing writes it now, and viewFor keeps it from clients.
+   */
+  initialGameState?: unknown;
 }
 
 // =============================================================================

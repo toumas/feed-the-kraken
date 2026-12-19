@@ -18,16 +18,19 @@ function createRoleCounts(
 /**
  * Returns the default role counts for a lobby of the given size.
  *
- * The 5-player composition intentionally keeps the board game's two possible
- * variants. The server stores the selected variant in the game context so it
- * is not re-randomized independently by different clients.
+ * The 5-player composition keeps the board game's two variants, with the
+ * rulebook's odds: of bags holding 3 Sailors and 2 Pirates one is removed at
+ * random, so 2 Sailors and 2 Pirates play in 3 of 5 games. The server stores
+ * the selected variant in the game context so it is not re-randomized
+ * independently by different clients. Under five players, the Cult Leader
+ * and Sailors.
  */
 export function getDefaultRoleCountsForPlayerCount(count: number): RoleCounts {
   switch (count) {
     case 5:
-      return Math.random() < 0.5
-        ? createRoleCounts(3, 1, 0)
-        : createRoleCounts(2, 2, 0);
+      return Math.floor(Math.random() * 5) < 3
+        ? createRoleCounts(2, 2, 0)
+        : createRoleCounts(3, 1, 0);
     case 6:
       return createRoleCounts(3, 2, 0);
     case 7:
@@ -40,18 +43,14 @@ export function getDefaultRoleCountsForPlayerCount(count: number): RoleCounts {
       return createRoleCounts(5, 4, 0);
     case 11:
       return createRoleCounts(5, 4, 1);
-    case 12:
-      return createRoleCounts(6, 4, 1);
-    case 3:
-      return createRoleCounts(0, 2, 0);
     default: {
-      if (count > 12) {
+      if (count >= 12) {
         // Keep the 12-player composition as the base. Cultists are added at
         // 11, 21, 31, ... players. After reserving the Cult Leader and
         // Cultists, the first extra slot is Pirate, then Sailor, alternating.
         const cultists = Math.floor((count - 1) / 10);
         const nonCultistPlayers = count - 1 - cultists;
-        const additionalNonCultistPlayers = Math.max(0, nonCultistPlayers - 10);
+        const additionalNonCultistPlayers = nonCultistPlayers - 10;
 
         return createRoleCounts(
           6 + Math.floor(additionalNonCultistPlayers / 2),
