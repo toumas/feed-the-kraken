@@ -421,6 +421,9 @@ oracleProperty<History, Expected>({
   owns: [
     "party/index.ts#GameServer.onStart",
     "party/machine/gameMachine.ts#untilQuizEnds",
+    "party/machine/gameMachine.ts#conversionQuiz",
+    "party/machine/gameMachine.ts#cabinQuiz",
+    "party/machine/gameMachine.ts#gunsQuiz",
     "party/machine/constants.ts#setQuizDuration",
     "party/machine/constants.ts#quizDuration",
   ],
@@ -465,6 +468,9 @@ oracleProperty<History, Expected>({
   owns: [
     "party/index.ts#GameServer.onStart",
     "party/machine/gameMachine.ts#untilQuizEnds",
+    "party/machine/gameMachine.ts#conversionQuiz",
+    "party/machine/gameMachine.ts#cabinQuiz",
+    "party/machine/gameMachine.ts#gunsQuiz",
     "party/machine/constants.ts#setQuizDuration",
     "party/machine/constants.ts#quizDuration",
   ],
@@ -507,6 +513,9 @@ oracleProperty<History, Expected>({
   owns: [
     "party/index.ts#GameServer.onStart",
     "party/machine/gameMachine.ts#untilQuizEnds",
+    "party/machine/gameMachine.ts#conversionQuiz",
+    "party/machine/gameMachine.ts#cabinQuiz",
+    "party/machine/gameMachine.ts#gunsQuiz",
     "party/machine/constants.ts#setQuizDuration",
     "party/machine/constants.ts#quizDuration",
   ],
