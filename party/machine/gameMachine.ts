@@ -16,8 +16,9 @@ import {
   getDefaultRoleCountsForPlayerCount,
   getRolesForRoleCounts,
   getShuffledRolesForRoleCounts,
+  isRoleCounts,
   isValidComposition,
-  ROLE_KEYS,
+  isValidRoleCounts,
 } from "@/app/utils/role-utils";
 import {
   isCabinRoleClaimedByOther,
@@ -190,16 +191,7 @@ function canSetRoleCounts(
   context: GameContext,
   { playerId, counts }: { playerId: string; counts: RoleCounts | null },
 ) {
-  return (
-    isHostId(context, playerId) &&
-    typeof counts === "object" &&
-    counts !== null &&
-    Object.keys(counts).length === ROLE_KEYS.length &&
-    counts.CULT_LEADER === 1 &&
-    ROLE_KEYS.every(
-      (role) => Number.isInteger(counts[role]) && counts[role] >= 0,
-    )
-  );
+  return isHostId(context, playerId) && isRoleCounts(counts);
 }
 
 const tableRoleCounts = (context: GameContext) => ({
@@ -221,8 +213,7 @@ function canStart(
     "playerId" in event &&
     isHostId(context, event.playerId) &&
     context.players.length >= MIN_PLAYERS &&
-    ROLE_KEYS.reduce((seats, role) => seats + context.roleCounts[role], 0) ===
-      context.players.length &&
+    isValidRoleCounts(context.roleCounts, context.players.length) &&
     context.roleDistributionMode === mode
   );
 }

@@ -115,93 +115,51 @@ export function getPossibleRolesForPlayerCount(
   );
 }
 
-/** Validates a role-count configuration for a specific player count. */
+/**
+ * Whether a value sent as role counts is one: exactly the four role keys,
+ * each a whole number of 0 or more, and one Cult Leader. The server keeps
+ * such counts while the host edits them; Start also needs them to fill the
+ * seats.
+ */
+export function isRoleCounts(value: unknown): value is RoleCounts {
+  const counts = value as Partial<Record<string, unknown>> | null | undefined;
+  return (
+    counts?.CULT_LEADER === 1 &&
+    Object.keys(counts).length === ROLE_KEYS.length &&
+    ROLE_KEYS.every(
+      (role) => Number.isInteger(counts[role]) && Number(counts[role]) >= 0,
+    )
+  );
+}
+
+/** Whether role counts can start a lobby of this size: one seat per role. */
 export function isValidRoleCounts(
   roleCounts: RoleCounts,
   playerCount: number,
 ): boolean {
-  if (!Number.isInteger(playerCount) || playerCount < 0) return false;
-  if (!roleCounts || typeof roleCounts !== "object") return false;
-  if (Object.keys(roleCounts).length !== ROLE_KEYS.length) return false;
-
-  const hasValidNumbers = ROLE_KEYS.every(
-    (role) => Number.isInteger(roleCounts[role]) && roleCounts[role] >= 0,
+  return (
+    isRoleCounts(roleCounts) &&
+    ROLE_KEYS.reduce((sum, role) => sum + roleCounts[role], 0) === playerCount
   );
-  if (!hasValidNumbers) return false;
-
-  if (roleCounts.CULT_LEADER !== 1) return false;
-
-  const total = ROLE_KEYS.reduce((sum, role) => sum + roleCounts[role], 0);
-  return total === playerCount;
 }
 
 /**
- * Validates a composition using the legacy board-game presets, or an exact
- * custom role-count configuration when one is provided.
+ * Whether confirmed picks are the role counts: valid counts for the seats,
+ * one pick per seat, and each role picked as often as its count. A pick that
+ * names no role never matches.
  */
 export function isValidComposition(
   roles: Role[],
   playerCount: number,
-  expectedRoleCounts?: RoleCounts,
+  roleCounts: RoleCounts,
 ): boolean {
-  if (!Number.isInteger(playerCount) || playerCount < 0) return false;
-  if (!Array.isArray(roles) || roles.length !== playerCount) return false;
-
-  const counts = roles.reduce(
-    (acc, role) => {
-      acc[role] = (acc[role] || 0) + 1;
-      return acc;
-    },
-    {} as Record<Role, number>,
+  return (
+    roles.length === playerCount &&
+    isValidRoleCounts(roleCounts, playerCount) &&
+    ROLE_KEYS.every(
+      (role) => roles.filter((r) => r === role).length === roleCounts[role],
+    )
   );
-
-  const sailorCount = counts.SAILOR || 0;
-  const pirateCount = counts.PIRATE || 0;
-  const cultLeaderCount = counts.CULT_LEADER || 0;
-  const cultistCount = counts.CULTIST || 0;
-
-  if (expectedRoleCounts) {
-    if (!isValidRoleCounts(expectedRoleCounts, playerCount)) return false;
-
-    return ROLE_KEYS.every(
-      (role) => (counts[role] || 0) === expectedRoleCounts[role],
-    );
-  }
-
-  // Cult Leader is always exactly one in the standard rules.
-  if (cultLeaderCount !== 1) return false;
-
-  switch (playerCount) {
-    case 5:
-      // (3 Sailors, 1 Pirate) OR (2 Sailors, 2 Pirates)
-      return (
-        (sailorCount === 3 && pirateCount === 1) ||
-        (sailorCount === 2 && pirateCount === 2)
-      );
-    case 6:
-      return sailorCount === 3 && pirateCount === 2;
-    case 7:
-      return sailorCount === 4 && pirateCount === 2;
-    case 8:
-      return sailorCount === 4 && pirateCount === 3;
-    case 9:
-      return sailorCount === 5 && pirateCount === 3;
-    case 10:
-      return sailorCount === 5 && pirateCount === 4;
-    case 11:
-      return sailorCount === 5 && pirateCount === 4 && cultistCount === 1;
-    case 12:
-      return sailorCount === 6 && pirateCount === 4 && cultistCount === 1;
-    default:
-      if (playerCount > 12) {
-        return isValidComposition(
-          roles,
-          playerCount,
-          getDefaultRoleCountsForPlayerCount(playerCount),
-        );
-      }
-      return roles.length === playerCount;
-  }
 }
 
 export function getRoleColor(role: Role | null): string {
