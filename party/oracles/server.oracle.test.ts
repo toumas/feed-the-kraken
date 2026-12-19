@@ -5,7 +5,8 @@
  * silenced player, which code a new lobby gets, what a joining phone is
  * shown, and the reply to a message it cannot read. It is checked on the
  * messages each phone receives from `GameServer.onMessage`, which it owns
- * in party/index.ts.
+ * in party/index.ts with `GameServer.onStart`, which restores the seats and
+ * sends each phone its view.
  *
  * ```ts
  * server.onMessage(host, START_GAME) // → every phone gets GAME_STARTED, when the voyage starts
@@ -924,7 +925,10 @@ const expectedFor = (m: ReturnType<typeof model>, field: Field) =>
 for (const [law, fields, statement, authority, at, wrong] of laws) {
   oracleProperty<History, ReturnType<typeof model>>({
     id: law,
-    owns: ["party/index.ts#GameServer.onMessage"],
+    owns: [
+      "party/index.ts#GameServer.onMessage",
+      "party/index.ts#GameServer.onStart",
+    ],
     law: {
       statement,
       authority,

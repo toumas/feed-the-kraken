@@ -8,7 +8,8 @@
   "include": [
     "party/index.ts",
     "party/oracles/presence.oracle.test.ts",
-    "party/oracles/server.oracle.test.ts"
+    "party/oracles/server.oracle.test.ts",
+    "party/oracles/timers.oracle.test.ts"
   ],
   "exclude": ["node_modules"]
 }

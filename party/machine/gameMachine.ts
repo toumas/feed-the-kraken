@@ -777,6 +777,16 @@ function resolveCabinSetup(
   };
 }
 
+/**
+ * A quiz ends when the countdown its phones show ends, plus 100 ms for the
+ * answers still in flight. The timer reads the stored end, not the length,
+ * so a quiz resumed after a restart keeps its end, and one whose end passed
+ * while the server was down ends at once.
+ */
+function untilQuizEnds(endTime: number | undefined) {
+  return Math.max(0, (endTime ?? 0) + 100 - Date.now());
+}
+
 function cancelCabinSearch(
   status: CabinSearchStatus,
   name: string,
@@ -794,8 +804,11 @@ export const gameMachine = setup({
     events: {} as GameEvent,
   },
   delays: {
-    // Read when each timer starts, so a configured duration applies.
-    quiz: () => quizDuration() + 100,
+    conversionQuiz: ({ context }) =>
+      untilQuizEnds(context.conversionStatus?.round?.endTime),
+    cabinQuiz: ({ context }) =>
+      untilQuizEnds(context.cabinSearchStatus?.endTime),
+    gunsQuiz: ({ context }) => untilQuizEnds(context.gunsStashStatus?.endTime),
   },
   guards: {
     // The server sets playerId on every client event to the sending seat.
@@ -823,30 +836,6 @@ export const gameMachine = setup({
       context.conversionStatus?.state === "CANCELLED",
     conversionActive: ({ context }) =>
       context.conversionStatus?.state === "ACTIVE",
-    conversionComplete: ({ context }) => {
-      if (!context.conversionStatus?.round) return false;
-      // Check that the round timer has expired
-      const now = Date.now();
-      const elapsed = now - context.conversionStatus.round.startTime;
-      const timerExpired = elapsed >= context.conversionStatus.round.duration;
-      // Only complete when timer has expired and we have the required data
-      return (
-        timerExpired &&
-        context.conversionStatus.round.leaderChoice !== null &&
-        Object.keys(context.conversionStatus.round.playerAnswers || {}).length >
-          0
-      );
-    },
-    cabinSearchTimerExpired: ({ context }) => {
-      if (
-        !context.cabinSearchStatus ||
-        context.cabinSearchStatus.state !== "ACTIVE" ||
-        !context.cabinSearchStatus.startTime
-      )
-        return false;
-      const elapsed = Date.now() - context.cabinSearchStatus.startTime;
-      return elapsed >= quizDuration();
-    },
     cabinSearchActive: ({ context }) =>
       context.cabinSearchStatus?.state === "ACTIVE",
     cabinSearchComplete: ({ context }) =>
@@ -868,7 +857,9 @@ export const gameMachine = setup({
     isInGame: ({ context, event }) =>
       isInGame(
         context,
-        "initiatorId" in event ? event.initiatorId : event.playerId,
+        "initiatorId" in event
+          ? event.initiatorId
+          : (event as { playerId?: string }).playerId,
       ),
     // Only requests that wait for another player's answer carry this guard.
     canAsk: ({ context, event }) => canAsk(context, event as TargetedRequest),
@@ -1654,10 +1645,10 @@ export const gameMachine = setup({
                   guard: "isInGame",
                   actions: "submitConversionAction",
                 },
+                RESUME_QUIZ: { target: "active", reenter: true },
               },
               after: {
-                // Timer starts when entering active state (after all accept)
-                quiz: {
+                conversionQuiz: {
                   target: "#game.playing.idle",
                   actions: "completeConversion",
                 },
@@ -1763,10 +1754,10 @@ export const gameMachine = setup({
                   guard: "isInGame",
                   actions: "submitCabinSearchAnswer",
                 },
+                RESUME_QUIZ: { target: "active", reenter: true },
               },
               after: {
-                // Timer starts when entering active state (30 seconds + buffer)
-                quiz: {
+                cabinQuiz: {
                   actions: "completeCabinSearch",
                   target: "#game.playing.idle",
                 },
@@ -1811,10 +1802,10 @@ export const gameMachine = setup({
                   guard: "isInGame",
                   actions: "submitGunsStashAnswer",
                 },
+                RESUME_QUIZ: { target: "distribution", reenter: true },
               },
               after: {
-                // Timer for distribution phase (30 seconds + buffer)
-                quiz: {
+                gunsQuiz: {
                   actions: "completeGunsStash",
                   target: "#game.playing.idle",
                 },

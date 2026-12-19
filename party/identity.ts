@@ -12,7 +12,7 @@ export type Admission =
   | { kind: "drop" };
 
 // Only the server reports a connection going; a return is a JOIN_LOBBY.
-const SERVER_ONLY = new Set(["PLAYER_DISCONNECTED"]);
+const SERVER_ONLY = new Set(["PLAYER_DISCONNECTED", "RESUME_QUIZ"]);
 
 export function createIdentity(secrets: Record<string, string> = {}): Identity {
   return { seats: new Map(), secrets: new Map(Object.entries(secrets)) };

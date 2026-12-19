@@ -352,6 +352,9 @@ export type ResetGameEvent = { type: "RESET_GAME"; playerId: string };
 export type BackToLobbyEvent = { type: "BACK_TO_LOBBY"; playerId: string };
 
 // Internal events
+// Sent by the server alone, once it restored a saved game: the timer of a
+// running quiz did not survive, so the quiz takes up its countdown again.
+export type ResumeQuizEvent = { type: "RESUME_QUIZ" };
 export type PlayerDisconnectedEvent = {
   type: "PLAYER_DISCONNECTED";
   playerId: string;
@@ -395,7 +398,8 @@ export type GameEvent =
   | OffWithTongueResponseEvent
   | ResetGameEvent
   | BackToLobbyEvent
-  | PlayerDisconnectedEvent;
+  | PlayerDisconnectedEvent
+  | ResumeQuizEvent;
 
 // =============================================================================
 // State Value Types

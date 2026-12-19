@@ -52,7 +52,7 @@ export class GameServer extends Server<Env> {
       await this.ctx.storage.get<Snapshot<unknown>>("gameSnapshot");
 
     if (persistedSnapshot)
-      this.gameActor = createActor(gameMachine, {
+      this.gameActor = createActor(this.gameActor.logic, {
         snapshot: markPlayersOffline(
           migratePersistedSnapshot(persistedSnapshot),
         ),
@@ -67,6 +67,8 @@ export class GameServer extends Server<Env> {
 
     // Start the actor
     this.gameActor.start();
+    // A saved game keeps no timers: a running quiz takes up its countdown.
+    this.gameActor.send({ type: "RESUME_QUIZ" });
   }
 
   /**
@@ -222,7 +224,6 @@ export class GameServer extends Server<Env> {
     value: unknown;
     context: GameSnapshot["context"];
   }) {
-    console.log("Server: Broadcasting State Update:", snapshot.value);
     for (const conn of this.getConnections())
       conn.send(
         JSON.stringify({
