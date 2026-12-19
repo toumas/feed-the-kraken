@@ -186,19 +186,6 @@ export class GameServer extends Server<Env> {
         this.gameActor.send(event);
       }
 
-      // A joining tab may hold a seat whose state did not change: it still
-      // needs that seat's view in place of the public one it got on connect.
-      if (event.type === "CREATE_LOBBY" || event.type === "JOIN_LOBBY")
-        sender.send(
-          JSON.stringify({
-            type: "STATE_UPDATE",
-            snapshot: viewFor(
-              this.identity.seats.get(sender.id),
-              this.gameActor.getSnapshot(),
-            ),
-          }),
-        );
-
       // Tell the phones a voyage began, so they show its results afresh. A
       // Start that starts nothing stays quiet: the phones would reopen the
       // results their players closed.
