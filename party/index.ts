@@ -233,15 +233,14 @@ export class GameServer extends Server<Env> {
   }
 
   /**
-   * Persist the current snapshot to durable storage
+   * Saves the game. A failed save needs no handling here: Cloudflare restarts
+   * the server from the last save and drops what was sent meanwhile.
    */
-  private async persistSnapshot() {
-    try {
-      const snapshot = this.gameActor.getPersistedSnapshot();
-      await this.ctx.storage.put("gameSnapshot", snapshot);
-    } catch (error) {
-      console.error("Error persisting snapshot:", error);
-    }
+  private persistSnapshot() {
+    void this.ctx.storage.put(
+      "gameSnapshot",
+      this.gameActor.getPersistedSnapshot(),
+    );
   }
 }
 
