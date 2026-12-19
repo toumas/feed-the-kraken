@@ -16,12 +16,9 @@ export function promptFor(
   switch (type) {
     case "CABIN_SEARCH_RESPONSE": {
       const status = context.captainCabinSearchStatus;
-      return (
-        status && {
-          initiatorId: status.searcherId,
-          targetPlayerId: status.targetPlayerId,
-          denied: "errors.cabinSearchDenied",
-        }
+      return asked(
+        status && { ...status, initiatorId: status.searcherId },
+        "errors.cabinSearchDenied",
       );
     }
     case "FLOGGING_CONFIRMATION_RESPONSE":
@@ -35,17 +32,19 @@ export function promptFor(
   }
 }
 
+// A request is open only while it waits for its answer: a finished one keeps
+// its status for the result screen, and an answer to it answers nothing.
 function asked(
-  status: Omit<Prompt, "denied"> | undefined,
+  status: (Omit<Prompt, "denied"> & { state: string }) | undefined,
   denied: string,
 ): Prompt | undefined {
-  return (
-    status && {
-      initiatorId: status.initiatorId,
-      targetPlayerId: status.targetPlayerId,
-      denied,
-    }
-  );
+  return status?.state === "PENDING"
+    ? {
+        initiatorId: status.initiatorId,
+        targetPlayerId: status.targetPlayerId,
+        denied,
+      }
+    : undefined;
 }
 
 // The server sets playerId on every client event to the sending seat.

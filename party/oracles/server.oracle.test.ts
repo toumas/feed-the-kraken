@@ -1,7 +1,8 @@
 /**
  * This oracle owns what the server tells the phones in reply to a message:
  * when it announces a started voyage, which joins it turns away and why,
- * the refused Captain claim of a silenced player, which code a new lobby gets, what a joining phone is
+ * whom it tells that a request was declined, the refused Captain claim of a
+ * silenced player, which code a new lobby gets, what a joining phone is
  * shown. It is checked on the
  * messages each phone receives from `GameServer.onMessage`, which it owns
  * in party/index.ts.
@@ -11,6 +12,7 @@
  * server.onMessage(guest, START_GAME) // → no phone gets GAME_STARTED: nothing started
  * server.onMessage(newcomer, JOIN_LOBBY) // → that phone alone gets errors.voyageAlreadyStarted, during a voyage
  * server.onMessage(phone, JOIN_LOBBY as p2 with another secret) // → that phone alone gets errors.seatTaken
+ * server.onMessage(target, FLOGGING_CONFIRMATION_RESPONSE no) // → errors.floggingDenied to every phone of the asker
  * ```
  *
  * Why must a refused Start stay quiet? A phone that gets GAME_STARTED
@@ -37,7 +39,9 @@
  * was. For every Captain claim in a Cult Cabin Search by a player who lost
  * their tongue, that phone gets errors.silencedCannotClaimCaptain and the
  * game does not receive the claim (party/index.ts: "Players who have lost
- * their tongue cannot claim Captain"); no other message gets it. For every join, a failed write of
+ * their tongue cannot claim Captain"); no other message gets it. For every
+ * declined flogging or tongue request, each phone that holds the asker's
+ * seat, and no other, gets the decline. For every join, a failed write of
  * the seat secrets is logged, and the join still lands. For every created
  * lobby, its code is the room's name in capitals, whatever code the phone
  * sends (party/index.ts: "Inject room code for CREATE_LOBBY events").
@@ -56,7 +60,7 @@
  * each in a Cult Cabin Search of their own, server restarts, and messages
  * the server cannot read; seat storage may fail. After each message the
  * driver records which phones got GAME_STARTED, every join refusal,
- * and claim refusal each phone got, every logged failure to store
+ * decline and claim refusal each phone got, every logged failure to store
  * the seats, the roles
  * in the latest view a joining phone got, and the roster, code and Cult
  * claims a newly connecting phone is shown.
@@ -867,6 +871,14 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     "For every Captain claim by a player who lost their tongue, that phone gets errors.silencedCannotClaimCaptain and the game does not receive the claim; no other message gets it.",
     `party/index.ts: "Players who have lost their tongue cannot claim Captain in Cult Cabin Search". ${decision}approved as stated.`,
     "silenced",
+    [],
+  ],
+  [
+    "server-notice",
+    ["notice"],
+    "For every declined flogging or tongue request, each phone that holds the asker's seat, and no other, gets the decline.",
+    `party/index.ts: "Tell the asker when the prompted player declines"; party/machine/prompts.ts, denialNotice. ${decision}approved as stated.`,
+    "declined",
     [],
   ],
   [
