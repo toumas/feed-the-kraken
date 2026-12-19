@@ -111,6 +111,9 @@ export class GameServer extends Server<Env> {
           ? message
           : new TextDecoder().decode(message),
       ) as GameEvent;
+      // Every message names its type; anything else is unreadable (null
+      // throws here too).
+      if (typeof data.type !== "string") throw new TypeError("No event type");
 
       if (data.type === "JOIN_LOBBY") {
         const snapshot = this.gameActor.getSnapshot();

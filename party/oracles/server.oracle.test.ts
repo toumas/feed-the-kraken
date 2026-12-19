@@ -3,7 +3,7 @@
  * when it announces a started voyage, which joins it turns away and why,
  * whom it tells that a request was declined, the refused Captain claim of a
  * silenced player, which code a new lobby gets, what a joining phone is
- * shown. It is checked on the
+ * shown, and the reply to a message it cannot read. It is checked on the
  * messages each phone receives from `GameServer.onMessage`, which it owns
  * in party/index.ts.
  *
@@ -46,6 +46,9 @@
  * lobby, its code is the room's name in capitals, whatever code the phone
  * sends (party/index.ts: "Inject room code for CREATE_LOBBY events").
  * For every accepted join, the joining phone is sent its own seat's view.
+ * For every message the server cannot read, not JSON or not an object with
+ * a text type, the sending phone alone gets Invalid message format, the
+ * server logs it once, and the game stays as it was.
  * Decisions by Tuomas Ukkola, GitHub tuk-solita, 2026-12-19.
  *
  * The model replays the gate, the room, the roster and the holders from the
@@ -60,8 +63,8 @@
  * each in a Cult Cabin Search of their own, server restarts, and messages
  * the server cannot read; seat storage may fail. After each message the
  * driver records which phones got GAME_STARTED, every join refusal,
- * decline and claim refusal each phone got, every logged failure to store
- * the seats, the roles
+ * decline, claim refusal and unreadable-message error each phone got,
+ * every logged failure to store the seats or to read a message, the roles
  * in the latest view a joining phone got, and the roster, code and Cult
  * claims a newly connecting phone is shown.
  *
@@ -888,6 +891,14 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     `party/index.ts: .catch((error) => console.error("Error persisting seats:", error)). ${decision}approved as stated.`,
     "failingStorage",
     0,
+  ],
+  [
+    "server-unreadable",
+    ["invalid", "broken", "roster"],
+    "For every message the server cannot read (not JSON, or not an object with a text type), the sending phone alone gets the error Invalid message format, the server logs it once, and the game stays as it was.",
+    `${decision}every unreadable message gets the error and is logged, so a buggy or outdated phone shows up in the server log.`,
+    "unreadable",
+    [],
   ],
   [
     "server-view",
