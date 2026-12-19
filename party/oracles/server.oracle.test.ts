@@ -50,6 +50,10 @@
  * For every message the server cannot read, not JSON or not an object with
  * a text type, the sending phone alone gets Invalid message format, the
  * server logs it once, and the game stays as it was.
+ * For every game state a phone is shown, the server has started saving that
+ * state first. Cloudflare holds back what a Durable Object sends while a
+ * save it started is running, and drops it when the save fails, so no phone
+ * sees a move that a restart would lose.
  * Decisions by Tuomas Ukkola, GitHub tuk-solita, 2026-12-19.
  *
  * The model replays the gate, the room, the roster and the holders from the
@@ -66,7 +70,8 @@
  * driver records which phones got GAME_STARTED, every join refusal,
  * decline, claim refusal and unreadable-message error each phone got,
  * every logged failure to store the seats or to read a message, the roles
- * in the latest view a joining phone got, and the roster, code and Cult
+ * in the latest view a joining phone got, how many game states a phone got
+ * before the server started saving them, and the roster, code and Cult
  * claims a newly connecting phone is shown.
  *
  * Limits: the role counts stay the table's and the deal automatic, so the
@@ -366,6 +371,7 @@ type Step = {
   roster: string[];
   code: string | null;
   logged: number;
+  unsaved: number;
 };
 type Kind = keyof typeof DENIED;
 
@@ -423,6 +429,7 @@ function model(h: History) {
       roster: [],
       code: null,
       logged: 0,
+      unsaved: 0,
     };
     const mine = holder.get(from);
     const seated = mine !== undefined && roster.includes(mine);
@@ -586,12 +593,16 @@ function model(h: History) {
 
 // --- Driver -----------------------------------------------------------------
 
-// In-memory durable storage; writing the seat secrets fails when asked.
+// In-memory durable storage; writing the seat secrets fails when asked. It
+// keeps the last game the server started to save, as Cloudflare's output
+// gate does: what a phone is sent waits for that save.
 function storage(failing: boolean) {
   const data = new Map<string, unknown>();
   return {
+    saving: undefined as string | undefined,
     get: async (key: string) => structuredClone(data.get(key)),
-    put: async (key: string, value: unknown) => {
+    async put(key: string, value: unknown) {
+      if (key === "gameSnapshot") this.saving = JSON.stringify(value);
       if (failing && key === "seatSecrets") throw new Error("storage down");
       data.set(key, structuredClone(value));
     },
@@ -621,9 +632,21 @@ async function driver(h: History, observe: Observe) {
   const disk = storage(h.failing);
   // Let the storage writes settle.
   const settle = () => new Promise((resolve) => setTimeout(resolve));
+  // The running server, from the moment it starts; and how many game states
+  // the phones got before the server started saving them.
+  let live: GameServer | undefined;
+  let unsaved = 0;
+  const counted = (raw: string) => {
+    if (JSON.parse(raw).type !== "STATE_UPDATE") return;
+    const game = (
+      live as unknown as { gameActor: { getPersistedSnapshot(): unknown } }
+    ).gameActor.getPersistedSnapshot();
+    if (disk.saving !== JSON.stringify(game)) unsaved++;
+  };
   try {
     const boot = async () => {
       const server = new GameServer({ storage: disk } as never, {} as never);
+      live = server;
       await server.onStart();
       return server;
     };
@@ -634,7 +657,10 @@ async function driver(h: History, observe: Observe) {
         inbox.set(p, []);
         const socket = {
           id: key,
-          send: (raw: string) => inbox.get(p)?.push(JSON.parse(raw)),
+          send: (raw: string) => {
+            counted(raw);
+            inbox.get(p)?.push(JSON.parse(raw));
+          },
         };
         sockets.set(key, socket);
         await server.onConnect(socket as never, {} as never);
@@ -670,6 +696,7 @@ async function driver(h: History, observe: Observe) {
       const eye = {
         id: "eye",
         send: (raw: string) => {
+          counted(raw);
           const { context } = JSON.parse(raw).snapshot;
           shown = {
             roster: context.players.map((p: { id: string }) => p.id),
@@ -684,6 +711,7 @@ async function driver(h: History, observe: Observe) {
     for (const a of actsOf(h)) {
       for (const messages of inbox.values()) messages.length = 0;
       logged.length = 0;
+      unsaved = 0;
       const seated = async (seat: number) =>
         (await look()).roster.includes(seatOf(seat));
       switch (a.k) {
@@ -826,9 +854,10 @@ async function driver(h: History, observe: Observe) {
         logged.filter((args) => String(args[0]).includes("persisting seats"))
           .length,
       );
-      const shown = await look();
-      observe("roster", shown.roster);
-      observe("code", shown.code);
+      const seen = await look();
+      observe("unsaved", unsaved);
+      observe("roster", seen.roster);
+      observe("code", seen.code);
     }
   } catch (error) {
     observe("error", String(error));
@@ -908,6 +937,14 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     `${decision}a joining phone is shown its own seat at once, even when nothing in the game changed.`,
     "rejoin",
     [],
+  ],
+  [
+    "server-saved",
+    ["unsaved"],
+    "For every game state a phone is shown, the server has started saving that state first.",
+    `Cloudflare, Durable Objects (blog.cloudflare.com/durable-objects-easy-fast-correct-choose-three): outgoing messages wait for a save in progress and are dropped if it fails. ${decision}no phone may see a move that a restart would lose.`,
+    "rejoin",
+    [1],
   ],
   [
     "server-code",

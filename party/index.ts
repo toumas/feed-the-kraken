@@ -57,10 +57,11 @@ export class GameServer extends Server<Env> {
       });
 
     // Subscribe to state changes and broadcast to all clients
+    // Save before sending: Cloudflare holds back what is sent while a save
+    // runs, and drops it if the save fails, so no phone sees a lost move.
     this.gameActor.subscribe((snapshot) => {
-      this.broadcastStateUpdate(snapshot);
-      // Persist significant state changes
       this.persistSnapshot();
+      this.broadcastStateUpdate(snapshot);
     });
 
     // Start the actor
