@@ -783,8 +783,9 @@ function resolveCabinSetup(
  * so a quiz resumed after a restart keeps its end, and one whose end passed
  * while the server was down ends at once.
  */
-function untilQuizEnds(endTime: number | undefined) {
-  return Math.max(0, (endTime ?? 0) + 100 - Date.now());
+type Started = { endTime: number };
+function untilQuizEnds(quiz: Started) {
+  return Math.max(0, quiz.endTime + 100 - Date.now());
 }
 
 function cancelCabinSearch(
@@ -804,11 +805,13 @@ export const gameMachine = setup({
     events: {} as GameEvent,
   },
   delays: {
+    // Every quiz sets its end time as it starts.
     conversionQuiz: ({ context }) =>
-      untilQuizEnds(context.conversionStatus?.round?.endTime),
+      untilQuizEnds((context.conversionStatus as { round: Started }).round),
     cabinQuiz: ({ context }) =>
-      untilQuizEnds(context.cabinSearchStatus?.endTime),
-    gunsQuiz: ({ context }) => untilQuizEnds(context.gunsStashStatus?.endTime),
+      untilQuizEnds(context.cabinSearchStatus as Started),
+    gunsQuiz: ({ context }) =>
+      untilQuizEnds(context.gunsStashStatus as Started),
   },
   guards: {
     // The server sets playerId on every client event to the sending seat.
