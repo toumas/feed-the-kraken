@@ -16,7 +16,7 @@ import { admit, createIdentity, release } from "./identity";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
 import { setQuizDuration } from "./machine/constants";
 import { denialNotice } from "./machine/prompts";
-import { markPlayersOffline, migratePersistedSnapshot } from "./snapshot";
+import { markPlayersOffline } from "./snapshot";
 import { gameStarted, viewFor } from "./visibility";
 
 // =============================================================================
@@ -53,9 +53,7 @@ export class GameServer extends Server<Env> {
 
     if (persistedSnapshot)
       this.gameActor = createActor(this.gameActor.logic, {
-        snapshot: markPlayersOffline(
-          migratePersistedSnapshot(persistedSnapshot),
-        ),
+        snapshot: markPlayersOffline(persistedSnapshot),
       });
 
     // Subscribe to state changes and broadcast to all clients
