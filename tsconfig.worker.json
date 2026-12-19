@@ -5,6 +5,10 @@
     "lib": ["ESNext"],
     "incremental": false
   },
-  "include": ["party/index.ts", "party/oracles/presence.oracle.test.ts"],
+  "include": [
+    "party/index.ts",
+    "party/oracles/presence.oracle.test.ts",
+    "party/oracles/server.oracle.test.ts"
+  ],
   "exclude": ["node_modules"]
 }

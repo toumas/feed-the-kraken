@@ -153,7 +153,8 @@ export class GameServer extends Server<Env> {
           .put("seatSecrets", Object.fromEntries(this.identity.secrets))
           .catch((error) => console.error("Error persisting seats:", error));
       // Read the open prompt before the answer closes it.
-      const notice = denialNotice(this.gameActor.getSnapshot().context, event);
+      const before = this.gameActor.getSnapshot();
+      const notice = denialNotice(before.context, event);
 
       // Inject room code for CREATE_LOBBY events
       if (event.type === "CREATE_LOBBY") {
@@ -195,12 +196,12 @@ export class GameServer extends Server<Env> {
           }),
         );
 
-      // For game start, also send GAME_STARTED message for backward compatibility
-      if (event.type === "START_GAME") {
-        this.broadcast(
-          JSON.stringify(gameStarted(this.gameActor.getSnapshot())),
-        );
-      }
+      // Tell the phones a voyage began, so they show its results afresh. A
+      // Start that starts nothing stays quiet: the phones would reopen the
+      // results their players closed.
+      const after = this.gameActor.getSnapshot();
+      if (before.matches("lobby") && after.matches("playing"))
+        this.broadcast(JSON.stringify(gameStarted(after)));
 
       // Tell the asker when the prompted player declines.
       if (notice)

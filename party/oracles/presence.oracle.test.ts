@@ -45,10 +45,12 @@
  *
  * Limits: every join carries its seat's own secret (identity.oracle owns the
  * secrets); nobody leaves or is kicked; the badge law starts no ritual, so
- * no timer runs on the server's real clock. The law drives onStart and
- * onMessage but does not own them: onStart builds the actor from the whole
- * game machine, and onMessage carries the server's other replies, so their
- * calls to markPlayersOffline and leave are run but not mutated.
+ * no timer runs on the server's real clock. The law owns onMessage with the
+ * server oracle, which judges its replies; it drives onStart without owning
+ * it, since onStart builds the actor from the whole game machine, so its
+ * call to markPlayersOffline is run but not mutated. Decision by Tuomas
+ * Ukkola (GitHub tuk-solita), 2026-12-19: a phone joining as another seat
+ * leaves its old seat, which goes offline when no other phone holds it.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -577,6 +579,7 @@ oracleProperty<Wire[], unknown[]>({
   work: { ratio: 1.53 },
   owns: [
     "party/index.ts#GameServer.onClose",
+    "party/index.ts#GameServer.onMessage",
     "party/index.ts#GameServer.leave",
     "party/identity.ts",
     "party/snapshot.ts#markPlayersOffline",
@@ -588,7 +591,7 @@ oracleProperty<Wire[], unknown[]>({
       "For every sequence of phones joining, closing and server restarts, each player's seat shows Online exactly when an open phone holds it, every bot shows Online, and no step throws.",
     authority: `${decision}Online means a phone is connected; bots always show Online. party/identity.ts, release: only the last tab leaving makes a player offline.`,
     limits:
-      "Six phones and seats p0 to p5, p0 hosting; every join carries its seat's own secret. Nobody leaves or is kicked, and no ritual starts, so no timer runs on the server's real clock. onStart and onMessage are driven, not owned: their calls to markPlayersOffline and leave are not mutated.",
+      "Six phones and seats p0 to p5, p0 hosting; every join carries its seat's own secret. Nobody leaves or is kicked, and no ritual starts, so no timer runs on the server's real clock. onStart is driven, not owned: its call to markPlayersOffline is not mutated.",
   },
   histories: {
     arbitrary: fc.array(wire, { maxLength: 12 }),

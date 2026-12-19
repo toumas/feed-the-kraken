@@ -33,6 +33,7 @@
   "exclude": [
     "node_modules",
     "party/index.ts",
-    "party/oracles/presence.oracle.test.ts"
+    "party/oracles/presence.oracle.test.ts",
+    "party/oracles/server.oracle.test.ts"
   ]
 }
