@@ -17,9 +17,7 @@ describe("PlayerSelectionList", () => {
       isOnline: true,
       isEliminated: false,
       isUnconvertible: false,
-      isReady: true,
       notRole: null,
-      joinedAt: Date.now(),
       hasTongue: true,
     },
     {
@@ -30,9 +28,7 @@ describe("PlayerSelectionList", () => {
       isOnline: true,
       isEliminated: false,
       isUnconvertible: false,
-      isReady: true,
       notRole: null,
-      joinedAt: Date.now(),
       hasTongue: true,
     },
     {
@@ -43,9 +39,7 @@ describe("PlayerSelectionList", () => {
       isOnline: true,
       isEliminated: false,
       isUnconvertible: false,
-      isReady: true,
       notRole: null,
-      joinedAt: Date.now(),
       hasTongue: true,
     },
   ];

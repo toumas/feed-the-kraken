@@ -23,12 +23,10 @@ export interface Player {
   name: string;
   photoUrl: string | null;
   isHost: boolean;
-  isReady: boolean;
   isOnline: boolean;
   isEliminated: boolean;
   isUnconvertible: boolean;
   notRole: Role | null;
-  joinedAt: number;
   hasTongue: boolean;
 }
 

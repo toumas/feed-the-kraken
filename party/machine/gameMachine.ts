@@ -48,25 +48,22 @@ import type {
 // Helper Functions
 // =============================================================================
 
+/** A seat as every voyage deals it: in the game, convertible, tongue intact. */
+const FRESH_SEAT = {
+  isEliminated: false,
+  isUnconvertible: false,
+  notRole: null,
+  hasTongue: true,
+} satisfies Partial<Player>;
+
+/** A new seat: the profile it joined with, Online, and fresh. */
 function createPlayer(
   id: string,
   name: string,
   photoUrl: string | null,
   isHost: boolean,
 ): Player {
-  return {
-    id,
-    name,
-    photoUrl,
-    isHost,
-    isReady: false,
-    isOnline: true,
-    isEliminated: false,
-    isUnconvertible: false,
-    notRole: null,
-    joinedAt: Date.now(),
-    hasTongue: true,
-  };
+  return { id, name, photoUrl, isHost, isOnline: true, ...FRESH_SEAT };
 }
 
 const LOST_SEAT_ROLES = ["SAILOR", "PIRATE", "CULTIST"] as const;
@@ -257,16 +254,7 @@ const VOYAGE_START = {
   offWithTongueStatus: undefined,
 } satisfies Partial<GameContext>;
 
-/** A seat as every voyage deals it: in the game, convertible, tongue intact. */
-function freshSeat(player: Player): Player {
-  return {
-    ...player,
-    isEliminated: false,
-    isUnconvertible: false,
-    notRole: null,
-    hasTongue: true,
-  };
-}
+const freshSeat = (player: Player): Player => ({ ...player, ...FRESH_SEAT });
 
 /**
  * A voyage begins with these roles and a Captain drawn among the seats.
@@ -1448,10 +1436,7 @@ export const gameMachine = setup({
       originalRoles: undefined,
       captainId: undefined,
       roleSelectionStatus: undefined,
-      players: context.players.map((p) => ({
-        ...freshSeat(p),
-        isReady: false,
-      })),
+      players: context.players.map(freshSeat),
     })),
 
     // Connection handling

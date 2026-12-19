@@ -10,7 +10,6 @@ describe("rehydrateGameState", () => {
       {
         pseudonym: "Player 1",
         isHost: true,
-        isReady: true,
         isOnline: true,
         isEliminated: false,
         isUnconvertible: false,
@@ -20,7 +19,6 @@ describe("rehydrateGameState", () => {
       {
         pseudonym: "Player 2",
         isHost: false,
-        isReady: true,
         isOnline: true,
         isEliminated: false,
         isUnconvertible: false,
@@ -67,7 +65,6 @@ describe("rehydrateGameState", () => {
         {
           pseudonym: "Player 1",
           isHost: true,
-          isReady: true,
           isOnline: true,
           isEliminated: false,
           isUnconvertible: false,

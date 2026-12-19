@@ -190,12 +190,10 @@ const createMockPlayer = (overrides: Partial<Player> = {}): Player => ({
   name: "Player 1",
   photoUrl: null,
   isHost: true,
-  isReady: true,
   isOnline: true,
   isEliminated: false,
   isUnconvertible: false,
   notRole: null,
-  joinedAt: Date.now(),
   hasTongue: true,
   ...overrides,
 });

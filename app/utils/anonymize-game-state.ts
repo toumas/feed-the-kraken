@@ -11,7 +11,6 @@ import type { LobbyState, Player, RoleCounts } from "../types";
 export interface AnonymizedPlayer {
   pseudonym: string;
   isHost: boolean;
-  isReady: boolean;
   isOnline: boolean;
   isEliminated: boolean;
   isUnconvertible: boolean;
@@ -74,7 +73,6 @@ export function anonymizeGameState(
     (player, index) => ({
       pseudonym: `Player ${index + 1}`,
       isHost: player.isHost,
-      isReady: player.isReady,
       isOnline: player.isOnline,
       isEliminated: player.isEliminated,
       isUnconvertible: player.isUnconvertible,

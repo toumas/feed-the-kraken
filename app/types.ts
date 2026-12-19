@@ -6,12 +6,10 @@ export type Player = {
   name: string;
   photoUrl: string | null;
   isHost: boolean;
-  isReady: boolean;
   isOnline: boolean;
   isEliminated: boolean;
   isUnconvertible: boolean;
   notRole: Role | null;
-  joinedAt: number;
   hasTongue: boolean; // true by default, false when silenced by "off with the tongue" action
 };
 

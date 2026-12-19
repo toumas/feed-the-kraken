@@ -581,6 +581,7 @@ oracleProperty<Wire[], unknown[]>({
     "party/identity.ts",
     "party/snapshot.ts#markPlayersOffline",
     "party/machine/gameMachine.ts#setOnline",
+    "party/machine/gameMachine.ts#createPlayer",
   ],
   law: {
     statement:

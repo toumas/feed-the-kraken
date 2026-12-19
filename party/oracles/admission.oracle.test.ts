@@ -1,13 +1,22 @@
 /**
- * This oracle owns admission and manual reset in gameMachine. Each join
- * must preserve the roster and deal, and each reset must leave an unfinished
- * deal playable.
+ * This oracle owns admission and manual reset in gameMachine. Each new
+ * seat shows exactly as it joined, each later join must preserve the roster
+ * and deal, and each reset must leave an unfinished deal playable.
  *
- * actor.send({type:"JOIN_LOBBY",playerId:"new",playerName:"New",playerPhoto:null}) // → no change after start
+ * actor.send({type:"JOIN_LOBBY",playerId:"new",playerName:"New",playerPhoto:"data:…"})
+ *   // → in the lobby: a new seat with that name and photo, Online, fresh, notRole null
+ *   // → no change after start
  * actor.send({type:"RESET_GAME"}) // → still selecting when the deal is unfinished
  *
  * Why check a selection after reset? A stale SELECTING screen can survive
  * even after the actor stops accepting choices.
+ * For every new seat (the lobby's creator, a joining player, or a bot) the
+ * roster shows it exactly as it joined: its name and photo (a bot: Bot n and
+ * no photo), Online, hosting only when it created the lobby, in the game,
+ * convertible, tongue intact, and notRole null, never missing. Decision by
+ * Tuomas Ukkola (GitHub tuk-solita), 2026-12-19, in the shape of Player in
+ * app/types.ts. Screens only test notRole for a value, so a missing one
+ * looks the same there; the record a phone receives is what differs.
  * For every started voyage, a late player cannot enter (admission.test.ts).
  * For every returning player, the same seat comes online with the same role
  * (admission.test.ts, reconnect).
@@ -16,13 +25,17 @@
  * until roles are finalized.
  * For every valid sequence, events complete without actor errors.
  *
- * An ordered roster predicts membership. Compare assignments and reservations
+ * The new-seat law records the newest seat after each join, as JSON, the
+ * way the server sends it, so a field left undefined is missing; joiners
+ * send their own photo or none. An ordered roster predicts membership. Compare assignments and reservations
  * across events because automatic deals may shuffle freely. Vary repeated
  * joins, drops and resets at 5–12 seats. Socket identity and profile edits
  * belong to the transport and are outside the actor contract.
  */
 import { differs, oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
+import { createActor } from "xstate";
+import { gameMachine } from "../machine/gameMachine";
 import {
   actorFailure,
   calibration,
@@ -92,6 +105,7 @@ for (const [field, statement, authority] of [
       "party/machine/gameMachine.ts#isExistingPlayer",
       "party/machine/gameMachine.ts#hasDealtRoles",
       "party/machine/gameMachine.ts#setOnline",
+      "party/machine/gameMachine.ts#createPlayer",
     ],
     law: {
       statement,
@@ -216,3 +230,138 @@ for (const [field, statement, authority] of [
           ),
   });
 }
+
+// --- The new seat -----------------------------------------------------------
+
+// The host creates the lobby, then each step seats a new player or the host
+// adds a bot. A photo, when sent, is the step's own, so a seat that showed
+// another seat's photo, or none, differs.
+const seats = fc.record({
+  hostPhoto: fc.boolean(),
+  steps: fc.array(fc.record({ bot: fc.boolean(), photo: fc.boolean() }), {
+    minLength: 1,
+    maxLength: 8,
+  }),
+});
+type Seats = typeof seats extends fc.Arbitrary<infer T> ? T : never;
+const seatCases: Record<string, Seats> = {
+  photo: { hostPhoto: true, steps: [{ bot: false, photo: true }] },
+  plain: { hostPhoto: false, steps: [{ bot: false, photo: false }] },
+  bot: {
+    hostPhoto: false,
+    steps: [
+      { bot: true, photo: true },
+      { bot: false, photo: true },
+      { bot: true, photo: false },
+    ],
+  },
+};
+const photo = (i: number, sent: boolean) =>
+  sent ? `data:image/png;${i}` : null;
+const crew = (i: number) => `Crew ${i}`;
+
+// A seat as a phone receives it: the server sends the context as JSON, so a
+// field left undefined does not arrive at all. Entries are sorted so the
+// comparison does not depend on the order production writes them in.
+const wire = (seat: object) =>
+  Object.entries(JSON.parse(JSON.stringify(seat))).sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  );
+
+// The model: each new seat exactly as it joined, Online, and fresh, in the
+// shape app/types.ts gives Player. A bot is Bot n after its ID bot-n, the
+// first n no seat holds; this grammar never removes one, so n counts bots.
+function newSeats({ hostPhoto, steps }: Seats) {
+  let bots = 0;
+  const seat = (
+    id: string,
+    name: string,
+    photoUrl: string | null,
+    isHost: boolean,
+  ) =>
+    wire({
+      id,
+      name,
+      photoUrl,
+      isHost,
+      isOnline: true,
+      isEliminated: false,
+      isUnconvertible: false,
+      notRole: null,
+      hasTongue: true,
+    });
+  return [
+    seat(id(0), crew(0), photo(0, hostPhoto), true),
+    ...steps.map(({ bot, photo: sent }, step) => {
+      const i = step + 1;
+      if (!bot) return seat(id(i), crew(i), photo(i, sent), false);
+      bots++;
+      return seat(`bot-${bots}`, `Bot ${bots}`, null, false);
+    }),
+  ];
+}
+
+const seatLaw = "admission-seat";
+oracleProperty<Seats, unknown[]>({
+  id: seatLaw,
+  owns: ["party/machine/gameMachine.ts#createPlayer"],
+  law: {
+    statement:
+      "For every new seat, whether the player who creates the lobby, a player joining it, or a bot, the roster shows it exactly as it joined: its name and photo (a bot: Bot n and no photo), Online, hosting only when it created the lobby, in the game, convertible, tongue intact, and no flogging result.",
+    authority: `Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-19: a new seat shows exactly as it joined, in the shape of Player in app/types.ts (notRole: Role | null, null until a flogging reveals one).`,
+    limits:
+      "Lobby only: a join after the start is refused (admission-late). Bots are never removed here, so a bot's number is a count; reuse of a freed number is the deal oracle's.",
+  },
+  histories: histories(seats, seatCases),
+  reached: ({ hostPhoto, steps }) => [
+    ...(hostPhoto || steps.some((s) => !s.bot && s.photo) ? ["photo"] : []),
+    ...(steps.some((s) => !s.bot && !s.photo) ? ["plain"] : []),
+    ...(steps.some((s) => s.bot) ? ["bot"] : []),
+  ],
+  model: newSeats,
+  // The driver records the newest seat after each one is added.
+  driver({ hostPhoto, steps }, observe) {
+    const actor = createActor(gameMachine);
+    actor.subscribe({ error: (error) => observe("error", String(error)) });
+    try {
+      actor.start();
+      const newest = () => {
+        const { players } = actor.getSnapshot().context;
+        observe("seat", wire(players[players.length - 1]));
+      };
+      actor.send({
+        type: "CREATE_LOBBY",
+        code: "TEST",
+        playerId: id(0),
+        playerName: crew(0),
+        playerPhoto: photo(0, hostPhoto),
+      });
+      newest();
+      steps.forEach(({ bot, photo: sent }, step) => {
+        const i = step + 1;
+        actor.send(
+          bot
+            ? { type: "ADD_BOT", playerId: id(0) }
+            : {
+                type: "JOIN_LOBBY",
+                playerId: id(i),
+                playerName: crew(i),
+                playerPhoto: photo(i, sent),
+              },
+        );
+        newest();
+      });
+    } catch (error) {
+      observe("error", String(error));
+    } finally {
+      actor.stop();
+    }
+  },
+  check: (_, trace, expected) => check(seatLaw, trace, "seat", expected),
+  calibrations: calibration(
+    seatLaw,
+    "photo",
+    "seat",
+    wire({ id: id(0), name: crew(0), isHost: true, isOnline: true }),
+  ),
+});

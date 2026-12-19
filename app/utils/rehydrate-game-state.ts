@@ -18,21 +18,17 @@ export function rehydrateGameState(
     return `dev_${pseudonym.toLowerCase().replace(/\s+/g, "_")}`;
   };
 
-  const rehydratedPlayers: Player[] = anonymizedState.players.map(
-    (p, index) => ({
-      id: pseudonymToId(p.pseudonym),
-      name: `Dev ${p.pseudonym}`,
-      photoUrl: null, // We don't have these, use null
-      isHost: p.isHost,
-      isReady: p.isReady,
-      isOnline: p.isOnline,
-      isEliminated: p.isEliminated,
-      isUnconvertible: p.isUnconvertible,
-      notRole: p.notRole,
-      hasTongue: p.hasTongue,
-      joinedAt: Date.now() - (anonymizedState.players.length - index) * 1000,
-    }),
-  );
+  const rehydratedPlayers: Player[] = anonymizedState.players.map((p) => ({
+    id: pseudonymToId(p.pseudonym),
+    name: `Dev ${p.pseudonym}`,
+    photoUrl: null, // We don't have these, use null
+    isHost: p.isHost,
+    isOnline: p.isOnline,
+    isEliminated: p.isEliminated,
+    isUnconvertible: p.isUnconvertible,
+    notRole: p.notRole,
+    hasTongue: p.hasTongue,
+  }));
 
   // Find captainId from pseudonym
   const captainId = anonymizedState.captainPseudonym
