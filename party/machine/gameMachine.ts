@@ -349,6 +349,21 @@ function resetVoyage(context: GameContext) {
   };
 }
 
+/**
+ * BACK_TO_LOBBY: every seat fresh and without a role, and nothing of the
+ * voyage kept.
+ */
+function endVoyage(context: GameContext) {
+  return {
+    ...VOYAGE_START,
+    assignments: undefined,
+    originalRoles: undefined,
+    captainId: undefined,
+    roleSelectionStatus: undefined,
+    players: context.players.map(freshSeat),
+  };
+}
+
 // =============================================================================
 // Initial Context
 // =============================================================================
@@ -1433,14 +1448,7 @@ export const gameMachine = setup({
     clearOffWithTongueStatus: assign({ offWithTongueStatus: undefined }),
     resetGame: assign(({ context }) => resetVoyage(context)),
 
-    backToLobby: assign(({ context }) => ({
-      ...VOYAGE_START,
-      assignments: undefined,
-      originalRoles: undefined,
-      captainId: undefined,
-      roleSelectionStatus: undefined,
-      players: context.players.map(freshSeat),
-    })),
+    backToLobby: assign(({ context }) => endVoyage(context)),
 
     // Connection handling
     playerDisconnected: assign(({ context, event }) =>
@@ -1637,9 +1645,16 @@ export const gameMachine = setup({
               target: "#game.lobby.waiting",
               actions: "backToLobby",
             },
-            LEAVE_LOBBY: {
-              actions: "removePlayer",
-            },
+            // A voyage admits only its own players, so once the last one
+            // leaves, the room must open again for a new lobby.
+            LEAVE_LOBBY: [
+              {
+                guard: "lastPlayerLeaving",
+                target: "#game.lobby.empty",
+                actions: ["removePlayer", "backToLobby"],
+              },
+              { actions: "removePlayer" },
+            ],
           },
         },
 
@@ -1876,9 +1891,16 @@ export const gameMachine = setup({
               target: "#game.lobby.waiting",
               actions: "backToLobby",
             },
-            LEAVE_LOBBY: {
-              actions: "removePlayer",
-            },
+            // A voyage admits only its own players, so once the last one
+            // leaves, the room must open again for a new lobby.
+            LEAVE_LOBBY: [
+              {
+                guard: "lastPlayerLeaving",
+                target: "#game.lobby.empty",
+                actions: ["removePlayer", "backToLobby"],
+              },
+              { actions: "removePlayer" },
+            ],
           },
         },
 
