@@ -43,6 +43,7 @@ import type {
   RoleCounts,
   RoleSelectionStatus,
   SetRoleCountsEvent,
+  UpdateProfileEvent,
 } from "./types";
 
 // =============================================================================
@@ -270,6 +271,18 @@ function canKickPlayer(
 ) {
   const target = context.players.find((p) => p.id === targetPlayerId);
   return isHostId(context, playerId) && target !== undefined && !target.isHost;
+}
+
+/** A player's own new name and photo; nobody else's seat changes. */
+function setProfile(
+  context: GameContext,
+  { playerId, name, photoUrl }: Omit<UpdateProfileEvent, "type">,
+) {
+  return {
+    players: context.players.map((p) =>
+      p.id === playerId ? { ...p, name, photoUrl } : p,
+    ),
+  };
 }
 
 /** What a voyage changes besides roles and seats, as it stands at the start. */
@@ -1145,16 +1158,9 @@ export const gameMachine = setup({
         : {},
     ),
 
-    updateProfile: assign(({ context, event }) => {
-      if (event.type !== "UPDATE_PROFILE") return {};
-      return {
-        players: context.players.map((p) =>
-          p.id === event.playerId
-            ? { ...p, name: event.name, photoUrl: event.photoUrl }
-            : p,
-        ),
-      };
-    }),
+    updateProfile: assign(({ context, event }) =>
+      event.type === "UPDATE_PROFILE" ? setProfile(context, event) : {},
+    ),
 
     addBot: assign(({ context }) => seatBot(context)),
 
