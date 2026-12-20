@@ -100,6 +100,7 @@ type Kind =
   | "lobby"
   | "reset"
   | "leave"
+  | "stray"
   | "create";
 type Step = { kind: Kind; by: number; target: number };
 type History = { leader: number; picking: boolean; steps: Step[] };
@@ -116,6 +117,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
         { arbitrary: fc.constant<Kind>("lobby"), weight: 2 },
         { arbitrary: fc.constant<Kind>("reset"), weight: 1 },
         { arbitrary: fc.constant<Kind>("leave"), weight: 4 },
+        { arbitrary: fc.constant<Kind>("stray"), weight: 1 },
         { arbitrary: fc.constant<Kind>("create"), weight: 1 },
       ),
       by: seat0,
@@ -355,8 +357,10 @@ function resolve(h: History): Plan {
   const moves: Move[] = [];
   let s = begin(h.leader, h.picking);
   for (const x of h.steps) {
-    const by = x.kind === "create" ? STRANGER : id(x.by);
-    const move = { kind: x.kind, by, target: id(x.target) };
+    // A stray leave is a leave by a stranger who never held a seat.
+    const by = x.kind === "create" || x.kind === "stray" ? STRANGER : id(x.by);
+    const kind = x.kind === "stray" ? "leave" : x.kind;
+    const move = { kind, by, target: id(x.target) };
     if (!legal(s, move)) continue;
     moves.push({ ...move, at: checkpointOf(s, move) });
     s = step(s, move);
@@ -551,6 +555,7 @@ const cases: Record<string, History> = {
   "left the cabin": game([s("cabin", 2), s("leave", 1)]),
   "left the guns": game([s("guns", 2), s("leave", 4)]),
   "left the picks": game([s("leave", 3), s("leave", 3)], 1, true),
+  "stray in the picks": game([s("stray", 0), s("leave", 3)], 1, true),
   "emptied voyage": game([s("deny", 3), ...everyoneLeaves, s("create")]),
   // The last player at the table opens a ritual, then leaves it.
   "emptied wait": game([
@@ -588,7 +593,9 @@ function reached({ leader, picking, moves }: Plan) {
     if (m.at === "leave" && before.phase === "over") out.add("left over");
     if (m.at === "leave" && before.wait) out.add(`left the ${before.wait}`);
     if (m.at === "leave" && before.phase === "picking")
-      out.add("left the picks");
+      out.add(
+        before.table.includes(m.by) ? "left the picks" : "stray in the picks",
+      );
     if (state.phase === "empty" && before.phase !== "empty")
       emptied =
         before.phase === "over"

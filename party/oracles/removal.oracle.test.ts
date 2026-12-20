@@ -658,12 +658,20 @@ const cases: Record<string, History> = {
     ask("tongue", 4, 5),
     yes("tongue"),
   ]),
-  // Nobody but the asker and the host can call a request off.
+  // Nobody but the asker and the host can call a request off, whichever
+  // kind it is.
   guestCancel: base([
     ask("feed", 1, 2),
     { kind: "cancel", by: 2 },
     { kind: "cancel", by: 3 },
     yes("feed"),
+    // The Kraken took p2, so the next requests ask p3 and p4.
+    ask("tongue", 1, 3),
+    { kind: "cancel", by: 4 },
+    yes("tongue"),
+    ask("flog", 1, 4),
+    { kind: "cancel", by: 3 },
+    yes("flog"),
   ]),
   // After the Cult wins, only leaving and Back to Lobby do anything.
   cultWin: base([
