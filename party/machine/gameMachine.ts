@@ -364,6 +364,49 @@ function endVoyage(context: GameContext) {
   };
 }
 
+// A ritual, quiz, request, search, stash or pick still waiting on the table.
+const isOpen = ({ state }: { state: string }) =>
+  state !== "COMPLETED" && state !== "CANCELLED";
+
+/**
+ * LEAVE_LOBBY during a voyage: the player is gone at once, and whatever
+ * waited on the table is cancelled as its own cancel would cancel it,
+ * naming who left. Nobody who has left answers anything, so it would
+ * otherwise wait for good.
+ */
+function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
+  const { players } = context;
+  const { name } = players.find((p) => p.id === playerId) as Player;
+  const picks = context.roleSelectionStatus;
+  const ritual = context.conversionStatus;
+  const cabin = context.cabinSearchStatus;
+  const guns = context.gunsStashStatus;
+  const ask = context.feedTheKrakenStatus;
+  // The Captain's search, flogging and Off with the Tongue are withdrawn.
+  const withdraw = <T extends { state: string }>(status?: T) =>
+    status && isOpen(status) ? undefined : status;
+  return {
+    ...unseat(context, playerId),
+    ...(ask && isOpen(ask) && cancelFeedTheKraken(ask)),
+    roleSelectionStatus:
+      picks && isOpen(picks) ? cancelPicks(picks, players, playerId) : picks,
+    conversionStatus:
+      ritual && isOpen(ritual)
+        ? {
+            ...ritual,
+            state: "CANCELLED",
+            cancellationReason: `actions.cancelledByPlayer|name:${name}`,
+          }
+        : ritual,
+    cabinSearchStatus:
+      cabin && isOpen(cabin) ? cancelCabinSearch(cabin, name) : cabin,
+    gunsStashStatus: guns && isOpen(guns) ? cancelGunsStash(guns, name) : guns,
+    captainCabinSearchStatus: withdraw(context.captainCabinSearchStatus),
+    floggingStatus: withdraw(context.floggingStatus),
+    offWithTongueStatus: withdraw(context.offWithTongueStatus),
+  };
+}
+
 // =============================================================================
 // Initial Context
 // =============================================================================
@@ -983,6 +1026,11 @@ export const gameMachine = setup({
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
     cultWon: ({ context }) => cultWon(context),
     // Start events name their sender in initiatorId.
+    // The sender still holds a seat at the table.
+    atTable: ({ context, event }) =>
+      context.players.some(
+        (p) => p.id === (event as { playerId?: string }).playerId,
+      ),
     isInGame: ({ context, event }) =>
       isInGame(
         context,
@@ -1449,6 +1497,9 @@ export const gameMachine = setup({
     resetGame: assign(({ context }) => resetVoyage(context)),
 
     backToLobby: assign(({ context }) => endVoyage(context)),
+    walkOut: assign(({ context, event }) =>
+      event.type === "LEAVE_LOBBY" ? walkOut(context, event.playerId) : {},
+    ),
 
     // Connection handling
     playerDisconnected: assign(({ context, event }) =>
@@ -1560,6 +1611,17 @@ export const gameMachine = setup({
           guard: "isExistingPlayer",
           actions: "addPlayer",
         },
+        // A leave always counts: a voyage admits only its own players, so
+        // once the last one leaves the room must open again, and nothing
+        // may keep waiting on a player who has gone.
+        LEAVE_LOBBY: [
+          {
+            guard: "lastPlayerLeaving",
+            target: "#game.lobby.empty",
+            actions: ["removePlayer", "backToLobby"],
+          },
+          { guard: "atTable", target: ".idle", actions: "walkOut" },
+        ],
         // An unfinished manual deal has no initial game state to restore.
         RESET_GAME: {
           guard: and(["isHost", "hasDealtRoles"]),
@@ -1586,6 +1648,18 @@ export const gameMachine = setup({
               target: "#game.lobby.waiting",
               actions: "cancelRoleSelection",
             },
+            LEAVE_LOBBY: [
+              {
+                guard: "lastPlayerLeaving",
+                target: "#game.lobby.empty",
+                actions: ["removePlayer", "backToLobby"],
+              },
+              {
+                guard: "atTable",
+                target: "#game.lobby.waiting",
+                actions: "walkOut",
+              },
+            ],
           },
           always: [
             {
@@ -1645,16 +1719,6 @@ export const gameMachine = setup({
               target: "#game.lobby.waiting",
               actions: "backToLobby",
             },
-            // A voyage admits only its own players, so once the last one
-            // leaves, the room must open again for a new lobby.
-            LEAVE_LOBBY: [
-              {
-                guard: "lastPlayerLeaving",
-                target: "#game.lobby.empty",
-                actions: ["removePlayer", "backToLobby"],
-              },
-              { actions: "removePlayer" },
-            ],
           },
         },
 

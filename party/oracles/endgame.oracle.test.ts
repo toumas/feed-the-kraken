@@ -1,26 +1,29 @@
 /**
- * This oracle owns how a voyage ends: the host's Back to Lobby, the finished
- * game after the Cult wins, players leaving, and the room a table leaves
- * behind. It is checked on the game state after every message, and owns the
- * end of the voyage's steps and guards in party/machine/gameMachine.ts.
+ * This oracle owns how a voyage ends and how players walk out of one: the
+ * host's Back to Lobby, the finished game after the Cult wins, a player
+ * leaving at any moment, and the room a table leaves behind. It is checked
+ * on the game state after every message, and owns those steps and guards in
+ * party/machine/gameMachine.ts.
  *
  * ```ts
  * actor.send({ type: "BACK_TO_LOBBY", playerId: "p0" }) // → the lobby, every seat fresh, when p0 hosts between actions or after the game
  * actor.send({ type: "BACK_TO_LOBBY", playerId: "p3" }) // → nothing: p3 is not the host
  * actor.send({ type: "DENIAL_OF_COMMAND", playerId: "p2" }) // → nothing once the Cult has won
+ * actor.send({ type: "LEAVE_LOBBY", playerId: "p4" }) // → p4 is gone, and whatever waited is cancelled naming p4
  * actor.send({ type: "LEAVE_LOBBY", playerId: "p5" }) // → the room is empty when p5 was the last player
- * actor.send({ type: "CREATE_LOBBY", playerId: "q0", code: "TEST" }) // → a fresh lobby with q0 its host, and no old cancel note
+ * actor.send({ type: "CREATE_LOBBY", playerId: "q0", code: "TEST" }) // → a fresh lobby with q0 its host
  * ```
  *
- * Why must an emptied room keep nothing? A voyage admits only the players
- * it started with, so a room whose players have all left would refuse
- * everyone who comes to its code; and the next lobby there belongs to
- * someone new, whose phone would otherwise greet them with the last table's
- * "cancelled by" note.
+ * Why must a leave cancel what waits? A ritual waits for every player in
+ * the game, a request for its target, a search or a stash for the Cult, and
+ * the picks for every seat. A player who has walked out answers nothing, so
+ * whatever waited on them would wait for good; and a voyage admits only the
+ * players it started with, so a room whose players have all left would
+ * refuse everyone who comes to its code.
  *
  * Three parts decide each state. The host: the first player still at the
- * table, who alone ends the voyage. The finish: the Cult Leader fed to the
- * Kraken, after which the voyage waits only for the host. The table: the
+ * table, who alone ends the voyage. The wait: the one ritual, quiz, request,
+ * search, stash or pick the voyage is waiting on, if any. The table: the
  * players still in the room; when nobody is left, the room is empty.
  *
  * For every Back to Lobby, it works only from the host, between actions or
@@ -30,12 +33,15 @@
  * Lobby changes nothing. For every message after the Cult has won, only the
  * host's Back to Lobby or Reset and a player leaving change anything
  * ("the Cult Leader and all Cultists immediately win the game"). For every
- * leave by a player at the table between actions, after the game or in the
- * lobby, they are gone at once. For every room, when the last player
- * leaves, the room is empty, and the next player to create a lobby there
- * gets a fresh one and hosts it. For every sequence of these messages, no
- * event throws. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20:
- * these rules, and an emptied room opens again.
+ * leave by a player at the table, they are gone at once, and whatever waited
+ * is cancelled as its own cancel would cancel it, naming the player who
+ * left: a ritual, quiz, Cult search or stash shows "cancelled by" them, a
+ * request is withdrawn, the picks return to the lobby, and nothing is used
+ * up. For every room, when the last player leaves, the room is empty, and
+ * the next player to create a lobby there gets a fresh one and hosts it.
+ * For every sequence of these messages, no event throws. Decision by Tuomas
+ * Ukkola (GitHub tuk-solita), 2026-12-20: these rules, an emptied room opens
+ * again, and a leave always counts and cancels whatever was waiting.
  *
  * The model keeps the phase, the wait, who is at the table in seat order,
  * who is out, the feeds used, the Cult Leader's seat and each status a phone
@@ -48,9 +54,10 @@
  * calls the picks off, a feed is the request and the target's yes, a quiz
  * is every player in the game saying yes.
  *
- * Limits: nobody leaves while something waits; a voyage is not started
- * again from the lobby. Who may Reset and what it restores are the deal and
- * identity oracles'; the role counts a leave changes are the deal oracle's.
+ * Limits: the Cult's searches and stash are left while they gather players,
+ * not during their quiz; a voyage is not started again from the lobby. Who
+ * may Reset and what it restores are the deal and identity oracles'; the
+ * role counts a leave changes are the deal oracle's.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -58,7 +65,7 @@ import type { Role } from "../machine/types";
 import { actorFailure, histories, id, voyage } from "./voyage";
 
 const decision =
-  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: these rules, and an emptied room opens again.";
+  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: these rules, an emptied room opens again, and a leave always counts and cancels whatever was waiting.";
 const SEATS = 6;
 const STRANGER = "q0";
 const deck: Role[] = [
@@ -201,8 +208,7 @@ const host = (s: State) => s.table[0];
 // lobby once the room is empty, or tries to while the game is over.
 function legal(s: State, { kind, by, target }: Omit<Move, "at">) {
   if (kind === "create") return s.phase === "empty" || s.phase === "over";
-  // Nobody leaves while something waits.
-  if (kind === "leave") return !s.wait && s.phase !== "picking";
+  if (kind === "leave") return true;
   if (!s.table.includes(by)) return false;
   if (s.phase === "over") return true;
   switch (kind) {
@@ -536,7 +542,23 @@ const cases: Record<string, History> = {
   ]),
   "over to lobby": game([s("feed", 0, 4), s("lobby", 0)], 4),
   "left over": game([s("feed", 2, 1), s("leave", 3), s("leave", 0)]),
+  "left the ritual": game([s("ritual", 2), s("leave", 4)]),
+  "left the quiz": game([s("ritual", 2), s("quiz"), s("leave", 2)]),
+  "left the ask": game([s("ask", 2, 3), s("leave", 0)]),
+  "left the tongue": game([s("tongue", 2, 3), s("leave", 3)]),
+  "left the flog": game([s("flog", 2, 3), s("leave", 2)]),
+  "left the search": game([s("search", 2, 3), s("leave", 5)]),
+  "left the cabin": game([s("cabin", 2), s("leave", 1)]),
+  "left the guns": game([s("guns", 2), s("leave", 4)]),
+  "left the picks": game([s("leave", 3), s("leave", 3)], 1, true),
   "emptied voyage": game([s("deny", 3), ...everyoneLeaves, s("create")]),
+  // The last player at the table opens a ritual, then leaves it.
+  "emptied wait": game([
+    ...everyoneLeaves.slice(0, 5),
+    s("ritual", 5),
+    s("leave", 5),
+    s("create"),
+  ]),
   "emptied finish": game([s("feed", 0, 2), ...everyoneLeaves, s("create")], 2),
   // The picks called off, then the lobby left: a new lobby shows no old
   // cancel note.
@@ -585,7 +607,7 @@ function reached({ leader, picking, moves }: Plan) {
 // --- Laws -------------------------------------------------------------------
 
 const LIMITS =
-  "Six seats, dealt by hand or still picking. Nobody leaves while something waits; a voyage is not started again from the lobby. Reset's own rules are the deal and identity oracles'; role counts are the deal oracle's.";
+  "Six seats, dealt by hand or still picking. The Cult's searches and stash are left while they gather players, not during their quiz; a voyage is not started again from the lobby. Reset's own rules are the deal and identity oracles'; role counts are the deal oracle's.";
 
 const laws = [
   [
@@ -605,9 +627,9 @@ const laws = [
   [
     "endgame-leave",
     "leave",
-    "For every leave by a player at the table between actions, after the game or in the lobby, they are gone at once; a leave from anyone else changes nothing.",
-    `${decision}`,
-    "left over",
+    "For every leave by a player at the table, they are gone at once, and whatever waited is cancelled as its own cancel would cancel it, naming the player who left: a ritual, quiz, Cult search or stash shows them as cancelling it, a request is withdrawn, the picks return to the lobby, and nothing is used up; a leave from anyone else changes nothing.",
+    `${decision} Each wait's own cancel: RESPOND_CONVERSION's no, CANCEL_CULT_CABIN_SEARCH, CANCEL_CULT_GUNS_STASH, CANCEL_REMOVAL_REQUEST and CANCEL_ROLE_SELECTION.`,
+    "left the ritual",
   ],
   [
     "endgame-empty",
@@ -625,6 +647,7 @@ for (const [law, at, statement, authority, history] of laws) {
       "party/machine/gameMachine.ts#endVoyage",
       "party/machine/gameMachine.ts#cultWon",
       "party/machine/gameMachine.ts#unseat",
+      "party/machine/gameMachine.ts#walkOut",
     ],
     law: { statement, authority, limits: LIMITS },
     histories: histories(arbitrary, cases),
@@ -668,6 +691,7 @@ oracleProperty<History, [string, unknown][], Plan>({
     "party/machine/gameMachine.ts#endVoyage",
     "party/machine/gameMachine.ts#cultWon",
     "party/machine/gameMachine.ts#unseat",
+    "party/machine/gameMachine.ts#walkOut",
   ],
   law: {
     statement:

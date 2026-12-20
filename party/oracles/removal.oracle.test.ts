@@ -30,13 +30,15 @@
  * cannot feed themselves to the Kraken".
  *
  * For every open request, only the asked player's answer, the asker's
- * cancel or the host's cancel closes it: yes carries the action out; no, or
- * a cancel, leaves everything as it was and uses nothing up
+ * cancel, the host's cancel or a player leaving the table closes it: yes
+ * carries the action out; no, a cancel or a leave leaves everything else as
+ * it was and uses nothing up
  * (party/machine/prompts.ts "Only the player a prompt asked may answer it";
  * the tests that deny each action; Decision by Tuomas Ukkola, GitHub
  * tuk-solita, 2026-12-18: the host can call off a waiting request, so a
  * player who never answers cannot stop the game, and the asker can cancel
- * their own wait). The host is seat 0, or after they leave the next seat at
+ * their own wait; Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-20:
+ * a leave always counts and cancels whatever was waiting). The host is seat 0, or after they leave the next seat at
  * the table.
  *
  * For every yes, Feed the Kraken eliminates the target, and its result names
@@ -333,6 +335,12 @@ function predict(h: History): Expected {
           result = [open.action, null];
           open = null;
         } else if (open) reach("guestCancel");
+      } else if (open && s.kind === "leave" && present.has(s.by)) {
+        // A leave closes the request, whoever leaves, and uses nothing up.
+        reach("leaveCloses");
+        result = [open.action, null];
+        open = null;
+        present.delete(s.by);
       } else if (open) {
         reach("whileOpen");
       } else if (s.kind === "deny") {
@@ -460,10 +468,14 @@ function play(
                     : "done",
             ]);
           }
-        } else if (s.kind === "cancel") {
+        } else if (s.kind === "cancel" || s.kind === "leave") {
           const before = actions.map(status);
-          actor.send({ type: "CANCEL_REMOVAL_REQUEST", playerId: s.by });
-          // A cancel that settled a request: it shows no result.
+          actor.send({
+            type:
+              s.kind === "cancel" ? "CANCEL_REMOVAL_REQUEST" : "LEAVE_LOBBY",
+            playerId: s.by,
+          });
+          // A cancel or leave that settled a request: it shows no result.
           actions.forEach((a, i) => {
             const after = status(a);
             if (after !== before[i])
@@ -474,8 +486,6 @@ function play(
           });
         } else if (s.kind === "deny") {
           actor.send({ type: "DENIAL_OF_COMMAND", playerId: s.by });
-        } else if (s.kind === "leave") {
-          actor.send({ type: "LEAVE_LOBBY", playerId: s.by });
         } else if (actor.getSnapshot().context.players.length === SEATS) {
           actor.send({ type: "BACK_TO_LOBBY", playerId: id(0) });
           if (actor.getSnapshot().matches("lobby")) {
@@ -591,6 +601,19 @@ const cases: Record<string, History> = {
     ask("flog", 1, 2),
     yes("flog"),
   ]),
+  // Whoever leaves while a request waits closes it, and nothing is used up:
+  // the Kraken is still fed twice after.
+  leaveCloses: base([
+    ask("feed", 1, 2),
+    { kind: "leave", by: 3 },
+    yes("feed"),
+    ask("feed", 1, 2),
+    { kind: "leave", by: 2 },
+    ask("feed", 1, 4),
+    yes("feed"),
+    ask("feed", 0, 5),
+    yes("feed"),
+  ]),
   whileOpen: base([
     ask("feed", 1, 2),
     { kind: "deny", by: 3 },
@@ -673,8 +696,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "answer",
-    "For every open removal request, only the asked player's answer, the asker's cancel or the host's cancel closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, or a cancel, leaves everything as it was and uses nothing up.",
-    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, the host can call off a waiting request, and the asker can cancel their own; ` +
+    "For every open removal request, only the asked player's answer, the asker's cancel, the host's cancel or a player leaving the table closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, a cancel or a leave leaves everything else as it was and uses nothing up.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, the host can call off a waiting request, and the asker can cancel their own; ${decision.replace("2026-12-12", "2026-12-20")}a leave always counts and cancels whatever was waiting; ` +
       PROMPT_AUTHORITY,
     "feed",
     ["feedTheKraken", ["p1", "p2"], null, null],
