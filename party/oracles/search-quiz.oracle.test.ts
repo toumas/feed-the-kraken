@@ -1,19 +1,23 @@
 /**
  * This oracle owns the Cult Cabin Search once it has begun: the cover quiz
- * every player in the game answers, the result when time is up, and the
- * limit of one search a game. It is checked on the game state after each
- * message, and owns the search's quiz steps in party/machine/gameMachine.ts.
+ * every player in the game answers, the result when time is up, the limit
+ * of one search a game, and what each phone receives of the quiz. It is
+ * checked on the game state and on every seat's view after each message,
+ * and owns the search's quiz steps in party/machine/gameMachine.ts and
+ * viewFor in party/visibility.ts.
  *
  * ```ts
  * actor.send({ type: "SUBMIT_CULT_CABIN_SEARCH_ACTION", playerId: "p2", answer }) // → p2's last answer counts
  * clock.increment(31_000) // → finished and used up; the result lists who answered their own question right
  * actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: "p3" }) // → nothing once a search has finished, until Reset or Back to Lobby
+ * viewFor("p3", snapshot).context.cabinSearchStatus // → p3's own question, answer and result; no other seat's
  * ```
  *
- * Why does a search end used up even when nobody answered? The quiz is
- * cover: the Cult Leader's phone shows the three officers' roles instead of
- * a question, and the search happens on the table, so the card is spent
- * whatever the answers were.
+ * Why may a phone not see the others' answers? While the quiz runs, the
+ * Cult Leader's phone shows the three officers' roles instead of a
+ * question, so the Cult Leader never answers. A list of everyone's answers,
+ * or of everyone who answered right, is then missing exactly one seat that
+ * got a question: the Cult Leader's.
  *
  * Three parts decide each state. The table: the players still in the game
  * when the search began, each of whom gets a question. The answers: each
@@ -27,12 +31,16 @@
  * right option of their own question. For every voyage, after a search has
  * finished, a new one does not start until Reset or Back to Lobby; a
  * cancelled one does not use the search up (the rulebook has one "Cult
- * cabin search" card). Decision by Tuomas Ukkola (GitHub tuk-solita),
- * 2026-12-20: these rules.
+ * cabin search" card). For every seat and every moment, that seat's view
+ * of the search holds its own question, answer and result and no other
+ * seat's, as for the Guns Stash. Decision by Tuomas Ukkola (GitHub
+ * tuk-solita), 2026-12-20: these rules, and each phone receives only its
+ * own part of the search's quiz.
  *
  * The model keeps the table, whether a search runs, whether one has
  * finished, and each answer's kind, and predicts the phase, the use, the
- * status (its state, who got a question, who answered, who was right).
+ * status (its state, who got a question, who answered, who was right) and
+ * each seat's and a seatless connection's view of the same three lists.
  * The driver deals six seats by hand with the Cult Leader on the history's
  * seat. A start is the start and every player in the game claiming, the
  * first three officers and the rest Crew; an abort is a start called off
@@ -40,18 +48,19 @@
  * question that player got, a wrong one another option, junk no option.
  *
  * Limits: the claims before the quiz are the cabin oracle's, its length the
- * timers oracle's, and what each phone receives the visibility oracle's.
- * Back to Lobby starts the next voyage at once with
+ * timers oracle's, and the officers' roles the Cult Leader sees the
+ * visibility oracle's. Back to Lobby starts the next voyage at once with
  * the same deal.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { QUIZ_QUESTIONS } from "../../app/data/quiz";
 import type { CabinRole, Role } from "../machine/types";
+import { viewFor } from "../visibility";
 import { actorFailure, histories, id, voyage } from "./voyage";
 
 const decision =
-  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: these rules.";
+  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: these rules, and each phone receives only its own part of the search's quiz.";
 const SEATS = 6;
 const OFFICERS: CabinRole[] = ["CAPTAIN", "NAVIGATOR", "LIEUTENANT"];
 const deck: Role[] = [
@@ -194,16 +203,18 @@ function step(s: State, { kind, by }: Move): State {
 }
 
 const sorted = (xs: string[]) => [...xs].sort();
-// Who got a question, who answered, and who was right.
-function lists(status: Status | null) {
+// The three lists a phone could read, for `seat`, or for the table.
+function lists(status: Status | null, seat?: string) {
   if (!status) return null;
-  const answered = sorted(Object.keys(status.answers));
+  const mine = (xs: string[]) =>
+    seat === "table" ? sorted(xs) : xs.filter((p) => p === seat);
+  const answered = Object.keys(status.answers);
   return {
-    questions: status.questions && sorted(status.questions),
-    answered: status.state === "CANCELLED" ? null : answered,
+    questions: status.questions && mine(status.questions),
+    answered: status.state === "CANCELLED" ? null : mine(answered),
     correct:
       status.state === "COMPLETED"
-        ? answered.filter((p) => status.answers[p] === "right")
+        ? mine(answered.filter((p) => status.answers[p] === "right"))
         : null,
   };
 }
@@ -213,9 +224,11 @@ function record(s: State) {
     phase: s.running ? "quiz" : "idle",
     used: s.used,
     state: s.status?.state ?? null,
-    ...lists(s.status),
+    ...lists(s.status, "table"),
   };
 }
+const views = (s: State) =>
+  [...roster, undefined].map((seat) => lists(s.status, seat));
 
 // The law that reads each message's result.
 const checkpointOf = (kind: Kind) =>
@@ -237,7 +250,10 @@ function model({ moves }: Plan) {
   let s = begin();
   return moves.flatMap((m): [string, unknown][] => {
     s = step(s, m);
-    return [[checkpointOf(m.kind), record(s)]];
+    return [
+      [checkpointOf(m.kind), record(s)],
+      ["view", views(s)],
+    ];
   });
 }
 
@@ -249,7 +265,7 @@ type Shown = {
   playerAnswers?: Record<string, string>;
   result?: { correctAnswers: string[] };
 };
-// The same three lists, read from the game state.
+// The same three lists, read from what production sends.
 const read = (x: Shown | undefined) =>
   x && {
     questions: x.playerQuestions
@@ -327,6 +343,16 @@ function driver(
         state: c.cabinSearchStatus?.state ?? null,
         ...read(c.cabinSearchStatus),
       });
+      observe(
+        "view",
+        [...roster, undefined].map(
+          (seat) =>
+            read(
+              JSON.parse(JSON.stringify(viewFor(seat, snap))).context
+                .cabinSearchStatus,
+            ) ?? null,
+        ),
+      );
     }
   });
 }
@@ -377,7 +403,7 @@ function reached({ moves }: Plan) {
     const answer = ["right", "wrong", "junk"].includes(m.kind);
     if (m.kind === "time" && Object.keys(before.status?.answers ?? {}).length)
       out.add("answered");
-    // Everyone answered but one seat.
+    // Everyone answered but one seat: on the old views, the Cult Leader's.
     if (
       m.kind === "time" &&
       (before.status?.questions?.length ?? 0) -
@@ -416,6 +442,13 @@ const laws = [
     `${decision} The rulebook's ritual cards include one "Cult cabin search".`,
     "used up",
   ],
+  [
+    "search-secret",
+    "view",
+    "For every seat and every moment, that seat's view of the search holds its own question, answer and result and no other seat's.",
+    `${decision} party/visibility.ts: a role appears in a view only when the rules let that player know it; the Guns Stash's quiz is shown the same way.`,
+    "leader silent",
+  ],
 ] as const;
 
 for (const [law, at, statement, authority, history] of laws) {
@@ -426,6 +459,7 @@ for (const [law, at, statement, authority, history] of laws) {
       "party/machine/gameMachine.ts#finishCabinSearch",
       "party/machine/gameMachine.ts#scoreQuiz",
       "party/machine/gameMachine.ts#cabinSearchNotUsed",
+      "party/visibility.ts#viewFor",
     ],
     law: { statement, authority, limits: LIMITS },
     histories: histories(arbitrary, cases),
@@ -468,6 +502,7 @@ oracleProperty<History, [string, unknown][], Plan>({
     "party/machine/gameMachine.ts#finishCabinSearch",
     "party/machine/gameMachine.ts#scoreQuiz",
     "party/machine/gameMachine.ts#cabinSearchNotUsed",
+    "party/visibility.ts#viewFor",
   ],
   law: {
     statement:
