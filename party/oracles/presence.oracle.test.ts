@@ -35,7 +35,10 @@
  * opens or after the new one has rejoined; either way the phone keeps its
  * seat. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: a
  * reconnecting phone keeps its seat, whichever the server hears first.
- * Neither ever throws.
+ * For every request, the worker answers with the room's own answer, or 404
+ * Not Found when the address names no room. Decision by Tuomas Ukkola
+ * (GitHub tuk-solita), 2026-12-20.
+ * None ever throws.
  *
  * The voyage law plays each history twice on six seats, with Math.random,
  * Date.now and the clock fixed: it sets a scene (the lobby, role picks, a
@@ -711,4 +714,83 @@ oracleProperty<Wire[], unknown[]>({
     );
   },
   calibrations: calibration(badgeLaw, "dropped", "badges", [["p0", false]]),
+});
+
+// --- The route law ----------------------------------------------------------
+
+const routes = [
+  "/parties/main/TEST",
+  "/parties/main/abc",
+  "/parties/main",
+  "/parties",
+  "/",
+  "/other/main/TEST",
+] as const;
+type Route = { path: (typeof routes)[number]; socket: boolean };
+// The room's own answer, or 404 Not Found when the address names no room.
+const routeAnswer = ({ path, socket }: Route) => {
+  const [prefix, party, room] = path.split("/").filter(Boolean);
+  return prefix === "parties" && party && room
+    ? [200, `${socket ? "socket" : "room"} ${room}`]
+    : [404, "Not Found"];
+};
+const routeLaw = "presence-route";
+oracleProperty<Route, unknown[]>({
+  id: routeLaw,
+  owns: ["party/index.ts#fetch"],
+  law: {
+    statement:
+      "For every request, the worker answers with the room's own answer, or 404 Not Found when the address names no room.",
+    authority: `Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: approved as stated.`,
+    limits:
+      "The router is a stand-in for partyserver's: an address names a room when it reads /parties/<party>/<room>, and the room's answer is a marker. Connections are judged by the badge law.",
+  },
+  histories: {
+    arbitrary: fc.record({
+      path: fc.constantFrom(...routes),
+      socket: fc.boolean(),
+    }),
+    runs: 30,
+    fixedSeeds: [1212],
+    bases: 1,
+    states: ["room", "noRoom"],
+    constructed: [
+      {
+        name: "room",
+        enters: ["room"],
+        build: (): Route => ({ path: "/parties/main/TEST", socket: false }),
+      },
+      {
+        name: "noRoom",
+        enters: ["noRoom"],
+        build: (): Route => ({ path: "/", socket: false }),
+      },
+    ],
+  },
+  reached: (r) => [routeAnswer(r)[0] === 200 ? "room" : "noRoom"],
+  model: routeAnswer,
+  driver: async (r, observe) => {
+    accept.connect = async () => {};
+    try {
+      const response = await worker.fetch(
+        new Request(`https://kraken.test${r.path}`, {
+          headers: r.socket ? { Upgrade: "websocket" } : {},
+        }),
+        {} as never,
+      );
+      observe("answer", [response.status, await response.text()]);
+    } catch (error) {
+      observe("error", String(error));
+    }
+  },
+  check: (_, trace, expected) => {
+    const seen = (checkpoint: string) =>
+      trace.filter((x) => x.checkpoint === checkpoint).map((x) => x.value);
+    return (
+      differs("error", routeLaw, seen("error"), []) ??
+      differs("answer", routeLaw, seen("answer"), [expected]) ??
+      pass
+    );
+  },
+  calibrations: calibration(routeLaw, "noRoom", "answer", [200, "room /"]),
 });
