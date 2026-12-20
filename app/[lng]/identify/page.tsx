@@ -2,13 +2,24 @@
 
 import { ArrowLeft } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useSyncExternalStore } from "react";
 import { ProfileEditor } from "../../components/ProfileEditor";
 import { useGame } from "../../context/GameContext";
 import { useLocalizedRouter } from "../../hooks/useLocalizedRouter";
 import { useT } from "../../i18n/client";
 
+// The saved name and photo live in this browser alone, so the server cannot
+// draw the editor; it appears once the page runs in the browser.
+const noChanges = () => () => {};
+const useInBrowser = () =>
+  useSyncExternalStore(
+    noChanges,
+    () => true,
+    () => false,
+  );
+
 function IdentifyContent() {
+  const inBrowser = useInBrowser();
   const router = useLocalizedRouter();
   const searchParams = useSearchParams();
   const nextAction = searchParams.get("next"); // "create" | "join"
@@ -62,15 +73,17 @@ function IdentifyContent() {
             <p className="text-slate-400 text-lg">{t("identify.subtitle")}</p>
           </div>
 
-          <ProfileEditor.Root
-            initialName={myName === "New Sailor" ? "" : myName}
-            initialPhoto={myPhoto}
-            onSave={handleSave}
-          >
-            <ProfileEditor.Photo />
-            <ProfileEditor.Name />
-            <ProfileEditor.Submit />
-          </ProfileEditor.Root>
+          {inBrowser && (
+            <ProfileEditor.Root
+              initialName={myName === "New Sailor" ? "" : myName}
+              initialPhoto={myPhoto}
+              onSave={handleSave}
+            >
+              <ProfileEditor.Photo />
+              <ProfileEditor.Name />
+              <ProfileEditor.Submit />
+            </ProfileEditor.Root>
+          )}
         </div>
       </main>
     </div>
