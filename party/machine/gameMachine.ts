@@ -956,6 +956,38 @@ function untilQuizEnds(quiz: Started) {
   return Math.max(0, quiz.endTime + 100 - Date.now());
 }
 
+/** A player's quiz answer during the search; the last one counts. */
+function answerCabinQuiz(
+  status: CabinSearchStatus,
+  playerId: string,
+  answer: string,
+): CabinSearchStatus {
+  return {
+    ...status,
+    playerAnswers: { ...status.playerAnswers, [playerId]: answer },
+  };
+}
+
+/**
+ * The search's end: it is used up, and its result lists who answered their
+ * own question right.
+ */
+function finishCabinSearch(status: CabinSearchStatus): Partial<GameContext> {
+  return {
+    isCultCabinSearchUsed: true,
+    cabinSearchStatus: {
+      ...status,
+      state: "COMPLETED",
+      result: {
+        correctAnswers: scoreQuiz(
+          status.playerQuestions || {},
+          status.playerAnswers || {},
+        ),
+      },
+    },
+  };
+}
+
 function cancelCabinSearch(
   status: CabinSearchStatus,
   name: string,
@@ -1307,40 +1339,24 @@ export const gameMachine = setup({
         : {},
     ),
 
-    submitCabinSearchAnswer: assign(({ context, event }) => {
-      if (
-        event.type !== "SUBMIT_CULT_CABIN_SEARCH_ACTION" ||
-        !context.cabinSearchStatus
-      )
-        return {};
-      return {
-        cabinSearchStatus: {
-          ...context.cabinSearchStatus,
-          playerAnswers: {
-            ...context.cabinSearchStatus.playerAnswers,
-            [event.playerId]: event.answer,
-          },
-        },
-      };
-    }),
+    submitCabinSearchAnswer: assign(({ context, event }) =>
+      event.type === "SUBMIT_CULT_CABIN_SEARCH_ACTION" &&
+      context.cabinSearchStatus
+        ? {
+            cabinSearchStatus: answerCabinQuiz(
+              context.cabinSearchStatus,
+              event.playerId,
+              event.answer,
+            ),
+          }
+        : {},
+    ),
 
-    completeCabinSearch: assign(({ context }) => {
-      if (!context.cabinSearchStatus) return {};
-
-      const correctAnswers = scoreQuiz(
-        context.cabinSearchStatus.playerQuestions || {},
-        context.cabinSearchStatus.playerAnswers || {},
-      );
-
-      return {
-        isCultCabinSearchUsed: true,
-        cabinSearchStatus: {
-          ...context.cabinSearchStatus,
-          state: "COMPLETED" as const,
-          result: { correctAnswers },
-        },
-      };
-    }),
+    completeCabinSearch: assign(({ context }) =>
+      context.cabinSearchStatus
+        ? finishCabinSearch(context.cabinSearchStatus)
+        : {},
+    ),
 
     cancelCabinSearch: assign(({ context, event }) => {
       if (
