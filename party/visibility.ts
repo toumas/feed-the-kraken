@@ -1,4 +1,3 @@
-import { getRolesForRoleCounts } from "../app/utils/role-utils";
 import type {
   GameContext,
   GameSnapshot,
@@ -104,10 +103,10 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
         ? convertedPlayerIds
         : convertedPlayerIds.filter((id) => id === me),
       // Another player's pick changes nothing a seat receives: the pool is
-      // the whole composition, and others appear only once they confirm.
+      // the whole composition (picks never take from it), and others appear
+      // only once they confirm.
       roleSelectionStatus: roleSelectionStatus && {
         ...roleSelectionStatus,
-        availableRoles: getRolesForRoleCounts(shared.roleCounts),
         selections: Object.fromEntries(
           Object.entries(roleSelectionStatus.selections).flatMap<
             [string, { role?: Role; confirmed: boolean }]

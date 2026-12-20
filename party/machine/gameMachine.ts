@@ -131,6 +131,52 @@ function confirmPick(
     : next;
 }
 
+/**
+ * A manual start: every seat picks from the counts, nothing picked yet. The
+ * pool stays the whole composition: viewFor sends every phone that, never
+ * which roles others took.
+ */
+function openRoleSelection(counts: RoleCounts): RoleSelectionStatus {
+  return {
+    state: "SELECTING",
+    availableRoles: [...getRolesForRoleCounts(counts)],
+    selections: {},
+  };
+}
+
+/** A seat's new pick, unconfirmed until the seat confirms it. */
+function pickRole(
+  status: RoleSelectionStatus,
+  playerId: string,
+  role: Role,
+): RoleSelectionStatus {
+  if (status.selections[playerId]?.role === role) return status;
+  return {
+    ...status,
+    selections: {
+      ...status.selections,
+      [playerId]: { role, confirmed: false },
+    },
+  };
+}
+
+/**
+ * A cancel sends everyone back to the lobby, telling them who cancelled.
+ * Only a player in the game may cancel (the isInGame guard).
+ */
+function cancelPicks(
+  status: RoleSelectionStatus,
+  players: Player[],
+  playerId: string,
+): RoleSelectionStatus {
+  const { name } = players.find((p) => p.id === playerId) as Player;
+  return {
+    ...status,
+    state: "CANCELLED",
+    cancellationReason: `actions.cancelledByPlayer|name:${name}`,
+  };
+}
+
 function getRoleCountsForNextPlayerCount(
   context: GameContext,
   nextPlayerCount: number,
@@ -248,7 +294,8 @@ const VOYAGE_START = {
 const freshSeat = (player: Player): Player => ({ ...player, ...FRESH_SEAT });
 
 /**
- * A voyage begins with these roles and a Captain drawn among the seats.
+ * A voyage begins with these roles and a Captain drawn among the seats, and
+ * nothing of a cancelled role selection.
  * originalRoles keeps the deal for RESET_GAME: only the deal and Back to
  * Lobby write it. The seats need no copy: a voyage starts from the lobby,
  * where the initial context and backToLobby leave every seat fresh and
@@ -260,6 +307,7 @@ function beginVoyage(context: GameContext, assignments: Record<string, Role>) {
     captainId:
       context.players[Math.floor(Math.random() * context.players.length)].id,
     originalRoles: { ...assignments },
+    roleSelectionStatus: undefined,
   };
 }
 
@@ -977,47 +1025,21 @@ export const gameMachine = setup({
     // Role assignment actions
     assignRolesAutomatic: assign(({ context }) => dealRoles(context)),
 
-    initManualRoleSelection: assign(({ context }) => {
-      const roles = getRolesForRoleCounts(context.roleCounts);
-      return {
-        roleSelectionStatus: {
-          state: "SELECTING" as const,
-          availableRoles: [...roles],
-          selections: {},
-        },
-      };
-    }),
+    initManualRoleSelection: assign(({ context }) => ({
+      roleSelectionStatus: openRoleSelection(context.roleCounts),
+    })),
 
-    selectRole: assign(({ context, event }) => {
-      if (event.type !== "SELECT_ROLE" || !context.roleSelectionStatus)
-        return {};
-
-      const currentSelection =
-        context.roleSelectionStatus.selections[event.playerId];
-      const previousRole = currentSelection?.role;
-      if (previousRole === event.role) return {};
-
-      const availableRoles = [...context.roleSelectionStatus.availableRoles];
-      if (previousRole && previousRole !== event.role) {
-        availableRoles.push(previousRole);
-      }
-
-      const roleIndex = availableRoles.indexOf(event.role);
-      if (roleIndex >= 0) {
-        availableRoles.splice(roleIndex, 1);
-      }
-
-      return {
-        roleSelectionStatus: {
-          ...context.roleSelectionStatus,
-          availableRoles,
-          selections: {
-            ...context.roleSelectionStatus.selections,
-            [event.playerId]: { role: event.role, confirmed: false },
-          },
-        },
-      };
-    }),
+    selectRole: assign(({ context, event }) =>
+      event.type === "SELECT_ROLE" && context.roleSelectionStatus
+        ? {
+            roleSelectionStatus: pickRole(
+              context.roleSelectionStatus,
+              event.playerId,
+              event.role,
+            ),
+          }
+        : {},
+    ),
 
     confirmRole: assign(({ context, event }) => {
       if (event.type !== "CONFIRM_ROLE" || !context.roleSelectionStatus)
@@ -1034,23 +1056,17 @@ export const gameMachine = setup({
 
     finalizeManualRoles: assign(({ context }) => dealSelectedRoles(context)),
 
-    cancelRoleSelection: assign(({ context, event }) => {
-      if (
-        event.type !== "CANCEL_ROLE_SELECTION" ||
-        !context.roleSelectionStatus
-      )
-        return {};
-      const playerName =
-        context.players.find((p) => p.id === event.playerId)?.name ??
-        event.playerId;
-      return {
-        roleSelectionStatus: {
-          ...context.roleSelectionStatus,
-          state: "CANCELLED" as const,
-          cancellationReason: `actions.cancelledByPlayer|name:${playerName}`,
-        },
-      };
-    }),
+    cancelRoleSelection: assign(({ context, event }) =>
+      event.type === "CANCEL_ROLE_SELECTION" && context.roleSelectionStatus
+        ? {
+            roleSelectionStatus: cancelPicks(
+              context.roleSelectionStatus,
+              context.players,
+              event.playerId,
+            ),
+          }
+        : {},
+    ),
 
     // Conversion actions
     startConversion: assign(({ event }) => {
@@ -1545,13 +1561,18 @@ export const gameMachine = setup({
       states: {
         roleSelection: {
           on: {
+            // A phone keeps its seat until its socket closes, so a player
+            // who was kicked or left can still send these.
             SELECT_ROLE: {
+              guard: "isInGame",
               actions: "selectRole",
             },
             CONFIRM_ROLE: {
+              guard: "isInGame",
               actions: "confirmRole",
             },
             CANCEL_ROLE_SELECTION: {
+              guard: "isInGame",
               target: "#game.lobby.waiting",
               actions: "cancelRoleSelection",
             },
