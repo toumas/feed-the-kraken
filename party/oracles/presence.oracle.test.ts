@@ -26,10 +26,15 @@
  * connections without resetting the action"; Decision by Tuomas Ukkola,
  * GitHub tuk-solita, 2026-12-18: every ready check waits for offline players,
  * and a rejoin keeps the seat's profile).
- * For every sequence of phones joining, closing and server restarts, each
- * player's seat shows Online exactly when an open phone holds it, and every
- * bot shows Online. Decision by Tuomas Ukkola (GitHub tuk-solita),
- * 2026-12-18: Online means a phone is connected; bots always show Online.
+ * For every sequence of phones joining, closing, reconnecting and server
+ * restarts, each player's seat shows Online exactly when an open phone holds
+ * it, and every bot shows Online. Decision by Tuomas Ukkola (GitHub
+ * tuk-solita), 2026-12-18: Online means a phone is connected; bots always
+ * show Online. A phone reconnects with the connection id it had before
+ * (PartySocket's _pk), and its old connection may close before the new one
+ * opens or after the new one has rejoined; either way the phone keeps its
+ * seat. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: a
+ * reconnecting phone keeps its seat, whichever the server hears first.
  * Neither ever throws.
  *
  * The voyage law plays each history twice on six seats, with Math.random,
@@ -38,8 +43,11 @@
  * first run drops and returns phones. After every step both runs record the
  * state and the context without isOnline, and the check requires them equal.
  * The badge law runs the real GameServer over an in-memory partyserver and
- * storage, with six phones and seats p0 to p5. A restart is a new server on
- * the same storage whose old phones are simply gone, as on Cloudflare. After
+ * storage, with six phones and seats p0 to p5. Each phone connects through
+ * the worker's fetch with its own id in _pk, and the stand-in names the
+ * connection and files it by name as partyserver does. A restart is a new
+ * server on the same storage whose old phones are simply gone, as on
+ * Cloudflare. After
  * every step a fresh phone connects and reads the roster it is sent; the
  * model predicts each badge from the phones it keeps open.
  *
@@ -55,7 +63,7 @@
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { vi } from "vitest";
-import { GameServer } from "../index";
+import worker, { GameServer } from "../index";
 import { calibration, id, voyage } from "./voyage";
 
 const decision = "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: ";
@@ -353,7 +361,10 @@ oracleProperty<Voyage, boolean[]>({
 // partyserver's Server needs Cloudflare's runtime. This stand-in keeps the
 // open sockets the way partyserver does, so GameServer's own code runs.
 type Phone = { id: string; send: (message: string) => void };
+// partyserver files open connections by id, and a closing one leaves by id.
 const sockets = vi.hoisted(() => new Map<string, Phone>());
+// Where the stand-in router hands an accepted WebSocket request.
+const accept = vi.hoisted(() => ({ connect: async (_: Request) => {} }));
 vi.mock("partyserver", () => ({
   Server: class {
     name = "TEST";
@@ -368,13 +379,33 @@ vi.mock("partyserver", () => ({
       for (const socket of sockets.values()) socket.send(message);
     }
   },
-  routePartykitRequest: async () => null,
+  // As partyserver's router: an address that names no room gets null; a
+  // room answers a plain request itself; for a WebSocket the hook may
+  // replace the request, then the room accepts it.
+  routePartykitRequest: async (
+    request: Request,
+    _env: unknown,
+    options?: {
+      onBeforeConnect?: (r: Request, lobby: unknown) => Promise<unknown>;
+    },
+  ) => {
+    const [prefix, party, room] = new URL(request.url).pathname
+      .split("/")
+      .filter(Boolean);
+    if (prefix !== "parties" || !party || !room) return null;
+    if (request.headers.get("Upgrade") !== "websocket")
+      return new Response(`room ${room}`);
+    const replaced = await options?.onBeforeConnect?.(request, {});
+    await accept.connect(replaced instanceof Request ? replaced : request);
+    return new Response(`socket ${room}`);
+  },
 }));
 
 const PHONES = 6;
 type Wire =
   | { kind: "join"; phone: number; seat: number }
   | { kind: "close"; phone: number }
+  | { kind: "reconnect"; phone: number; seat: number; late: boolean }
   | { kind: "host"; phone: number; act: "START_GAME" | "ADD_BOT" }
   | { kind: "restart" };
 
@@ -404,6 +435,15 @@ const wire: fc.Arbitrary<Wire> = fc.oneof(
     weight: 1,
     arbitrary: fc.record({ kind: fc.constant("restart" as const) }),
   },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("reconnect" as const),
+      phone,
+      seat: fc.integer({ min: 0, max: 5 }),
+      late: fc.boolean(),
+    }),
+  },
 );
 
 // Before the steps, phones 0 to 4 open and join as p0 (the host) to p4.
@@ -419,6 +459,12 @@ const host = (p: number, act: "START_GAME" | "ADD_BOT"): Wire => ({
   act,
 });
 const restart: Wire = { kind: "restart" };
+const reconnect = (p: number, late: boolean): Wire => ({
+  kind: "reconnect",
+  phone: p,
+  seat: p,
+  late,
+});
 const wires: Record<string, Wire[]> = {
   tabs: [join(5, 1), close(1)],
   dropped: [close(2), join(5, 3)],
@@ -427,6 +473,12 @@ const wires: Record<string, Wire[]> = {
   restarted: [restart, join(0, 0), join(5, 1)],
   bot: [host(0, "ADD_BOT"), restart, join(1, 1)],
   started: [host(0, "START_GAME"), close(3), join(3, 3), join(4, 5)],
+  reconnected: [
+    reconnect(1, false),
+    host(0, "START_GAME"),
+    reconnect(2, false),
+  ],
+  closedLate: [reconnect(1, true), host(0, "START_GAME"), reconnect(2, true)],
 };
 
 // The model: which seat each open phone holds, the roster in order of
@@ -434,8 +486,11 @@ const wires: Record<string, Wire[]> = {
 // seat outside the roster is refused before it binds the phone (GameServer
 // answers errors.voyageAlreadyStarted). Only the host's phone starts the
 // voyage or adds a bot, and only in the lobby. A restart closes no phone: the
-// phones are simply gone. After every step each seat's badge is whether an
-// open phone holds it; a bot's is always Online.
+// phones are simply gone. A reconnect is the phone's join from its new
+// connection; when the old one closes first, the phone holds nothing in
+// between, and when it closes late, it holds nothing the phone still uses.
+// After every step each seat's badge is whether an open phone holds it; a
+// bot's is always Online.
 function badges(steps: Wire[]) {
   const held = new Map<number, string>();
   const roster: string[] = [];
@@ -473,6 +528,11 @@ function badges(steps: Wire[]) {
       reached.add(roster.includes("bot") ? "bot" : "restarted");
       held.clear();
     }
+    if (s.kind === "reconnect") {
+      if (held.has(s.phone)) reached.add(s.late ? "closedLate" : "reconnected");
+      if (!s.late) held.delete(s.phone);
+      bind(s.phone, id(s.seat));
+    }
     out.push(roster.map((seat) => [seat, seat === "bot" || holds(seat)]));
   }
   return { out, reached };
@@ -507,14 +567,36 @@ async function serve(
   let booted = false;
   try {
     let server = await boot();
-    const open = async (p: number) => {
-      let socket = sockets.get(`c${p}`);
-      if (!socket) {
-        socket = { id: `c${p}`, send: () => {} };
-        sockets.set(socket.id, socket);
-        await server.onConnect(socket as never, {} as never);
-      }
-      return socket;
+    // Each phone's open connection. A phone asks for the id c<n> every time,
+    // as PartySocket sends the same _pk on each reconnect; partyserver names
+    // the connection by _pk, or by a fresh id when the request has none.
+    const phones = new Map<number, Phone>();
+    let fresh = 0;
+    let asking = 0;
+    accept.connect = async (request) => {
+      const socket: Phone = {
+        id: new URL(request.url).searchParams.get("_pk") ?? `fresh-${++fresh}`,
+        send: () => {},
+      };
+      sockets.set(socket.id, socket);
+      phones.set(asking, socket);
+      await server.onConnect(socket as never, {} as never);
+    };
+    const connect = async (p: number) => {
+      asking = p;
+      await worker.fetch(
+        new Request(`https://kraken.test/parties/main/TEST?_pk=c${p}`, {
+          headers: { Upgrade: "websocket" },
+        }),
+        {} as never,
+      );
+      return phones.get(p) as Phone;
+    };
+    const open = async (p: number) => phones.get(p) ?? (await connect(p));
+    // A connection closes: partyserver forgets the id it was filed under.
+    const drop = async (socket: Phone) => {
+      sockets.delete(socket.id);
+      await server.onClose(socket as never);
     };
     const send = async (p: number, message: object) =>
       server.onMessage((await open(p)) as never, JSON.stringify(message));
@@ -550,14 +632,23 @@ async function serve(
       if (s.kind === "join") await joinAs(s.phone, s.seat);
       if (s.kind === "host") await send(s.phone, { type: s.act });
       if (s.kind === "close") {
-        const socket = sockets.get(`c${s.phone}`);
+        const socket = phones.get(s.phone);
         if (socket) {
-          sockets.delete(socket.id);
-          await server.onClose(socket as never);
+          phones.delete(s.phone);
+          await drop(socket);
         }
+      }
+      if (s.kind === "reconnect") {
+        const old = phones.get(s.phone);
+        phones.delete(s.phone);
+        if (old && !s.late) await drop(old);
+        await connect(s.phone);
+        await joinAs(s.phone, s.seat);
+        if (old && s.late) await drop(old);
       }
       if (s.kind === "restart") {
         sockets.clear();
+        phones.clear();
         server = await boot();
       }
       await look();
@@ -581,6 +672,8 @@ oracleProperty<Wire[], unknown[]>({
     "party/index.ts#GameServer.onClose",
     "party/index.ts#GameServer.onMessage",
     "party/index.ts#GameServer.leave",
+    "party/index.ts#fetch",
+    "party/index.ts#freshConnection",
     "party/identity.ts",
     "party/snapshot.ts#markPlayersOffline",
     "party/machine/gameMachine.ts#setOnline",
@@ -588,8 +681,8 @@ oracleProperty<Wire[], unknown[]>({
   ],
   law: {
     statement:
-      "For every sequence of phones joining, closing and server restarts, each player's seat shows Online exactly when an open phone holds it, every bot shows Online, and no step throws.",
-    authority: `${decision}Online means a phone is connected; bots always show Online. party/identity.ts, release: only the last tab leaving makes a player offline.`,
+      "For every sequence of phones joining, closing, reconnecting (the old connection closing before the new one opens, or after it has rejoined) and server restarts, each player's seat shows Online exactly when an open phone holds it, every bot shows Online, and no step throws.",
+    authority: `${decision}Online means a phone is connected; bots always show Online. party/identity.ts, release: only the last tab leaving makes a player offline. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: a reconnecting phone keeps its seat, whichever the server hears first.`,
     limits:
       "Six phones and seats p0 to p5, p0 hosting; every join carries its seat's own secret. Nobody leaves or is kicked, and no ritual starts, so no timer runs on the server's real clock. onStart is driven, not owned: its call to markPlayersOffline is not mutated.",
   },

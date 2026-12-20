@@ -252,8 +252,22 @@ interface Env {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     return (
-      (await routePartykitRequest(request, env)) ??
-      new Response("Not Found", { status: 404 })
+      (await routePartykitRequest(request, env, {
+        onBeforeConnect: freshConnection,
+      })) ?? new Response("Not Found", { status: 404 })
     );
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * Gives every connection an id of its own. A phone sends the same id (_pk)
+ * on each reconnect, and its old connection may close after the new one has
+ * rejoined; without its own id, that close would take the phone's seat, and
+ * partyserver would forget the new connection, which files by id. With no
+ * _pk, partyserver makes a fresh one.
+ */
+function freshConnection(request: Request) {
+  const url = new URL(request.url);
+  url.searchParams.delete("_pk");
+  return new Request(url, request);
+}
