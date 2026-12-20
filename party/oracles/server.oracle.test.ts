@@ -3,10 +3,11 @@
  * when it announces a started voyage, which joins it turns away and why,
  * whom it tells that a request was declined, the refused Captain claim of a
  * silenced player, which code a new lobby gets, what a joining phone is
- * shown, and the reply to a message it cannot read. It is checked on the
- * messages each phone receives from `GameServer.onMessage`, which it owns
- * in party/index.ts with `GameServer.onStart`, which restores the seats and
- * sends each phone its view.
+ * shown, what a connecting phone is sent, and the reply to a message it
+ * cannot read. It is checked on the messages each phone receives from
+ * `GameServer.onMessage`, which it owns in party/index.ts with
+ * `GameServer.onStart`, which restores the seats and sends each phone its
+ * view, and `GameServer.onConnect`.
  *
  * ```ts
  * server.onMessage(host, START_GAME) // → every phone gets GAME_STARTED, when the voyage starts
@@ -54,6 +55,11 @@
  * state first. Cloudflare holds back what a Durable Object sends while a
  * save it started is running, and drops it when the save fails, so no phone
  * sees a move that a restart would lose.
+ * For every phone that connects, it is sent exactly one message: the game
+ * as a phone with no seat sees it, with no roles (party/index.ts: "Send
+ * current state to the connecting client"). For every phone that connects,
+ * the game stays as it was. Decision by Tuomas Ukkola (GitHub tuk-solita),
+ * 2026-12-20: approved as stated.
  * Decisions by Tuomas Ukkola, GitHub tuk-solita, 2026-12-19.
  *
  * The model replays the gate, the room, the roster and the holders from the
@@ -72,7 +78,8 @@
  * every logged failure to store the seats or to read a message, the roles
  * in the latest view a joining phone got, how many game states a phone got
  * before the server started saving them, and the roster, code and Cult
- * claims a newly connecting phone is shown.
+ * claims a newly connecting phone is shown, how many messages it got, the
+ * roles they show, and whether its connecting changed the game.
  *
  * Limits: the role counts stay the table's and the deal automatic, so the
  * gate is the host and five seats; the deal oracle owns the rest of it.
@@ -372,6 +379,8 @@ type Step = {
   code: string | null;
   logged: number;
   unsaved: number;
+  connect: { types: string[]; roles: string[] };
+  still: boolean;
 };
 type Kind = keyof typeof DENIED;
 
@@ -430,6 +439,8 @@ function model(h: History) {
       code: null,
       logged: 0,
       unsaved: 0,
+      connect: { types: ["STATE_UPDATE"], roles: [] },
+      still: true,
     };
     const mine = holder.get(from);
     const seated = mine !== undefined && roster.includes(mine);
@@ -686,27 +697,46 @@ async function driver(h: History, observe: Observe) {
         playerPhoto: null,
         ...(secret === undefined ? {} : { secret }),
       });
-    // What a phone that connects now is shown.
+    // What a phone that connects now is shown, how many messages it gets,
+    // the roles they show, and whether its connecting changed the game.
+    const game = () =>
+      JSON.stringify(
+        (
+          server as unknown as {
+            gameActor: { getPersistedSnapshot(): unknown };
+          }
+        ).gameActor.getPersistedSnapshot(),
+      );
     const look = async () => {
       let shown = {
         roster: [] as string[],
         code: null as string | null,
         claims: {} as Record<string, string>,
+        connect: { types: [] as string[], roles: [] as string[] },
+        still: true,
       };
       const eye = {
         id: "eye",
         send: (raw: string) => {
           counted(raw);
-          const { context } = JSON.parse(raw).snapshot;
+          const { type, snapshot } = JSON.parse(raw);
+          const types = [...shown.connect.types, type];
+          const { context } = snapshot;
           shown = {
+            ...shown,
             roster: context.players.map((p: { id: string }) => p.id),
             code: context.code || null,
             claims: context.cabinSearchStatus?.claims ?? {},
+            connect: {
+              types,
+              roles: Object.keys(context.assignments ?? {}).sort(),
+            },
           };
         },
       };
+      const before = game();
       await server.onConnect(eye as never, {} as never);
-      return shown;
+      return { ...shown, still: game() === before };
     };
     for (const a of actsOf(h)) {
       for (const messages of inbox.values()) messages.length = 0;
@@ -856,6 +886,8 @@ async function driver(h: History, observe: Observe) {
       );
       const seen = await look();
       observe("unsaved", unsaved);
+      observe("connect", seen.connect);
+      observe("still", seen.still);
       observe("roster", seen.roster);
       observe("code", seen.code);
     }
@@ -944,7 +976,23 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     "For every game state a phone is shown, the server has started saving that state first.",
     `Cloudflare, Durable Objects (blog.cloudflare.com/durable-objects-easy-fast-correct-choose-three): outgoing messages wait for a save in progress and are dropped if it fails. ${decision}no phone may see a move that a restart would lose.`,
     "rejoin",
-    [1],
+    1,
+  ],
+  [
+    "server-connect",
+    ["connect"],
+    "For every phone that connects, it is sent exactly one message: the game as a phone with no seat sees it, with no roles.",
+    `party/index.ts: "Send current state to the connecting client". ${decision.replace("2026-12-19", "2026-12-20")}approved as stated.`,
+    "rejoin",
+    { types: ["STATE_UPDATE", "STATE_UPDATE"], roles: ["p0"] },
+  ],
+  [
+    "server-connect-quiet",
+    ["still"],
+    "For every phone that connects, the game stays as it was.",
+    `${decision.replace("2026-12-19", "2026-12-20")}approved as stated.`,
+    "rejoin",
+    false,
   ],
   [
     "server-code",
@@ -965,6 +1013,7 @@ for (const [law, fields, statement, authority, at, wrong] of laws) {
     owns: [
       "party/index.ts#GameServer.onMessage",
       "party/index.ts#GameServer.onStart",
+      "party/index.ts#GameServer.onConnect",
     ],
     law: {
       statement,

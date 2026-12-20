@@ -74,12 +74,12 @@ export class GameServer extends Server<Env> {
    * Handle new client connection
    */
   async onConnect(conn: Connection, _ctx: ConnectionContext) {
-    // Send current state to the connecting client
-    const snapshot = this.gameActor.getSnapshot();
+    // Send current state to the connecting client. Every connection has an
+    // id of its own (see freshConnection), so it holds no seat yet.
     conn.send(
       JSON.stringify({
         type: "STATE_UPDATE",
-        snapshot: viewFor(this.identity.seats.get(conn.id), snapshot),
+        snapshot: viewFor(undefined, this.gameActor.getSnapshot()),
       }),
     );
   }
