@@ -45,7 +45,8 @@
  * or reset. A restart stops the old server and its timers, as Cloudflare's
  * eviction does, and boots a new one on the same storage. After every step
  * the driver connects a phone and records the ritual's phase and its
- * countdown, relative to the moment the quiz started.
+ * countdown, relative to the moment the quiz started, with the length the
+ * Conversion's phone counts down from (ConversionView reads its duration).
  *
  * Limits: nobody answers, picks or allocates during the quiz; those results
  * belong to each ritual's own oracle. Roles are dealt from a fixed random
@@ -161,7 +162,7 @@ type State = keyof typeof cases;
 type Phase = "quiz" | "done" | "none";
 type Expected = {
   phases: Phase[][];
-  countdown: ({ start: number; end: number } | null)[];
+  countdown: ({ start: number; end: number; duration?: number } | null)[];
   reset: number;
   reach: State[];
 };
@@ -210,7 +211,12 @@ function model(h: History): Expected {
       phases.push(["quiz", "done"]);
       reach.add("buffer");
     }
-    countdown.push({ start: 0, end: length });
+    // The Conversion's phone counts down from the length it is sent.
+    countdown.push({
+      start: 0,
+      end: length,
+      ...(h.ritual === "conversion" ? { duration: length } : {}),
+    });
   }
   return { phases, countdown, reset, reach: [...reach] };
 }
@@ -244,7 +250,7 @@ type View = {
     assignments?: Record<string, string>;
     conversionStatus?: {
       state: string;
-      round?: { startTime: number; endTime: number };
+      round?: { startTime: number; endTime: number; duration: number };
     };
     cabinSearchStatus?: { state: string; startTime?: number; endTime?: number };
     gunsStashStatus?: { state: string; startTime?: number; endTime?: number };
@@ -373,6 +379,7 @@ async function driver(h: History, observe: Observe) {
           : {
               start: status.startTime - started,
               end: status.endTime - started,
+              ...("duration" in status ? { duration: status.duration } : {}),
             },
       );
     }
@@ -473,6 +480,7 @@ oracleProperty<History, Expected>({
     "party/machine/gameMachine.ts#gunsQuiz",
     "party/machine/constants.ts#setQuizDuration",
     "party/machine/constants.ts#quizDuration",
+    "party/machine/gameMachine.ts#answerRitual",
   ],
   law: {
     statement:

@@ -453,6 +453,68 @@ function completeConversion(
   };
 }
 
+/** A ritual waits for every player in the game to say yes; its starter has. */
+function startRitual(initiatorId: string): ConversionStatus {
+  return { initiatorId, responses: { [initiatorId]: true }, state: "PENDING" };
+}
+
+/**
+ * An answer to a waiting ritual. A no cancels it and tells everyone who said
+ * no; once every player in the game has said yes, the quiz starts with a
+ * question for each of them. Only a player in the game answers (isInGame).
+ */
+function answerRitual(
+  players: Player[],
+  status: ConversionStatus,
+  playerId: string,
+  accept: boolean,
+): ConversionStatus {
+  const responses = { ...status.responses, [playerId]: accept };
+  if (accept === false) {
+    const { name } = players.find((p) => p.id === playerId) as Player;
+    return {
+      ...status,
+      responses,
+      state: "CANCELLED",
+      cancellationReason: `actions.cancelledByPlayer|name:${name}`,
+    };
+  }
+  const inGame = players.filter((p) => !p.isEliminated);
+  if (!inGame.every((p) => responses[p.id] === true))
+    return { ...status, responses };
+  const startTime = Date.now();
+  return {
+    ...status,
+    responses,
+    state: "ACTIVE",
+    round: {
+      startTime,
+      duration: quizDuration(),
+      endTime: startTime + quizDuration(),
+      playerQuestions: Object.fromEntries(
+        inGame.map((p) => [
+          p.id,
+          Math.floor(Math.random() * QUIZ_QUESTIONS.length),
+        ]),
+      ),
+      leaderChoice: null,
+      playerAnswers: {},
+    },
+  };
+}
+
+/** A quiz answer: each player's last answer counts. */
+function answerQuiz(
+  round: ConversionRound,
+  playerId: string,
+  answer: string,
+): ConversionRound {
+  return {
+    ...round,
+    playerAnswers: { ...round.playerAnswers, [playerId]: answer },
+  };
+}
+
 /** The players whose answer matches the question they were given. */
 function scoreQuiz(
   playerQuestions: Record<string, number>,
@@ -883,10 +945,11 @@ export const gameMachine = setup({
         context.players,
         context.roleCounts,
       ),
+    // Checked only while a ritual waits, so it always has its status.
     conversionCancelled: ({ context }) =>
-      context.conversionStatus?.state === "CANCELLED",
+      (context.conversionStatus as ConversionStatus).state === "CANCELLED",
     conversionActive: ({ context }) =>
-      context.conversionStatus?.state === "ACTIVE",
+      (context.conversionStatus as ConversionStatus).state === "ACTIVE",
     cabinSearchActive: ({ context }) =>
       context.cabinSearchStatus?.state === "ACTIVE",
     cabinSearchComplete: ({ context }) =>
@@ -1069,79 +1132,24 @@ export const gameMachine = setup({
     ),
 
     // Conversion actions
-    startConversion: assign(({ event }) => {
-      if (event.type !== "START_CONVERSION") return {};
-      return {
-        conversionStatus: {
-          initiatorId: event.initiatorId,
-          responses: { [event.initiatorId]: true },
-          state: "PENDING" as const,
-        },
-      };
-    }),
+    startConversion: assign(({ event }) =>
+      event.type === "START_CONVERSION"
+        ? { conversionStatus: startRitual(event.initiatorId) }
+        : {},
+    ),
 
-    respondConversion: assign(({ context, event }) => {
-      if (event.type !== "RESPOND_CONVERSION" || !context.conversionStatus)
-        return {};
-
-      const newResponses = {
-        ...context.conversionStatus.responses,
-        [event.playerId]: event.accept,
-      };
-
-      // If anyone declines, immediately cancel
-      const anyDeclined = Object.values(newResponses).some((v) => v === false);
-      if (anyDeclined) {
-        const playerName =
-          context.players.find((p) => p.id === event.playerId)?.name ??
-          event.playerId;
-        return {
-          conversionStatus: {
-            ...context.conversionStatus,
-            responses: newResponses,
-            state: "CANCELLED" as const,
-            cancellationReason: `actions.cancelledByPlayer|name:${playerName}`,
-          },
-        };
-      }
-
-      const eligiblePlayers = context.players.filter((p) => !p.isEliminated);
-
-      const allAccepted = eligiblePlayers.every(
-        (p) => newResponses[p.id] === true,
-      );
-
-      if (allAccepted) {
-        // Generate questions for eligible (non-cult) players
-        const playerQuestions: Record<string, number> = {};
-        eligiblePlayers.forEach((p) => {
-          playerQuestions[p.id] = Math.floor(Math.random() * 10);
-        });
-
-        return {
-          conversionStatus: {
-            ...context.conversionStatus,
-            responses: newResponses,
-            state: "ACTIVE" as const,
-            round: {
-              startTime: Date.now(),
-              duration: quizDuration(),
-              endTime: Date.now() + quizDuration(),
-              playerQuestions,
-              leaderChoice: null,
-              playerAnswers: {},
-            },
-          },
-        };
-      }
-
-      return {
-        conversionStatus: {
-          ...context.conversionStatus,
-          responses: newResponses,
-        },
-      };
-    }),
+    respondConversion: assign(({ context, event }) =>
+      event.type === "RESPOND_CONVERSION" && context.conversionStatus
+        ? {
+            conversionStatus: answerRitual(
+              context.players,
+              context.conversionStatus,
+              event.playerId,
+              event.accept,
+            ),
+          }
+        : {},
+    ),
 
     submitConversionAction: assign(({ context, event }) => {
       const status = context.conversionStatus;
@@ -1170,13 +1178,7 @@ export const gameMachine = setup({
         return {
           conversionStatus: {
             ...status,
-            round: {
-              ...round,
-              playerAnswers: {
-                ...round.playerAnswers,
-                [event.playerId]: event.answer,
-              },
-            },
+            round: answerQuiz(round, event.playerId, event.answer),
           },
         };
       return {};
