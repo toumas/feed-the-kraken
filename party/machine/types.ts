@@ -421,8 +421,7 @@ export type PlayingActionStateValue =
 
 export type GameStateValue =
   | { lobby: LobbyStateValue }
-  | { playing: PlayingActionStateValue }
-  | "finished";
+  | { playing: PlayingActionStateValue };
 
 // =============================================================================
 // Snapshot Type (for persistence and client sync)

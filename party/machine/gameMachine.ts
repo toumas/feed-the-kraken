@@ -1031,7 +1031,6 @@ export const gameMachine = setup({
     isHost: ({ context, event }) =>
       isHostId(context, (event as { playerId?: string }).playerId),
     hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
-    canJoinLobby: () => true,
     hasDealtRoles: ({ context }) => context.originalRoles !== undefined,
     isExistingPlayer: ({ context, event }) =>
       event.type === "JOIN_LOBBY" &&
@@ -1553,10 +1552,8 @@ export const gameMachine = setup({
 
         waiting: {
           on: {
-            JOIN_LOBBY: {
-              guard: "canJoinLobby",
-              actions: "addPlayer",
-            },
+            // A lobby has no size limit.
+            JOIN_LOBBY: { actions: "addPlayer" },
             LEAVE_LOBBY: [
               {
                 guard: "lastPlayerLeaving",
@@ -1576,7 +1573,7 @@ export const gameMachine = setup({
               actions: "updateProfile",
             },
             ADD_BOT: {
-              guard: and(["isHost", "canJoinLobby"]),
+              guard: "isHost",
               actions: "addBot",
             },
             SET_ROLE_DISTRIBUTION_MODE: {
@@ -1699,10 +1696,8 @@ export const gameMachine = setup({
               target: "floggingAction",
               actions: "startFlogging",
             },
-            DENIAL_OF_COMMAND: {
-              guard: "isInGame",
-              actions: "eliminatePlayer",
-            },
+            // Marking a player out again, or one not at the table, changes nothing.
+            DENIAL_OF_COMMAND: { actions: "eliminatePlayer" },
             START_CULT_CABIN_SEARCH: {
               guard: and(["cabinSearchNotUsed", "isInGame"]),
               target: "cultCabinSearch",
@@ -2003,15 +1998,6 @@ export const gameMachine = setup({
               },
             ],
           },
-        },
-      },
-    },
-
-    finished: {
-      on: {
-        BACK_TO_LOBBY: {
-          target: "#game.lobby.waiting",
-          actions: "backToLobby",
         },
       },
     },
