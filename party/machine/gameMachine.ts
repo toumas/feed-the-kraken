@@ -1495,7 +1495,7 @@ export const gameMachine = setup({
               {
                 guard: "lastPlayerLeaving",
                 target: "empty",
-                actions: "removePlayer",
+                actions: ["removePlayer", "backToLobby"],
               },
               {
                 actions: "removePlayer",

@@ -1,22 +1,22 @@
 /**
  * This oracle owns how a voyage ends: the host's Back to Lobby, the finished
- * game after the Cult wins, and the room a table leaves behind. It is
- * checked on the game state after every message, and owns the end of the
- * voyage's steps and guards in party/machine/gameMachine.ts.
+ * game after the Cult wins, players leaving, and the room a table leaves
+ * behind. It is checked on the game state after every message, and owns the
+ * end of the voyage's steps and guards in party/machine/gameMachine.ts.
  *
  * ```ts
  * actor.send({ type: "BACK_TO_LOBBY", playerId: "p0" }) // → the lobby, every seat fresh, when p0 hosts between actions or after the game
  * actor.send({ type: "BACK_TO_LOBBY", playerId: "p3" }) // → nothing: p3 is not the host
  * actor.send({ type: "DENIAL_OF_COMMAND", playerId: "p2" }) // → nothing once the Cult has won
  * actor.send({ type: "LEAVE_LOBBY", playerId: "p5" }) // → the room is empty when p5 was the last player
- * actor.send({ type: "CREATE_LOBBY", playerId: "q0", code: "TEST" }) // → a fresh lobby with q0 its host
+ * actor.send({ type: "CREATE_LOBBY", playerId: "q0", code: "TEST" }) // → a fresh lobby with q0 its host, and no old cancel note
  * ```
  *
- * Why must the room empty when the last player leaves mid-voyage? A voyage
- * admits only the players it started with, so a room whose players have all
- * left would refuse everyone who comes to its code, for good: the server
- * answers a stranger "voyage already started", and creating a lobby there
- * is ignored.
+ * Why must an emptied room keep nothing? A voyage admits only the players
+ * it started with, so a room whose players have all left would refuse
+ * everyone who comes to its code; and the next lobby there belongs to
+ * someone new, whose phone would otherwise greet them with the last table's
+ * "cancelled by" note.
  *
  * Three parts decide each state. The host: the first player still at the
  * table, who alone ends the voyage. The finish: the Cult Leader fed to the
@@ -30,26 +30,27 @@
  * Lobby changes nothing. For every message after the Cult has won, only the
  * host's Back to Lobby or Reset and a player leaving change anything
  * ("the Cult Leader and all Cultists immediately win the game"). For every
- * room, when the last player leaves between actions, after the game or in
- * the lobby, the room is empty, and the next player to create a lobby there
+ * leave by a player at the table between actions, after the game or in the
+ * lobby, they are gone at once. For every room, when the last player
+ * leaves, the room is empty, and the next player to create a lobby there
  * gets a fresh one and hosts it. For every sequence of these messages, no
  * event throws. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20:
  * these rules, and an emptied room opens again.
  *
- * The model keeps the phase, who is at the table in seat order, who is out,
- * the feeds used and the Cult Leader's seat, and predicts the phase, the
- * table (each player, whether they host, whether they are out), whether
- * any of the voyage's deal is kept (the roles, the Captain, the deal Reset
- * restores, the picks), the feeds used and whether the Cult won. The driver deals
- * six seats by hand with the Cult Leader on the history's seat, then sends
- * each step from its sender's seat; a feed is the request and the target's
- * yes.
+ * The model keeps the phase, the wait, who is at the table in seat order,
+ * who is out, the feeds used, the Cult Leader's seat and each status a phone
+ * reads (its state and cancel note), and predicts the phase, the table (each
+ * player, whether they host, whether they are out), whether the deal is
+ * kept (the roles, the Captain, the deal Reset restores), every status, what
+ * is used up, and whether the Cult won. The driver starts six seats by hand;
+ * unless the history stays in the picks, it deals them with the Cult Leader
+ * on the history's seat. Each step is sent from its sender's seat: a cancel
+ * calls the picks off, a feed is the request and the target's yes, a quiz
+ * is every player in the game saying yes.
  *
- * Limits: no one leaves, and Denial of Command is not sent, while a ritual
- * waits (a leave there is ignored and remains an open question); a voyage
- * is not started again from the lobby. Who may Reset and what it restores
- * are the deal and identity oracles'; the role counts a leave changes are
- * the deal oracle's.
+ * Limits: nobody leaves while something waits; a voyage is not started
+ * again from the lobby. Who may Reset and what it restores are the deal and
+ * identity oracles'; the role counts a leave changes are the deal oracle's.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -71,30 +72,43 @@ const deck: Role[] = [
 
 // --- Histories --------------------------------------------------------------
 
-const KINDS = [
-  "feed",
-  "deny",
+// What a voyage can wait on, each opened by its own step.
+const WAITS = [
   "ritual",
-  "no",
-  "lobby",
-  "reset",
-  "leave",
-  "create",
+  "quiz",
+  "ask",
+  "tongue",
+  "flog",
+  "search",
+  "cabin",
+  "guns",
 ] as const;
-type Kind = (typeof KINDS)[number];
+type Wait = (typeof WAITS)[number];
+type Kind =
+  | Wait
+  | "feed"
+  | "deny"
+  | "no"
+  | "cancel"
+  | "lobby"
+  | "reset"
+  | "leave"
+  | "create";
 type Step = { kind: Kind; by: number; target: number };
-type History = { leader: number; steps: Step[] };
+type History = { leader: number; picking: boolean; steps: Step[] };
 const seat0 = fc.integer({ min: 0, max: SEATS - 1 });
 const arbitrary: fc.Arbitrary<History> = fc.record({
   leader: seat0,
+  picking: fc.boolean(),
   steps: fc.array(
     fc.record({
       kind: fc.oneof(
         { arbitrary: fc.constant<Kind>("feed"), weight: 3 },
-        { arbitrary: fc.constantFrom<Kind>("deny", "ritual", "no"), weight: 2 },
+        { arbitrary: fc.constantFrom<Kind>(...WAITS), weight: 4 },
+        { arbitrary: fc.constantFrom<Kind>("deny", "no", "cancel"), weight: 2 },
         { arbitrary: fc.constant<Kind>("lobby"), weight: 2 },
         { arbitrary: fc.constant<Kind>("reset"), weight: 1 },
-        { arbitrary: fc.constant<Kind>("leave"), weight: 3 },
+        { arbitrary: fc.constant<Kind>("leave"), weight: 4 },
         { arbitrary: fc.constant<Kind>("create"), weight: 1 },
       ),
       by: seat0,
@@ -105,147 +119,247 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
 });
 // Each move carries the law that reads its result, named from the plan.
 type Move = { kind: Kind; by: string; target: string; at: string };
-type Plan = { leader: number; moves: Move[] };
+type Plan = { leader: number; picking: boolean; moves: Move[] };
 
 // --- Model ------------------------------------------------------------------
 
-type Phase = "idle" | "pending" | "over" | "lobby" | "empty";
+type Phase = "picking" | "idle" | "waiting" | "over" | "lobby" | "empty";
+// The statuses phones read, by what they belong to.
+const KEYS = [
+  "picks",
+  "ritual",
+  "search",
+  "cabin",
+  "guns",
+  "ask",
+  "flog",
+  "tongue",
+] as const;
+type Key = (typeof KEYS)[number];
 type State = {
   phase: Phase;
+  wait: Wait | null;
   table: string[];
   out: string[];
   feeds: number;
   leader: string;
   starter: string;
+  status: Record<Key, string>;
 };
+// A wait's status, and the state it shows while it waits.
+const OPENS: Record<Wait, [Key, string]> = {
+  ritual: ["ritual", "PENDING"],
+  quiz: ["ritual", "ACTIVE"],
+  ask: ["ask", "PENDING"],
+  tongue: ["tongue", "PENDING"],
+  flog: ["flog", "PENDING"],
+  search: ["search", "PENDING"],
+  cabin: ["cabin", "SETUP"],
+  guns: ["guns", "WAITING_FOR_PLAYERS"],
+};
+const by_ = (p: string) => `CANCELLED actions.cancelledByPlayer|name:${p}`;
+// Each wait's own cancel: a "no" or a Cult player's cancel names who
+// cancelled; Feed the Kraken's request is marked cancelled; the other
+// requests are withdrawn (party/machine/gameMachine.ts: cancelFeedTheKraken,
+// clearFloggingStatus, clearOffWithTongueStatus,
+// clearCaptainCabinSearchStatus).
+const CANCELS: Record<Key, (p: string) => string> = {
+  picks: by_,
+  ritual: by_,
+  cabin: by_,
+  guns: by_,
+  ask: () => "CANCELLED",
+  search: () => "-",
+  flog: () => "-",
+  tongue: () => "-",
+};
+const none = () =>
+  Object.fromEntries(KEYS.map((k) => [k, "-"])) as Record<Key, string>;
 
-const begin = (leader: number): State => ({
-  phase: "idle",
+const begin = (leader: number, picking: boolean): State => ({
+  phase: picking ? "picking" : "idle",
+  wait: null,
   table: Array.from({ length: SEATS }, (_, i) => id(i)),
   out: [],
   feeds: 0,
   leader: id(leader),
   starter: "",
+  status: { ...none(), picks: picking ? "SELECTING" : "COMPLETED" },
 });
 const dealt = (s: State) =>
-  s.phase === "idle" || s.phase === "pending" || s.phase === "over";
+  s.phase === "idle" || s.phase === "waiting" || s.phase === "over";
 const inGame = (s: State, p: string) =>
   s.table.includes(p) && !s.out.includes(p);
 const host = (s: State) => s.table[0];
 
-// Whether a move is sent. Feeds, Denial of Command and rituals are sent
-// between actions only by players in the game (the removal, eliminated and
-// ritual oracles own the rest), and after the Cult won by anyone at the
-// table; nobody leaves or denies while a ritual waits; a stranger creates a
-// lobby only once the room is empty.
+// Whether a move is sent. Feeds, Denial of Command and every wait are
+// opened between actions by players in the game, a request at another
+// player in the game (the removal, eliminated, ritual and search oracles
+// own the rest); after the Cult won anyone at the table sends anything; a
+// "no" comes from the ritual's starter, a quiz once the ritual waits; a
+// leave may come from anyone, at the table or not; a stranger creates a
+// lobby once the room is empty, or tries to while the game is over.
 function legal(s: State, { kind, by, target }: Omit<Move, "at">) {
   if (kind === "create") return s.phase === "empty" || s.phase === "over";
+  // Nobody leaves while something waits.
+  if (kind === "leave") return !s.wait && s.phase !== "picking";
   if (!s.table.includes(by)) return false;
   if (s.phase === "over") return true;
   switch (kind) {
-    case "feed":
+    case "no":
+      return s.wait === "ritual" && by === s.starter;
+    case "cancel":
+      return s.phase === "picking";
+    case "quiz":
+      return s.wait === "ritual";
+    case "lobby":
+    case "reset":
+      return true;
+    case "deny":
+    case "ritual":
+    case "cabin":
+    case "guns":
+      return s.phase === "idle" && inGame(s, by);
+    default:
       return (
         s.phase === "idle" &&
         inGame(s, by) &&
         inGame(s, target) &&
         by !== target &&
-        s.feeds < 2
+        (kind !== "feed" || s.feeds < 2)
       );
-    case "deny":
-    case "ritual":
-      return s.phase === "idle" && inGame(s, by);
-    case "no":
-      return s.phase === "pending" && by === s.starter;
-    case "leave":
-      return s.phase !== "pending";
-    default:
-      return true;
   }
 }
 
-// The voyage's start: every seat at the table back in the game, no feeds.
+// The voyage's start: every seat at the table back in the game, no feeds,
+// nothing waiting.
 const fresh = (s: State, phase: Phase): State => ({
   ...s,
   phase,
+  wait: null,
   out: [],
   feeds: 0,
 });
 
+function leave(s: State, by: string): State {
+  if (!s.table.includes(by)) return s;
+  const table = s.table.filter((p) => p !== by);
+  // Nobody left: the room is empty and keeps nothing of what it held.
+  if (table.length === 0)
+    return { ...fresh(s, "empty"), table, status: none() };
+  const gone = { ...s, table, out: s.out.filter((p) => p !== by) };
+  // The picks return to the lobby, cancelled by who left.
+  if (s.phase === "picking")
+    return { ...gone, phase: "lobby", status: { ...s.status, picks: by_(by) } };
+  if (!s.wait) return gone;
+  const [key] = OPENS[s.wait];
+  return {
+    ...gone,
+    phase: "idle",
+    wait: null,
+    status: { ...s.status, [key]: CANCELS[key](by) },
+  };
+}
+
 // One message's effect, by the laws.
 function step(s: State, m: Omit<Move, "at">): State {
   const { kind, by, target } = m;
-  if (kind === "leave") {
-    const table = s.table.filter((p) => p !== by);
-    // Nobody left: the room is empty, whatever phase it was in.
-    return table.length === 0
-      ? { ...fresh(s, "empty"), table }
-      : { ...s, table, out: s.out.filter((p) => p !== by) };
-  }
+  if (kind === "leave") return leave(s, by);
   if (kind === "create")
     return s.phase === "empty"
-      ? { ...fresh(s, "lobby"), table: [STRANGER] }
+      ? { ...fresh(s, "lobby"), table: [STRANGER], status: none() }
       : s;
-  // Only the host ends a voyage, and never while a ritual waits.
+  // Only the host ends a voyage, and never while it waits.
   if (kind === "lobby")
     return by === host(s) && (s.phase === "idle" || s.phase === "over")
-      ? fresh(s, "lobby")
+      ? { ...fresh(s, "lobby"), status: none() }
       : s;
+  // Reset keeps the picks that made the deal it restores.
   if (kind === "reset")
-    return by === host(s) && dealt(s) ? fresh(s, "idle") : s;
+    return by === host(s) && dealt(s)
+      ? { ...fresh(s, "idle"), status: { ...none(), picks: s.status.picks } }
+      : s;
   // After the Cult won, nothing else changes anything.
   if (s.phase === "over") return s;
   switch (kind) {
+    // Anyone picking may call the picks off: back to the lobby, naming them.
+    case "cancel":
+      return { ...s, phase: "lobby", status: { ...s.status, picks: by_(by) } };
     case "feed":
       return {
         ...s,
         out: [...s.out, target],
         feeds: s.feeds + 1,
         phase: target === s.leader ? "over" : s.phase,
+        status: { ...s.status, ask: "COMPLETED" },
       };
     case "deny":
       return { ...s, out: [...s.out, by] };
-    case "ritual":
-      return { ...s, phase: "pending", starter: by };
-    default:
-      return { ...s, phase: "idle" };
+    case "no":
+      return {
+        ...s,
+        phase: "idle",
+        wait: null,
+        status: { ...s.status, ritual: by_(by) },
+      };
+    default: {
+      const [key, shown] = OPENS[kind as Wait];
+      return {
+        ...s,
+        phase: "waiting",
+        wait: kind as Wait,
+        starter: kind === "ritual" ? by : s.starter,
+        status: { ...s.status, [key]: shown },
+      };
+    }
   }
 }
 
 function record(s: State) {
   return {
-    phase: s.phase,
+    phase: s.phase === "waiting" ? s.wait : s.phase,
     table: s.table.map((p) => [p, p === host(s), s.out.includes(p)]),
-    // The roles, the Captain, the deal Reset restores and the picks.
-    voyage: Array(4).fill(dealt(s)),
-    feeds: s.feeds,
+    // The roles, the Captain and the deal Reset restores.
+    deal: Array(3).fill(dealt(s)),
+    status: s.status,
+    // Rituals finished, feeds, searches; flogging, tongue, Cult search and
+    // stash used: a cancel uses up none of them.
+    used: [0, s.feeds, 0, false, false, false, false],
     won: s.phase === "over",
   };
 }
 
 // The law that reads each message's result: Back to Lobby's own, the
-// finished game's for anything else sent after the Cult won, and the empty
-// room's for leaving and creating.
-function checkpointOf(before: State, kind: Kind) {
-  if (kind === "lobby") return "lobby";
-  if (before.phase === "over" && kind !== "leave") return "over";
-  return kind === "leave" || kind === "create" ? "empty" : "step";
+// finished game's for anything else sent after the Cult won, a leave's,
+// and the empty room's for the last leave and a new lobby.
+function checkpointOf(before: State, m: Omit<Move, "at">) {
+  if (m.kind === "lobby")
+    return before.phase === "waiting" && before.wait !== "ritual"
+      ? "step"
+      : "lobby";
+  if (m.kind === "leave")
+    return before.table.length === 1 && before.table[0] === m.by
+      ? "empty"
+      : "leave";
+  if (before.phase === "over") return "over";
+  return m.kind === "create" ? "empty" : "step";
 }
 
 function resolve(h: History): Plan {
   const moves: Move[] = [];
-  let s = begin(h.leader);
+  let s = begin(h.leader, h.picking);
   for (const x of h.steps) {
     const by = x.kind === "create" ? STRANGER : id(x.by);
     const move = { kind: x.kind, by, target: id(x.target) };
     if (!legal(s, move)) continue;
-    moves.push({ ...move, at: checkpointOf(s, move.kind) });
+    moves.push({ ...move, at: checkpointOf(s, move) });
     s = step(s, move);
   }
-  return { leader: h.leader, moves };
+  return { leader: h.leader, picking: h.picking, moves };
 }
 
-function model({ leader, moves }: Plan) {
-  let s = begin(leader);
+function model({ leader, picking, moves }: Plan) {
+  let s = begin(leader, picking);
   return moves.map((m): [string, unknown] => {
     s = step(s, m);
     return [m.at, record(s)];
@@ -254,25 +368,46 @@ function model({ leader, moves }: Plan) {
 
 // --- Driver -----------------------------------------------------------------
 
-const PHASES: [Phase, object][] = [
+const PHASES: [string, object][] = [
+  ["picking", { playing: "roleSelection" }],
   ["idle", { playing: "idle" }],
-  ["pending", { playing: { conversion: "pending" } }],
+  ["ritual", { playing: { conversion: "pending" } }],
+  ["quiz", { playing: { conversion: "active" } }],
+  ["ask", { playing: "feedTheKraken" }],
+  ["tongue", { playing: "offWithTongueAction" }],
+  ["flog", { playing: "floggingAction" }],
+  ["search", { playing: "cabinSearchAction" }],
+  ["cabin", { playing: { cultCabinSearch: "setup" } }],
+  ["guns", { playing: { gunsStash: "waiting" } }],
   ["over", { playing: "over" }],
   ["lobby", { lobby: "waiting" }],
   ["empty", { lobby: "empty" }],
 ];
+const REQUESTS = {
+  ask: "FEED_THE_KRAKEN_REQUEST",
+  tongue: "OFF_WITH_TONGUE_REQUEST",
+  flog: "FLOGGING_REQUEST",
+  search: "CABIN_SEARCH_REQUEST",
+} as const;
 
 function driver(
-  { leader, moves }: Plan,
+  { leader, picking, moves }: Plan,
   observe: (c: string, v: unknown) => void,
 ) {
   voyage(SEATS, true, observe, (actor) => {
     const roles = [...deck];
     [roles[0], roles[leader]] = [roles[leader], roles[0]];
-    roles.forEach((role, i) => {
-      actor.send({ type: "SELECT_ROLE", playerId: id(i), role });
-      actor.send({ type: "CONFIRM_ROLE", playerId: id(i) });
-    });
+    if (!picking)
+      roles.forEach((role, i) => {
+        actor.send({ type: "SELECT_ROLE", playerId: id(i), role });
+        actor.send({ type: "CONFIRM_ROLE", playerId: id(i) });
+      });
+    const shown = (x?: { state: string; cancellationReason?: string }) =>
+      x
+        ? [x.state, x.cancellationReason]
+            .filter((y) => y !== undefined)
+            .join(" ")
+        : "-";
     const snap = () => {
       const s = actor.getSnapshot();
       const c = s.context;
@@ -281,13 +416,28 @@ function driver(
           PHASES.find(([, v]) => s.matches(v as never))?.[0] ??
           JSON.stringify(s.value),
         table: c.players.map((p) => [p.id, p.isHost, p.isEliminated]),
-        voyage: [
-          c.assignments,
-          c.captainId,
-          c.originalRoles,
-          c.roleSelectionStatus,
-        ].map((x) => x !== undefined),
-        feeds: c.feedTheKrakenCount,
+        deal: [c.assignments, c.captainId, c.originalRoles].map(
+          (x) => x !== undefined,
+        ),
+        status: {
+          picks: shown(c.roleSelectionStatus),
+          ritual: shown(c.conversionStatus),
+          search: shown(c.captainCabinSearchStatus),
+          cabin: shown(c.cabinSearchStatus),
+          guns: shown(c.gunsStashStatus),
+          ask: shown(c.feedTheKrakenStatus),
+          flog: shown(c.floggingStatus),
+          tongue: shown(c.offWithTongueStatus),
+        },
+        used: [
+          c.conversionCount,
+          c.feedTheKrakenCount,
+          c.cabinSearchCount,
+          c.isFloggingUsed,
+          c.isOffWithTongueUsed,
+          c.isCultCabinSearchUsed,
+          c.isGunsStashUsed,
+        ],
         won: c.feedTheKrakenStatus?.result?.cultVictory === true,
       };
     };
@@ -304,16 +454,39 @@ function driver(
           captainId: by,
           confirmed: true,
         });
-      } else if (kind === "deny")
+      } else if (
+        kind === "ask" ||
+        kind === "tongue" ||
+        kind === "flog" ||
+        kind === "search"
+      )
+        actor.send({
+          type: REQUESTS[kind],
+          playerId: by,
+          targetPlayerId: target,
+        } as never);
+      else if (kind === "deny")
         actor.send({ type: "DENIAL_OF_COMMAND", playerId: by });
+      else if (kind === "cancel")
+        actor.send({ type: "CANCEL_ROLE_SELECTION", playerId: by });
       else if (kind === "ritual")
         actor.send({ type: "START_CONVERSION", initiatorId: by });
-      else if (kind === "no")
-        actor.send({
-          type: "RESPOND_CONVERSION",
-          playerId: by,
-          accept: false,
-        });
+      else if (kind === "no" || kind === "quiz")
+        for (const p of kind === "no"
+          ? [by]
+          : actor
+              .getSnapshot()
+              .context.players.filter((x) => !x.isEliminated)
+              .map((x) => x.id))
+          actor.send({
+            type: "RESPOND_CONVERSION",
+            playerId: p,
+            accept: kind === "quiz",
+          });
+      else if (kind === "cabin")
+        actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: by });
+      else if (kind === "guns")
+        actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: by });
       else if (kind === "lobby")
         actor.send({ type: "BACK_TO_LOBBY", playerId: by });
       else if (kind === "reset")
@@ -337,67 +510,72 @@ function driver(
 
 const s = (kind: Kind, by = 0, target = 0): Step => ({ kind, by, target });
 const everyoneLeaves = [0, 1, 2, 3, 4, 5].map((i) => s("leave", i));
+const game = (steps: Step[], leader = 1, picking = false): History => ({
+  leader,
+  picking,
+  steps,
+});
 const cases: Record<string, History> = {
-  guest: { leader: 1, steps: [s("deny", 4), s("lobby", 3), s("lobby", 0)] },
-  "during a ritual": {
-    leader: 1,
-    steps: [s("ritual", 2), s("lobby", 0), s("no", 2), s("lobby", 0)],
-  },
-  "new host": {
-    leader: 1,
-    steps: [s("feed", 2, 3), s("leave", 0), s("lobby", 1)],
-  },
-  over: {
-    leader: 1,
-    steps: [
-      s("feed", 2, 1),
-      s("deny", 3),
-      s("feed", 4, 5),
-      s("ritual", 2),
-      s("lobby", 3),
-      s("reset", 4),
-      s("create"),
-      s("leave", 2),
-      s("reset", 0),
-    ],
-  },
-  "over to lobby": {
-    leader: 4,
-    steps: [s("feed", 0, 4), s("lobby", 0)],
-  },
-  "emptied voyage": {
-    leader: 1,
-    steps: [s("deny", 3), ...everyoneLeaves, s("create")],
-  },
-  "emptied finish": {
-    leader: 2,
-    steps: [s("feed", 0, 2), ...everyoneLeaves, s("create")],
-  },
-  "emptied lobby": {
-    leader: 1,
-    steps: [s("lobby", 0), ...everyoneLeaves, s("create")],
-  },
+  guest: game([s("deny", 4), s("lobby", 3), s("lobby", 0)]),
+  "during a ritual": game([
+    s("ritual", 2),
+    s("lobby", 0),
+    s("no", 2),
+    s("lobby", 0),
+  ]),
+  "new host": game([s("feed", 2, 3), s("leave", 0), s("lobby", 1)]),
+  over: game([
+    s("feed", 2, 1),
+    s("deny", 3),
+    s("feed", 4, 5),
+    s("ritual", 2),
+    s("lobby", 3),
+    s("reset", 4),
+    s("create"),
+    s("reset", 0),
+  ]),
+  "over to lobby": game([s("feed", 0, 4), s("lobby", 0)], 4),
+  "left over": game([s("feed", 2, 1), s("leave", 3), s("leave", 0)]),
+  "emptied voyage": game([s("deny", 3), ...everyoneLeaves, s("create")]),
+  "emptied finish": game([s("feed", 0, 2), ...everyoneLeaves, s("create")], 2),
+  // The picks called off, then the lobby left: a new lobby shows no old
+  // cancel note.
+  "emptied lobby": game(
+    [s("cancel", 2), ...everyoneLeaves, s("create")],
+    1,
+    true,
+  ),
 };
 
-function reached({ leader, moves }: Plan) {
+function reached({ leader, picking, moves }: Plan) {
   const out = new Set<string>();
-  const EMPTIED = { idle: "voyage", over: "finish", lobby: "lobby" } as const;
   let emptied = "";
-  let state = begin(leader);
+  let state = begin(leader, picking);
   for (const m of moves) {
     const before = state;
     state = step(state, m);
     if (m.kind === "lobby" && dealt(before) && m.by !== host(before))
       out.add("guest");
-    if (m.kind === "lobby" && before.phase === "pending")
+    if (m.kind === "lobby" && before.wait === "ritual")
       out.add("during a ritual");
     if (state.phase === "lobby" && m.kind === "lobby" && m.by !== id(0))
       out.add("new host");
     if (m.at === "over" && state === before) out.add("over");
     if (before.phase === "over" && state.phase === "lobby")
       out.add("over to lobby");
+    if (m.at === "leave" && before.phase === "over") out.add("left over");
+    if (m.at === "leave" && before.wait) out.add(`left the ${before.wait}`);
+    if (m.at === "leave" && before.phase === "picking")
+      out.add("left the picks");
     if (state.phase === "empty" && before.phase !== "empty")
-      emptied = EMPTIED[before.phase as keyof typeof EMPTIED];
+      emptied =
+        before.phase === "over"
+          ? "finish"
+          : before.phase === "lobby"
+            ? "lobby"
+            : before.wait
+              ? "wait"
+              : "voyage";
     if (m.kind === "create" && before.phase === "empty")
       out.add(`emptied ${emptied}`);
   }
@@ -407,7 +585,7 @@ function reached({ leader, moves }: Plan) {
 // --- Laws -------------------------------------------------------------------
 
 const LIMITS =
-  "Six seats dealt by hand. No one leaves or denies command while a ritual waits; a voyage is not started again from the lobby. Reset's own rules are the deal and identity oracles'; role counts are the deal oracle's.";
+  "Six seats, dealt by hand or still picking. Nobody leaves while something waits; a voyage is not started again from the lobby. Reset's own rules are the deal and identity oracles'; role counts are the deal oracle's.";
 
 const laws = [
   [
@@ -425,9 +603,16 @@ const laws = [
     "over",
   ],
   [
+    "endgame-leave",
+    "leave",
+    "For every leave by a player at the table between actions, after the game or in the lobby, they are gone at once; a leave from anyone else changes nothing.",
+    `${decision}`,
+    "left over",
+  ],
+  [
     "endgame-empty",
     "empty",
-    "For every room, when the last player leaves between actions, after the game or in the lobby, the room is empty, and the next player to create a lobby there gets a fresh one and hosts it.",
+    "For every room, when the last player leaves, the room is empty, and the next player to create a lobby there gets a fresh one and hosts it.",
     `${decision}`,
     "emptied voyage",
   ],
@@ -469,7 +654,7 @@ for (const [law, at, statement, authority, history] of laws) {
         corrupt: (trace) =>
           trace.map((x) =>
             x.checkpoint === at
-              ? { ...x, value: { ...(x.value as object), phase: "idle" } }
+              ? { ...x, value: { ...(x.value as object), phase: "wrong" } }
               : x,
           ),
       },
@@ -486,7 +671,7 @@ oracleProperty<History, [string, unknown][], Plan>({
   ],
   law: {
     statement:
-      "For every sequence of feeds, Denial of Command, rituals, Back to Lobby, Reset, leaving and creating a lobby, no event throws.",
+      "For every sequence of feeds, Denial of Command, rituals, quizzes, requests, Cult searches and stashes, Back to Lobby, Reset, leaving and creating a lobby, no event throws.",
     authority: decision,
     limits: LIMITS,
   },
