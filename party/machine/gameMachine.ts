@@ -1095,13 +1095,6 @@ export const gameMachine = setup({
       canStart(context, event, "automatic"),
     canKickPlayer: ({ context, event }) =>
       canKickPlayer(context, event as KickPlayerEvent),
-    lastKickedPlayerLeaving: ({ context, event }) => {
-      if (!("targetPlayerId" in event)) return false;
-      const remaining = context.players.filter(
-        (p) => p.id !== (event as { targetPlayerId: string }).targetPlayerId,
-      );
-      return remaining.length === 0;
-    },
   },
   actions: {
     // Lobby actions - defined inline for type safety
@@ -1568,17 +1561,11 @@ export const gameMachine = setup({
                 actions: "removePlayer",
               },
             ],
-            KICK_PLAYER: [
-              {
-                guard: "lastKickedPlayerLeaving",
-                target: "empty",
-                actions: "kickPlayer",
-              },
-              {
-                guard: "canKickPlayer",
-                actions: "kickPlayer",
-              },
-            ],
+            // The host is never kicked, so a kick never empties the room.
+            KICK_PLAYER: {
+              guard: "canKickPlayer",
+              actions: "kickPlayer",
+            },
             UPDATE_PROFILE: {
               actions: "updateProfile",
             },

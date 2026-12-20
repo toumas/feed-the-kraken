@@ -145,7 +145,10 @@ const total = (c: RoleCounts) => ROLES.reduce((sum, r) => sum + c[r], 0);
 
 // --- Histories -------------------------------------------------------------
 
-const by = fc.constantFrom<"host" | "guest">("host", "guest");
+// "gone" is a player who left or was kicked: their phone keeps its seat on
+// the server until it closes, so it can still send.
+type By = "host" | "guest" | "gone";
+const by = fc.constantFrom<By>("host", "guest", "gone");
 const amount = fc.oneof(
   { weight: 8, arbitrary: fc.integer({ min: 0, max: 6 }) },
   { weight: 1, arbitrary: fc.constantFrom(-1, 1.5) },
@@ -179,7 +182,7 @@ const act = fc.oneof(
     }),
   },
   fc.record({ k: fc.constant("reset" as const), by }),
-  fc.record({ k: fc.constant("mode" as const), manual: fc.boolean() }),
+  fc.record({ k: fc.constant("mode" as const), by, manual: fc.boolean() }),
   { weight: 3, arbitrary: fc.record({ k: fc.constant("start" as const), by }) },
   // In a voyage: a flogging the target accepts, a denial of command, the
   // host's RESET_GAME and Back to Lobby.
@@ -212,8 +215,13 @@ type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;
 // driver, so a lawful run sends the same events the model replays.
 type Seat = { id: string; bot: boolean };
 const humans = (seats: Seat[]) => seats.flatMap((s, i) => (s.bot ? [] : [i]));
-const sender = (seats: Seat[], b: "host" | "guest") =>
-  b === "guest" ? (humans(seats).find((i) => i > 0) ?? 0) : 0;
+// The sender's seat, or -1 for a player who is no longer at the table.
+const sender = (seats: Seat[], b: By) =>
+  b === "gone"
+    ? -1
+    : b === "guest"
+      ? (humans(seats).find((i) => i > 0) ?? 0)
+      : 0;
 // Anyone may leave, the host only when the next seat is a player or none.
 const leaver = (seats: Seat[], n: number) => {
   const may = humans(seats).filter(
@@ -225,8 +233,9 @@ const pick = (seats: Seat[], n: number) => {
   const h = humans(seats);
   return h.length ? h[n % h.length] : null;
 };
+// Any seat, the host's included.
 const kicked = (seats: Seat[], n: number) =>
-  seats.length < 2 ? null : 1 + (n % (seats.length - 1));
+  seats.length === 0 ? null : n % seats.length;
 function edit(a: Extract<Act, { k: "set" }>, seats: number): unknown {
   const counts = a.fit
     ? roleCounts(seats - 1 - a.pirates - a.cultists, a.pirates, a.cultists)
@@ -344,7 +353,9 @@ function model({ size, acts }: History): Expected {
       case "kick": {
         const at = kicked(seats, a.seat);
         if (!lobby || at === null) break;
-        if (sender(seats, a.by) === 0) lose(at);
+        if (at === 0 && seats.length === 1) reach.add("loneKick");
+        // Only the host kicks, and never the host.
+        if (sender(seats, a.by) === 0 && at !== 0) lose(at);
         else reach.add("refused");
         break;
       }
@@ -378,7 +389,9 @@ function model({ size, acts }: History): Expected {
         } else reach.add("refused");
         break;
       case "mode":
-        if (lobby) manual = a.manual;
+        if (!lobby) break;
+        if (sender(seats, a.by) === 0) manual = a.manual;
+        else reach.add("refused");
         break;
       case "start": {
         if (!lobby) break;
@@ -594,6 +607,8 @@ function driver(h: History, observe: Observe) {
       players().map((p) => ({ id: p.id, bot: p.id.startsWith("bot-") }));
     const send = (event: Parameters<Actor["send"]>[0]) => actor.send(event);
     let joined = h.size;
+    // Players who left or were kicked, in order.
+    const gone: string[] = [];
     const record = () => {
       const c = actor.getSnapshot().context;
       observe("lobby", {
@@ -614,7 +629,12 @@ function driver(h: History, observe: Observe) {
       )
         break;
       const now = seats();
-      const from = "by" in a ? now[sender(now, a.by)]?.id : undefined;
+      const from =
+        "by" in a
+          ? a.by === "gone"
+            ? gone.at(-1)
+            : now[sender(now, a.by)]?.id
+          : undefined;
       switch (a.k) {
         case "join":
           if (before === "lobby") send(join(id(joined++)));
@@ -626,17 +646,23 @@ function driver(h: History, observe: Observe) {
         }
         case "leave": {
           const at = leaver(now, a.seat);
-          if (at !== null) send({ type: "LEAVE_LOBBY", playerId: now[at].id });
+          if (at !== null) {
+            send({ type: "LEAVE_LOBBY", playerId: now[at].id });
+            gone.push(now[at].id);
+          }
           break;
         }
         case "kick": {
           const at = kicked(now, a.seat);
-          if (at !== null && from)
+          if (at !== null && from) {
             send({
               type: "KICK_PLAYER",
               playerId: from,
               targetPlayerId: now[at].id,
             });
+            if (!seats().some((p) => p.id === now[at].id))
+              gone.push(now[at].id);
+          }
           break;
         }
         case "bot":
@@ -657,11 +683,12 @@ function driver(h: History, observe: Observe) {
           if (from) send({ type: "RESET_ROLE_COUNTS", playerId: from });
           break;
         case "mode":
-          send({
-            type: "SET_ROLE_DISTRIBUTION_MODE",
-            playerId: now[0].id,
-            mode: a.manual ? "manual" : "automatic",
-          });
+          if (from)
+            send({
+              type: "SET_ROLE_DISTRIBUTION_MODE",
+              playerId: from,
+              mode: a.manual ? "manual" : "automatic",
+            });
           break;
         case "start":
           if (from) send({ type: "START_GAME", playerId: from });
@@ -930,6 +957,7 @@ const STATES = [
   "nothingLeft",
   "reset",
   "refused",
+  "loneKick",
   "blocked",
   "dealt",
   "fresh",
@@ -947,7 +975,7 @@ type State = (typeof STATES)[number];
 const s = (k: Act["k"], extra: object = {}) => ({ k, ...extra }) as Act;
 const host = { by: "host" };
 const set = (
-  who: "host" | "guest",
+  who: By,
   fit: boolean,
   [sailors, pirates, leaders, cultists]: [number, number, number, number],
   shape: "numbers" | "null" | "missing" | "extra" = "numbers",
@@ -969,7 +997,7 @@ const cases: Record<State, History> = {
     seed: 17,
     size: 6,
     acts: [
-      s("mode", { manual: true }),
+      s("mode", { ...host, manual: true }),
       s("start", host),
       s("confirm"),
       s("restart", host),
@@ -1024,8 +1052,22 @@ const cases: Record<State, History> = {
       set("host", true, [0, 2, 1, 0], "extra"),
       s("kick", { by: "guest", seat: 1 }),
       s("bot", { by: "guest" }),
+      set("host", true, [0, 2, 1, 0]),
       s("reset", { by: "guest" }),
+      s("mode", { by: "guest", manual: true }),
       s("start", { by: "guest" }),
+    ],
+  },
+  // A guest who left, then the host alone kicking themselves.
+  loneKick: {
+    seed: 18,
+    size: 2,
+    acts: [
+      s("leave", { seat: 1 }),
+      s("kick", { by: "gone", seat: 0 }),
+      s("bot", { by: "gone" }),
+      s("kick", { ...host, seat: 0 }),
+      s("join"),
     ],
   },
   blocked: {
@@ -1068,7 +1110,12 @@ const cases: Record<State, History> = {
   manual: {
     seed: 9,
     size: 6,
-    acts: [s("mode", { manual: true }), s("start", host)],
+    // A guest's mode changes nothing: the host's manual start stands.
+    acts: [
+      s("mode", { ...host, manual: true }),
+      s("mode", { by: "guest", manual: false }),
+      s("start", host),
+    ],
   },
   hostLeaves: {
     seed: 14,
