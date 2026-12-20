@@ -35,8 +35,10 @@
  * opens or after the new one has rejoined; either way the phone keeps its
  * seat. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: a
  * reconnecting phone keeps its seat, whichever the server hears first.
+ * For every connection that closes while no badge changes (it held no seat,
+ * or another open connection holds its seat), the phones are sent nothing.
  * For every request, the worker answers with the room's own answer, or 404
- * Not Found when the address names no room. Decision by Tuomas Ukkola
+ * Not Found when the address names no room. Decisions by Tuomas Ukkola
  * (GitHub tuk-solita), 2026-12-20.
  * None ever throws.
  *
@@ -496,6 +498,12 @@ const wires: Record<string, Wire[]> = {
 // bot's is always Online.
 function badges(steps: Wire[]) {
   const held = new Map<number, string>();
+  // The phones with an open connection: a phone opens one with its first
+  // message, and keeps it until it closes or the server restarts.
+  const open = new Set<number>([0, 1, 2, 3, 4]);
+  // For each step, whether each connection that closed in it was quiet:
+  // its seat, if any, still held by another open connection.
+  const quiet: boolean[][] = [];
   const roster: string[] = [];
   let started = false;
   const reached = new Set<string>();
@@ -516,11 +524,15 @@ function badges(steps: Wire[]) {
   for (let p = 0; p < 5; p++) bind(p, id(p));
   reached.clear();
   for (const s of steps) {
+    const closes: boolean[] = [];
+    if (s.kind === "join" || s.kind === "host") open.add(s.phone);
     if (s.kind === "join") bind(s.phone, id(s.seat));
     if (s.kind === "close") {
       const seat = held.get(s.phone);
       if (seat !== undefined)
         reached.add(holds(seat, s.phone) ? "tabs" : "dropped");
+      if (open.delete(s.phone))
+        closes.push(seat === undefined || holds(seat, s.phone));
       held.delete(s.phone);
     }
     if (s.kind === "host" && !started && held.get(s.phone) === id(0)) {
@@ -530,15 +542,24 @@ function badges(steps: Wire[]) {
     if (s.kind === "restart") {
       reached.add(roster.includes("bot") ? "bot" : "restarted");
       held.clear();
+      open.clear();
     }
     if (s.kind === "reconnect") {
-      if (held.has(s.phone)) reached.add(s.late ? "closedLate" : "reconnected");
-      if (!s.late) held.delete(s.phone);
+      const seat = held.get(s.phone);
+      const was = open.has(s.phone);
+      if (seat !== undefined)
+        reached.add(s.late ? "closedLate" : "reconnected");
+      if (was && !s.late)
+        closes.push(seat === undefined || holds(seat, s.phone));
+      held.delete(s.phone);
+      open.add(s.phone);
       bind(s.phone, id(s.seat));
+      if (was && s.late) closes.push(seat === undefined || holds(seat));
     }
+    quiet.push(closes);
     out.push(roster.map((seat) => [seat, seat === "bot" || holds(seat)]));
   }
-  return { out, reached };
+  return { out, reached, quiet };
 }
 
 // In-memory durable storage: a value is stored when put is called, and both
@@ -576,10 +597,16 @@ async function serve(
     const phones = new Map<number, Phone>();
     let fresh = 0;
     let asking = 0;
+    // Every message any open connection is sent, and how many each close
+    // in the current step sent.
+    let sent = 0;
+    let closes: number[] = [];
     accept.connect = async (request) => {
       const socket: Phone = {
         id: new URL(request.url).searchParams.get("_pk") ?? `fresh-${++fresh}`,
-        send: () => {},
+        send: () => {
+          sent++;
+        },
       };
       sockets.set(socket.id, socket);
       phones.set(asking, socket);
@@ -599,7 +626,9 @@ async function serve(
     // A connection closes: partyserver forgets the id it was filed under.
     const drop = async (socket: Phone) => {
       sockets.delete(socket.id);
+      const before = sent;
       await server.onClose(socket as never);
+      closes.push(sent - before);
     };
     const send = async (p: number, message: object) =>
       server.onMessage((await open(p)) as never, JSON.stringify(message));
@@ -632,6 +661,7 @@ async function serve(
     for (let p = 0; p < 5; p++) await joinAs(p, p);
     booted = true;
     for (const s of steps) {
+      closes = [];
       if (s.kind === "join") await joinAs(s.phone, s.seat);
       if (s.kind === "host") await send(s.phone, { type: s.act });
       if (s.kind === "close") {
@@ -654,6 +684,7 @@ async function serve(
         phones.clear();
         server = await boot();
       }
+      observe("closes", closes);
       await look();
     }
   } catch (error) {
@@ -714,6 +745,59 @@ oracleProperty<Wire[], unknown[]>({
     );
   },
   calibrations: calibration(badgeLaw, "dropped", "badges", [["p0", false]]),
+});
+
+// --- The quiet-close law ----------------------------------------------------
+
+const quietLaw = "presence-quiet";
+oracleProperty<Wire[], boolean[][]>({
+  id: quietLaw,
+  owns: [
+    "party/index.ts#GameServer.onClose",
+    "party/index.ts#GameServer.leave",
+    "party/identity.ts#release",
+  ],
+  law: {
+    statement:
+      "For every connection that closes while no player's Online badge changes (it held no seat, or another open connection holds its seat), the phones are sent nothing.",
+    authority:
+      "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: a close that changes no badge sends the phones nothing.",
+    limits:
+      "The badge law's histories and stand-in. A close that changes a badge may send the phones the new game; this law does not count those messages.",
+  },
+  histories: {
+    arbitrary: fc.array(wire, { maxLength: 12 }),
+    runs: 50,
+    fixedSeeds: [1212],
+    bases: 1,
+    states: Object.keys(wires),
+    constructed: Object.entries(wires).map(([name, steps]) => ({
+      name,
+      enters: [name],
+      build: (): Wire[] => steps,
+    })),
+  },
+  reached: (steps) => [...badges(steps).reached],
+  model: (steps) => badges(steps).quiet,
+  driver: serve,
+  check: (_, trace, quiet) => {
+    const seen = (checkpoint: string) =>
+      trace.filter((x) => x.checkpoint === checkpoint).map((x) => x.value);
+    // Each quiet close sent nothing; a close that changed a badge may send
+    // anything, so its expected value is what it sent.
+    const sent = seen("closes") as number[][];
+    return (
+      differs("error", quietLaw, seen("error"), []) ??
+      differs(
+        "closes",
+        quietLaw,
+        sent,
+        quiet.map((step, i) => step.map((q, j) => (q ? 0 : sent[i]?.[j]))),
+      ) ??
+      pass
+    );
+  },
+  calibrations: calibration(quietLaw, "tabs", "closes", [1]),
 });
 
 // --- The route law ----------------------------------------------------------
