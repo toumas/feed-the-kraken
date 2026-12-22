@@ -2,9 +2,9 @@
 
 import { CheckCircle, Clock, Eye, XCircle } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { QUIZ_DURATION_MS } from "@/party/machine/constants";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
+import { useCountdown } from "../../hooks/useCountdown";
 import { useT } from "../../i18n/client";
 import { isEligibleConversionTarget } from "../../utils/conversion-targets";
 import { Avatar } from "../Avatar";
@@ -19,7 +19,6 @@ interface ConversionViewProps {
 export function ConversionView({ onDismiss }: ConversionViewProps) {
   const { lobby, myPlayerId, myRole, submitConversionAction } = useGame();
   const { t } = useT("common");
-  const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
   const conversionStatus = lobby?.conversionStatus;
@@ -32,23 +31,12 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
   useEffect(() => {
     if (round?.startTime) {
       setIsSubmitted(false);
-      setTimeLeft(Math.ceil(round.duration / 1000));
     }
-  }, [round?.startTime, round?.duration]);
+  }, [round?.startTime]);
 
-  // Timer Logic
-  useEffect(() => {
-    if (conversionStatus?.state === "ACTIVE" && round?.endTime) {
-      const endTime = round.endTime;
-      const interval = setInterval(() => {
-        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        setTimeLeft(remaining);
-      }, 1000);
-      return () => clearInterval(interval);
-    } else {
-      setTimeLeft(0);
-    }
-  }, [conversionStatus?.state, round?.endTime]);
+  const timeLeft = useCountdown(
+    conversionStatus?.state === "ACTIVE" ? round?.endTime : undefined,
+  );
 
   const handleSubmit = useEffectEvent(() => {
     if (isSubmitted) return;

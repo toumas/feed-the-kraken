@@ -1,10 +1,9 @@
 "use client";
 
 import { CheckCircle, Clock, Eye, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
-import { QUIZ_DURATION_MS } from "../../../party/machine/constants";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
+import { useCountdown } from "../../hooks/useCountdown";
 import { useT } from "../../i18n/client";
 import type { Role } from "../../types";
 import { getRoleColor, sortPlayersWithSelfFirst } from "../../utils/role-utils";
@@ -26,24 +25,16 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
   } = useGame();
   const { t } = useT("common");
 
-  const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
-
   const cabinSearchStatus = lobby?.cabinSearchStatus;
   const selectedAnswer = cabinSearchStatus?.playerAnswers?.[myPlayerId] ?? null;
   const isCultLeader = myRole === "CULT_LEADER";
   const myClaim = cabinSearchStatus?.claims?.[myPlayerId];
 
-  // Timer Logic
-  useEffect(() => {
-    if (cabinSearchStatus?.state === "ACTIVE" && cabinSearchStatus.endTime) {
-      const endTime = cabinSearchStatus.endTime;
-      const interval = setInterval(() => {
-        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        setTimeLeft(remaining);
-      }, 1000);
-      return () => clearInterval(interval);
-    }
-  }, [cabinSearchStatus?.state, cabinSearchStatus?.endTime]);
+  const timeLeft = useCountdown(
+    cabinSearchStatus?.state === "ACTIVE"
+      ? cabinSearchStatus.endTime
+      : undefined,
+  );
 
   if (!lobby || !cabinSearchStatus) {
     return (

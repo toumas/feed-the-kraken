@@ -12,9 +12,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { QUIZ_DURATION_MS } from "@/party/machine/constants";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
+import { useCountdown } from "../../hooks/useCountdown";
 import { useT } from "../../i18n/client";
 import { Avatar } from "../Avatar";
 import { FeedbackCard } from "../FeedbackCard";
@@ -33,7 +33,6 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   } = useGame();
   const { t } = useT("common");
 
-  const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_MS / 1000);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,17 +65,11 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   };
   const selectedAnswer = gunsStashStatus?.playerAnswers?.[myPlayerId] ?? null;
 
-  // Timer Logic
-  useEffect(() => {
-    if (gunsStashStatus?.state === "DISTRIBUTION" && gunsStashStatus.endTime) {
-      const endTime = gunsStashStatus.endTime;
-      const interval = setInterval(() => {
-        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        setTimeLeft(remaining);
-      }, 1000);
-      return () => clearInterval(interval);
-    }
-  }, [gunsStashStatus?.state, gunsStashStatus?.endTime]);
+  const timeLeft = useCountdown(
+    gunsStashStatus?.state === "DISTRIBUTION"
+      ? gunsStashStatus.endTime
+      : undefined,
+  );
 
   if (!gunsStashStatus) return null;
 
