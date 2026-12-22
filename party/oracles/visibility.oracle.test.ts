@@ -23,13 +23,14 @@
  * role, whatever the players are called. Nobody receives the initial deal
  * kept for resets, and GAME_STARTED carries its type and no role.
  * For every seat, everything else in the view, the state value included,
- * equals the game state, but for the cover quizzes of the Cult's Guns Stash
- * and Cabin Search, whose questions, answers and results each seat receives
- * only for itself (the guns and search-quiz oracles judge them).
+ * equals the game state, but for the quizzes of the Cult's Conversion, Guns
+ * Stash and Cabin Search, whose questions, answers and results each seat
+ * receives only for itself (the ritual, guns and search-quiz oracles judge
+ * them).
  * Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-16: these
  * visibility rules, approved as proposed; Decision by Tuomas Ukkola (GitHub
  * tuk-solita), 2026-12-20: each phone receives only its own part of the
- * Cult Cabin Search's quiz.
+ * Cult Cabin Search's quiz; 2026-12-22: and of the ritual's quiz.
  * For every seat during a manual deal, the view shows the whole composition,
  * its own pick and who has confirmed, so another player's pick changes
  * nothing it receives. Decision, same day: hide picks during selection.
@@ -338,9 +339,14 @@ function shared(view: unknown) {
   const round = context.conversionStatus?.round;
   if (round) {
     delete (round as { leaderChoice?: unknown }).leaderChoice;
-    if (round.result)
-      delete (round.result as { convertedPlayerId?: unknown })
-        .convertedPlayerId;
+    // The ritual oracle judges each seat's part of the quiz.
+    delete (round as { playerQuestions?: unknown }).playerQuestions;
+    delete (round as { playerAnswers?: unknown }).playerAnswers;
+    if (round.result) {
+      const result: Partial<typeof round.result> = round.result;
+      delete result.convertedPlayerId;
+      delete result.correctAnswers;
+    }
   }
   delete context.captainCabinSearchStatus?.result;
   // The search-quiz and guns oracles judge each seat's part of a cover quiz.
@@ -518,8 +524,8 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
   ],
   [
     "shared",
-    "For every seat, the view equals the game state outside the fields that carry hidden roles and the Cult's cover quizzes, which each seat receives only for itself.",
-    `${decision}flogging results, Feed the Kraken's verdict and the roster stay public. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: each phone receives only its own part of the Cult Cabin Search's quiz.`,
+    "For every seat, the view equals the game state outside the fields that carry hidden roles and the Cult's quizzes, which each seat receives only for itself.",
+    `${decision}flogging results, Feed the Kraken's verdict and the roster stay public. Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: each phone receives only its own part of the Cult Cabin Search's quiz; 2026-12-22: and of the ritual's quiz.`,
     ["dealt", "-", false],
     "cult",
   ],

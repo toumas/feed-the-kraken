@@ -37,8 +37,8 @@ export type SeatView = { value: GameSnapshot["value"]; context: SeatContext };
  *   roles;
  * - a converted player: the Cult Leader and their own conversion;
  * - the searcher of a Captain's Cabin Search: its result.
- * Of the cover quizzes of the Cult's Guns Stash and Cabin Search, each seat
- * sees only its own question, answer and result.
+ * Of the quizzes of the Cult's Conversion, Guns Stash and Cabin Search, each
+ * seat sees only its own question, answer and result.
  * A connection without a seat, or whose player left the roster, sees no role. The initial deal kept for resets
  * never leaves the server.
  */
@@ -59,9 +59,13 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
   const role = me ? assignments?.[me] : undefined;
   const leads = role === "CULT_LEADER";
   const turned = me !== undefined && convertedPlayerIds.includes(me);
-  const own = <T>(entries: Record<string, T> | undefined) =>
+  // Every seat answers a quiz but the Cult Leader, so another seat's
+  // question, answer or result would name the Cult Leader.
+  const own = <E extends Record<string, unknown> | undefined>(entries: E) =>
     entries &&
-    Object.fromEntries(Object.entries(entries).filter(([id]) => id === me));
+    (Object.fromEntries(
+      Object.entries(entries).filter(([id]) => id === me),
+    ) as E);
   const mine = (ids: string[]) => ids.filter((id) => id === me);
 
   const current: Known = {};
@@ -126,8 +130,10 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
             round: {
               ...round,
               leaderChoice: leads ? round.leaderChoice : null,
+              playerQuestions: own(round.playerQuestions),
+              playerAnswers: own(round.playerAnswers),
               result: result && {
-                ...result,
+                correctAnswers: mine(result.correctAnswers),
                 convertedPlayerId:
                   leads || result.convertedPlayerId === me
                     ? result.convertedPlayerId
@@ -141,8 +147,6 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
         (captainCabinSearchStatus.searcherId === me
           ? captainCabinSearchStatus
           : { ...captainCabinSearchStatus, result: undefined }),
-      // Every seat answers the cover quiz but the Cult Leader, so another
-      // seat's question, answer or result would name the Cult Leader.
       cabinSearchStatus: cabinSearchStatus && {
         ...cabinSearchStatus,
         playerQuestions: own(cabinSearchStatus.playerQuestions),

@@ -493,34 +493,28 @@ function completeConversion(
   const target =
     eligible.find((player) => player.id === round.leaderChoice) ??
     eligible[Math.floor(Math.random() * eligible.length)];
-  // A ritual that converts nobody still counts, so the public count never
-  // shows that the leader is gone or the targets have run out.
-  if (!target)
-    return {
-      conversionCount: context.conversionCount + 1,
-      conversionStatus: {
-        ...status,
-        state: "COMPLETED",
-        round: {
-          ...round,
-          result: { convertedPlayerId: null, correctAnswers: [] },
-        },
-      },
-    };
-  return {
-    assignments: { ...assignments, [target.id]: "CULTIST" },
+  const convertedPlayerId = target?.id ?? null;
+  // A ritual that converts nobody still counts and still lists who was right,
+  // so nothing public shows that the leader is gone or the targets have run
+  // out.
+  const finished = {
     conversionCount: context.conversionCount + 1,
-    // Track all converted players (including original Cultists who now know the leader)
-    convertedPlayerIds: [...context.convertedPlayerIds, target.id],
     conversionStatus: {
       ...status,
-      state: "COMPLETED",
+      state: "COMPLETED" as const,
       round: {
         ...round,
-        leaderChoice: target.id, // Ensure leaderChoice is set for UI
-        result: { convertedPlayerId: target.id, correctAnswers },
+        leaderChoice: convertedPlayerId, // Ensure leaderChoice is set for UI
+        result: { convertedPlayerId, correctAnswers },
       },
     },
+  };
+  if (!target) return finished;
+  return {
+    ...finished,
+    assignments: { ...assignments, [target.id]: "CULTIST" },
+    // Track all converted players (including original Cultists who now know the leader)
+    convertedPlayerIds: [...context.convertedPlayerIds, target.id],
   };
 }
 

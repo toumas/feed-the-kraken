@@ -1,22 +1,28 @@
 /**
  * This oracle owns the Cult's conversion ritual from its start to its end:
  * who may start one and when, how the table's yes and no answers start or
- * cancel it, the quiz everyone answers, and the limit of three. It is
- * checked on the game state after every message and owns the ritual's
- * steps in party/machine/gameMachine.ts.
+ * cancel it, the quiz everyone answers, the limit of three, and what each
+ * phone receives of the quiz. It is checked on the game state and on every
+ * seat's view after each message, and owns the ritual's steps in
+ * party/machine/gameMachine.ts and viewFor in party/visibility.ts.
  *
  * ```ts
  * actor.send({ type: "START_CONVERSION", initiatorId: "p1" }) // → waiting for answers, p1 counted as yes; nothing when 3 rituals finished
  * actor.send({ type: "RESPOND_CONVERSION", playerId: "p2", accept: false }) // → cancelled, everyone told "Cancelled by" p2's name
  * actor.send({ type: "RESPOND_CONVERSION", playerId: "p5", accept: true }) // → the quiz starts once every player in the game said yes
  * clock.increment(31000) // → finished, counted, and the players whose last answer was right are listed
+ * viewFor("p3", snapshot).context.conversionStatus.round // → p3's own question, answer and result; no other seat's
  * ```
  *
  * Why may anyone start the ritual? On the table the Captain reveals the
  * card; in the app any player starts it, so starting it reveals nobody's
  * team, and the ritual runs even when nobody is left to convert. What ends
  * it is the table: one no cancels it, and a cancelled ritual does not use up
- * one of the three conversions, while one that converted nobody does.
+ * one of the three conversions, while one that converted nobody does. That
+ * one must look like any other: if it dropped the right answers, everyone
+ * who knew they were right would learn that the Cult Leader is gone. The
+ * quiz has the same trap: the Cult Leader's phone shows a pick instead of a
+ * question, so in a list of everyone's answers the seat missing is theirs.
  *
  * Three parts decide each state. The table: the players still in the game,
  * which Denial of Command shrinks between rituals. The answers: each yes or
@@ -31,17 +37,23 @@
  * game has said yes the quiz starts with a question for each of them
  * (party/conversion.test.ts). For every quiz, each player's last answer
  * counts; when time is up the ritual is finished, counted, and lists exactly
- * the players whose last answer was right; a cancelled ritual is not
- * counted. For every sequence of these messages, no event throws. Decision
- * by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: these rules, as
- * proposed.
+ * the players whose last answer was right, whether or not it converts
+ * anyone; a cancelled ritual is not counted. For every sequence of these
+ * messages, no event throws. Decision by Tuomas Ukkola (GitHub tuk-solita),
+ * 2026-12-20: these rules, as proposed. For every seat and every moment of a
+ * ritual, that seat's view holds its own question, answer and result, and no
+ * other seat's; a connection without a seat gets none. Decision by Tuomas
+ * Ukkola (GitHub tuk-solita), 2026-12-22: each phone receives only its own
+ * part of the ritual's quiz.
  *
  * The model replays the plan from the table and the count and predicts each
  * state: the phase, the count, and the ritual's status (its state, starter,
  * answers, cancel note, who got a question, who answered and who was right,
- * and while the quiz runs, that nobody is chosen yet).
- * The driver runs the real machine on a six-seat voyage with Math.random
- * held still and a simulated clock. A right answer is the option the quiz
+ * and while the quiz runs, that nobody is chosen yet), and each seat's part
+ * of the quiz. No rule reads who leads: only the histories know, to reach a
+ * ritual without a leader or without anyone left to convert.
+ * The driver deals six seats by hand with the Cult Leader on the history's
+ * seat, with Math.random held still and a simulated clock. A right answer is the option the quiz
  * marks correct for the question that player got; a wrong one is another
  * option; junk is no option at all.
  *
@@ -62,12 +74,24 @@ import { vi } from "vitest";
 import { createActor, SimulatedClock } from "xstate";
 import { QUIZ_QUESTIONS } from "../../app/data/quiz";
 import { gameMachine } from "../machine/gameMachine";
+import type { Role } from "../machine/types";
+import { viewFor } from "../visibility";
 import { actorFailure, calibration, histories, id } from "./voyage";
 
 const decision =
   "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: these rules, as proposed.";
+const secrecy =
+  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-22: each phone receives only its own part of the ritual's quiz.";
 const SEATS = 6;
 const LIMIT = 3;
+const deck: Role[] = [
+  "CULT_LEADER",
+  "PIRATE",
+  "PIRATE",
+  "SAILOR",
+  "SAILOR",
+  "SAILOR",
+];
 // Names differ from ids, so the cancel note must name the player.
 const nameOf = (playerId: string) => `Captain ${playerId}`;
 const join = (playerId: string) => ({
@@ -98,12 +122,15 @@ const kind = fc.oneof(
   { arbitrary: fc.constant<Kind>("time"), weight: 2 },
   { arbitrary: fc.constant<Kind>("deny"), weight: 1 },
 );
-const arbitrary = fc.array(
-  fc.record({ who: fc.integer({ min: 0, max: SEATS - 1 }), kind }),
-  { maxLength: 60 },
-);
-type History = { who: number; kind: Kind }[];
+const seat = fc.integer({ min: 0, max: SEATS - 1 });
+type Step = { who: number; kind: Kind };
+type History = { leader: number; steps: Step[] };
+const arbitrary: fc.Arbitrary<History> = fc.record({
+  leader: seat,
+  steps: fc.array(fc.record({ who: seat, kind }), { maxLength: 60 }),
+});
 type Move = { who: string; kind: Kind };
+type Plan = { leader: number; moves: Move[] };
 
 // --- Model ------------------------------------------------------------------
 
@@ -126,10 +153,11 @@ type State = {
 const ordered = <T>(o: Record<string, T>) =>
   Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 
+const roster = Array.from({ length: SEATS }, (_, i) => id(i));
 const begin = (): State => ({
   phase: "idle",
   count: 0,
-  living: Array.from({ length: SEATS }, (_, i) => id(i)),
+  living: roster,
   status: null,
 });
 
@@ -251,6 +279,25 @@ function record({ phase, count, status }: State) {
   };
 }
 
+// Each seat's part of the quiz, and a seatless connection's: its own
+// question, last answer and, once the ritual is finished, whether it was
+// right.
+const views = ({ status }: State) =>
+  [...roster, undefined].map((seat) => {
+    if (!status?.questions) return null;
+    const answers = Object.entries(status.answers ?? {}).filter(
+      ([p]) => p === seat,
+    );
+    return {
+      questions: status.questions.filter((p) => p === seat),
+      answers: Object.fromEntries(answers),
+      correct:
+        status.state === "COMPLETED"
+          ? answers.filter(([, kind]) => kind === "right").map(([p]) => p)
+          : null,
+    };
+  });
+
 // The kind each message is recorded under: one law reads each.
 const checkpointOf = (kind: Kind) =>
   kind === "start"
@@ -261,29 +308,35 @@ const checkpointOf = (kind: Kind) =>
         ? "deny"
         : "quiz";
 
-function resolve(history: History): Move[] {
+function resolve({ leader, steps }: History): Plan {
   const moves: Move[] = [];
   let state = begin();
-  for (const { who, kind } of history) {
+  for (const { who, kind } of steps) {
     const move = { who: id(who), kind };
     if (!legal(state, move)) continue;
     moves.push(move);
     state = step(state, move);
   }
-  return moves;
+  return { leader, moves };
 }
 
-function model(moves: Move[]) {
+function model({ moves }: Plan) {
   let state = begin();
-  return moves.map((move): [string, unknown] => {
+  return moves.flatMap((move): [string, unknown][] => {
     state = step(state, move);
-    return [checkpointOf(move.kind), record(state)];
+    return [
+      [checkpointOf(move.kind), record(state)],
+      ["view", views(state)],
+    ];
   });
 }
 
 // --- Driver -----------------------------------------------------------------
 
-function driver(moves: Move[], observe: (c: string, v: unknown) => void) {
+function driver(
+  { leader, moves }: Plan,
+  observe: (c: string, v: unknown) => void,
+) {
   const clock = new SimulatedClock();
   const actor = createActor(gameMachine, { clock });
   const random = vi.spyOn(Math, "random").mockReturnValue(0.25);
@@ -312,6 +365,28 @@ function driver(moves: Move[], observe: (c: string, v: unknown) => void) {
       },
     };
   };
+  // What one phone holds of the quiz, as the JSON it receives. An answer is
+  // named by the question in the same view, so both must be that seat's.
+  const seen = (seat: string | undefined) => {
+    const view = JSON.parse(JSON.stringify(viewFor(seat, actor.getSnapshot())));
+    const round = view.context.conversionStatus?.round;
+    if (!round) return null;
+    const kindOf = ([p, answer]: [string, unknown]) => {
+      const question = QUIZ_QUESTIONS[round.playerQuestions[p]];
+      return question?.correctAnswer === answer
+        ? "right"
+        : question?.options.some((o) => o.id === answer)
+          ? "wrong"
+          : "junk";
+    };
+    return {
+      questions: Object.keys(round.playerQuestions).sort(),
+      answers: Object.fromEntries(
+        Object.entries(round.playerAnswers).map((x) => [x[0], kindOf(x)]),
+      ),
+      correct: round.result?.correctAnswers ?? null,
+    };
+  };
   // The answer this player would give: the quiz's own right option for the
   // question production gave them, another option, or no option at all.
   const answerFor = (who: string, kind: Kind) => {
@@ -328,7 +403,18 @@ function driver(moves: Move[], observe: (c: string, v: unknown) => void) {
     actor.start();
     actor.send({ ...join(id(0)), type: "CREATE_LOBBY", code: "TEST" });
     for (let i = 1; i < SEATS; i++) actor.send(join(id(i)));
+    actor.send({
+      type: "SET_ROLE_DISTRIBUTION_MODE",
+      playerId: id(0),
+      mode: "manual",
+    });
     actor.send({ type: "START_GAME", playerId: id(0) });
+    const roles = [...deck];
+    [roles[0], roles[leader]] = [roles[leader], roles[0]];
+    roles.forEach((role, i) => {
+      actor.send({ type: "SELECT_ROLE", playerId: id(i), role });
+      actor.send({ type: "CONFIRM_ROLE", playerId: id(i) });
+    });
     for (const { who, kind } of moves) {
       if (kind === "start")
         actor.send({ type: "START_CONVERSION", initiatorId: who });
@@ -349,6 +435,7 @@ function driver(moves: Move[], observe: (c: string, v: unknown) => void) {
           answer: answerFor(who, kind),
         });
       observe(checkpointOf(kind), snap());
+      observe("view", [...roster, undefined].map(seen));
     }
   } catch (error) {
     observe("error", String(error));
@@ -360,70 +447,114 @@ function driver(moves: Move[], observe: (c: string, v: unknown) => void) {
 
 // --- Histories by hand ------------------------------------------------------
 
-const all = (kind: Kind) =>
-  Array.from({ length: SEATS }, (_, who) => ({ who, kind }));
-const ritual = (answers: History = []): History => [
-  { who: 1, kind: "start" },
+const all = (kind: Kind, but?: number) =>
+  Array.from({ length: SEATS }, (_, who) => ({ who, kind })).filter(
+    ({ who }) => who !== but,
+  );
+const ritual = (answers: Step[] = [], starter = 1): Step[] => [
+  { who: starter, kind: "start" },
   ...all("yes"),
   ...answers,
-  { who: 0, kind: "time" },
+  { who: starter, kind: "time" },
 ];
+const game = (steps: Step[], leader = 1): History => ({ leader, steps });
 const cases: Record<string, History> = {
-  declined: [
+  declined: game([
     { who: 1, kind: "start" },
     { who: 2, kind: "yes" },
     { who: 2, kind: "no" },
-  ],
-  "starter declines": [
+  ]),
+  "starter declines": game([
     { who: 3, kind: "start" },
     { who: 3, kind: "no" },
-  ],
-  busy: [
+  ]),
+  busy: game([
     { who: 1, kind: "start" },
     { who: 4, kind: "start" },
-  ],
-  finished: ritual([
-    { who: 0, kind: "right" },
-    { who: 2, kind: "right" },
-    { who: 2, kind: "wrong" },
-    { who: 3, kind: "wrong" },
-    { who: 3, kind: "right" },
-    { who: 4, kind: "junk" },
   ]),
-  eliminated: [
+  finished: game(
+    ritual([
+      { who: 0, kind: "right" },
+      { who: 2, kind: "right" },
+      { who: 2, kind: "wrong" },
+      { who: 3, kind: "wrong" },
+      { who: 3, kind: "right" },
+      { who: 4, kind: "junk" },
+    ]),
+  ),
+  eliminated: game([
     { who: 5, kind: "deny" },
     ...ritual([{ who: 1, kind: "right" }]),
-  ],
-  limit: [
+  ]),
+  limit: game([
     ...ritual(),
     { who: 2, kind: "start" },
     { who: 2, kind: "no" },
     ...ritual(),
     ...ritual(),
     { who: 0, kind: "start" },
-  ],
+  ]),
+  // Everyone answered but the Cult Leader, as the phones do.
+  "leader silent": game(ritual(all("right", 2)), 2),
+  "leader gone": game(
+    [
+      { who: 2, kind: "deny" },
+      ...ritual([
+        { who: 0, kind: "right" },
+        { who: 3, kind: "wrong" },
+      ]),
+    ],
+    2,
+  ),
+  // Only the Cult Leader and one other are left, and that one converts first.
+  "nobody left": game([
+    ...[2, 3, 4, 5].map((who): Step => ({ who, kind: "deny" })),
+    ...ritual(),
+    ...ritual([{ who: 0, kind: "right" }]),
+  ]),
 };
 
-function reached(moves: Move[], _: unknown, expected: [string, unknown][]) {
+function reached(
+  { leader, moves }: Plan,
+  _: unknown,
+  expected: [string, unknown][],
+) {
   const out = new Set<string>();
+  // The model gives each move its record, then its views.
+  const records = expected.filter(([k]) => k !== "view");
+  const boss = id(leader);
+  const gone = new Set<string>();
   let count = 0;
   let starter = "";
-  let dead = false;
+  // Rituals finished since the last player went out.
+  let since = 0;
   for (const [i, move] of moves.entries()) {
-    const rec = expected[i][1] as ReturnType<typeof record>;
-    if (move.kind === "deny") dead = true;
+    const { status } = records[i][1] as ReturnType<typeof record>;
+    if (move.kind === "deny") {
+      gone.add(move.who);
+      since = 0;
+    }
     if (move.kind === "start") {
-      if (rec.status?.state === "PENDING" && rec.status.initiator === move.who)
+      if (status?.state === "PENDING" && status.initiator === move.who)
         starter = move.who;
       if (count >= LIMIT) out.add("limit");
-      else if (rec.status?.initiator !== move.who) out.add("busy");
+      else if (status?.initiator !== move.who) out.add("busy");
     }
     if (move.kind === "no")
       out.add(move.who === starter ? "starter declines" : "declined");
     if (move.kind === "time") {
+      const right = (status?.correct?.length ?? 0) > 0;
+      const silent = status?.questions?.filter(
+        (p) => !status.answered?.includes(p),
+      );
+      if (gone.size > 0) out.add("eliminated");
+      if (right) out.add("finished");
+      if (silent?.length === 1 && silent[0] === boss) out.add("leader silent");
+      if (right && gone.has(boss)) out.add("leader gone");
+      // Each ritual with a leader converts one of the others, if any is left.
+      else if (right && since >= SEATS - 1 - gone.size) out.add("nobody left");
       count++;
-      if (dead) out.add("eliminated");
-      if ((rec.status?.correct?.length ?? 0) > 0) out.add("finished");
+      since++;
     }
   }
   return [...out];
@@ -452,14 +583,21 @@ const laws = [
   [
     "ritual-quiz",
     ["quiz"],
-    "For every quiz, each player's last answer counts; when time is up the ritual is finished, counted, and lists exactly the players whose last answer was right; a cancelled ritual is not counted.",
+    "For every quiz, each player's last answer counts; when time is up the ritual is finished, counted, and lists exactly the players whose last answer was right, whether or not it converts anyone; a cancelled ritual is not counted.",
     `${decision} The rulebook's three cards; a ritual that converts nobody still counts (party/machine/gameMachine.ts, completeConversion).`,
     "finished",
+  ],
+  [
+    "ritual-secret",
+    ["view"],
+    "For every seat and every moment of a ritual, that seat's view holds its own question, answer and result, and no other seat's; a connection without a seat gets none.",
+    `${secrecy} party/visibility.ts: another seat's question, answer or result would name the Cult Leader.`,
+    "leader silent",
   ],
 ] as const;
 
 for (const [law, kinds, statement, authority, at] of laws) {
-  oracleProperty<History, [string, unknown][], Move[]>({
+  oracleProperty<History, [string, unknown][], Plan>({
     id: law,
     owns: [
       "party/machine/gameMachine.ts#startRitual",
@@ -469,6 +607,8 @@ for (const [law, kinds, statement, authority, at] of laws) {
       "party/machine/gameMachine.ts#conversionNotAtLimit",
       "party/machine/gameMachine.ts#conversionCancelled",
       "party/machine/gameMachine.ts#conversionActive",
+      "party/machine/gameMachine.ts#completeConversion",
+      "party/visibility.ts#viewFor",
     ],
     law: { statement, authority, limits: LIMITS },
     histories: histories(arbitrary, cases),
@@ -493,7 +633,7 @@ for (const [law, kinds, statement, authority, at] of laws) {
   });
 }
 
-oracleProperty<History, [string, unknown][], Move[]>({
+oracleProperty<History, [string, unknown][], Plan>({
   id: "ritual-error",
   owns: [
     "party/machine/gameMachine.ts#startRitual",
@@ -503,6 +643,8 @@ oracleProperty<History, [string, unknown][], Move[]>({
     "party/machine/gameMachine.ts#conversionNotAtLimit",
     "party/machine/gameMachine.ts#conversionCancelled",
     "party/machine/gameMachine.ts#conversionActive",
+    "party/machine/gameMachine.ts#completeConversion",
+    "party/visibility.ts#viewFor",
   ],
   law: {
     statement:
