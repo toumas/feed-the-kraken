@@ -1,4 +1,5 @@
 import type { Role, RoleCounts } from "../types";
+import { shuffle } from "./shuffle";
 
 export const ROLE_KEYS: Role[] = ["SAILOR", "PIRATE", "CULT_LEADER", "CULTIST"];
 
@@ -79,12 +80,7 @@ export function getRolesForRoleCounts(roleCounts: RoleCounts): Role[] {
 
 /** Converts role counts into a randomized role pool for automatic assignment. */
 export function getShuffledRolesForRoleCounts(roleCounts: RoleCounts): Role[] {
-  const roles = getRolesForRoleCounts(roleCounts);
-  for (let index = roles.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [roles[index], roles[swapIndex]] = [roles[swapIndex], roles[index]];
-  }
-  return roles;
+  return shuffle(getRolesForRoleCounts(roleCounts));
 }
 
 /**

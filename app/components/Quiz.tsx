@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { cn } from "../utils";
+import { shuffle } from "../utils/shuffle";
 
 // Context
 type QuizContextType = {
@@ -119,7 +120,7 @@ function OptionsList({ options }: OptionsListProps) {
   // Only shuffle when option IDs actually change, not on every re-render
   useEffect(() => {
     if (optionsKey !== lastShuffledKey) {
-      setShuffledOptions([...options].sort(() => Math.random() - 0.5));
+      setShuffledOptions(shuffle(options));
       setLastShuffledKey(optionsKey);
     } else {
       // Update text without reshuffling (for translation changes)

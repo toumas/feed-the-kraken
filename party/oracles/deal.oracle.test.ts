@@ -3,7 +3,7 @@
  * the lobby shows as the crew changes, who hosts and when the host's Start
  * begins the voyage, the automatic deal, and a fresh start for every voyage.
  * It owns the lobby's count and seat actions in party/machine/gameMachine.ts
- * and the table and shuffle in app/utils/role-utils.ts.
+ * and the table and shuffle in app/utils/role-utils.ts and shuffle.ts.
  *
  * lobby of 8, counts untouched // → { SAILOR: 4, PIRATE: 3, CULT_LEADER: 1, CULTIST: 0 }
  * actor.send({ type: "START_GAME", playerId: host })
@@ -83,7 +83,7 @@ import { createActor, SimulatedClock } from "xstate";
 import type { Role, RoleCounts } from "../../app/types";
 import { gameMachine } from "../machine/gameMachine";
 import type { GameContext } from "../machine/types";
-import { calibration, check, histories, id, join } from "./voyage";
+import { calibration, check, histories, id, join, seeded } from "./voyage";
 
 const ROLES: Role[] = ["SAILOR", "PIRATE", "CULT_LEADER", "CULTIST"];
 const roleCounts = (s: number, p: number, c: number): RoleCounts => ({
@@ -450,19 +450,6 @@ function model({ size, acts }: History): Expected {
 }
 
 // --- Driver ----------------------------------------------------------------
-
-// A seeded generator (mulberry32) stands in for Math.random, so a history
-// replays the same shuffles and the same 5-seat composition.
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 type Actor = ReturnType<typeof createActor<typeof gameMachine>>;
 type Observe = (checkpoint: string, value: unknown) => void;
@@ -1305,6 +1292,7 @@ oracleProperty<Fair, Fairness>({
   owns: [
     "app/utils/role-utils.ts#getDefaultRoleCountsForPlayerCount",
     "app/utils/role-utils.ts#getShuffledRolesForRoleCounts",
+    "app/utils/shuffle.ts#shuffle",
     "party/machine/gameMachine.ts#dealRoles",
     "party/machine/gameMachine.ts#beginVoyage",
   ],
