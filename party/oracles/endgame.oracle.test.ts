@@ -22,7 +22,7 @@
  * refuse everyone who comes to its code.
  *
  * Three parts decide each state. The host: the first player still at the
- * table, who alone ends the voyage. The wait: the one ritual, quiz, request,
+ * table, as every phone here is online (the host oracle's law), who alone ends the voyage. The wait: the one ritual, quiz, request,
  * search, stash or pick the voyage is waiting on, if any. The table: the
  * players still in the room; when nobody is left, the room is empty.
  *

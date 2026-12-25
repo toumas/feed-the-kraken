@@ -152,10 +152,7 @@ const act = fc.oneof(
     seat: phone,
     secret: fc.constantFrom("bad", "none"),
   }),
-  fc.record({
-    k: fc.constant("leave" as const),
-    phone: fc.integer({ min: 1, max: 6 }),
-  }),
+  fc.record({ k: fc.constant("leave" as const), phone }),
   fc.record({ k: fc.constant("bot" as const) }),
   fc.record({ k: fc.constant("possess" as const), phone }),
   fc.record({ k: fc.constant("back" as const), phone: anyPhone }),
@@ -361,6 +358,19 @@ const cases = {
       { k: "join", phone: 1 },
     ],
   },
+  // Seat 1's phone is still gone when the host leaves, so seat 2 may start.
+  handedOver: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(5),
+      { k: "restart" },
+      { k: "join", phone: 0 },
+      { k: "join", phone: 2 },
+      { k: "leave", phone: 0 },
+      { k: "start", phone: 2 },
+    ],
+  },
   // The secrets were never stored, so the restarted seat takes the first
   // secret that comes, and its owner is turned away.
   lostSecrets: {
@@ -435,7 +445,10 @@ function model(h: History) {
   // The claims of the latest Cult Cabin Search, which every phone sees.
   let shown: Record<string, string> = {};
   const reach = new Set<State>();
-  const host = () => roster[0];
+  // The creator hosts. When the host leaves, the next human seat some phone
+  // holds hosts, around the table; with none held, the next seat (the host
+  // oracle's law).
+  let host = "";
   const idle = () => phase === "playing" && waiting === undefined;
   for (const raw of actsOf(h)) {
     // A Start the phone types by hand is a Start.
@@ -501,6 +514,7 @@ function model(h: History) {
           phase = "lobby";
           code = h.room.toUpperCase();
           enter(seatOf(0), "secret-0");
+          host = seatOf(0);
         }
         break;
       case "join": {
@@ -537,19 +551,26 @@ function model(h: History) {
       case "leave":
         // A player may leave the lobby, or the voyage between actions.
         if (seated && (phase === "lobby" || idle())) {
-          roster.splice(roster.indexOf(mine), 1);
+          const at = roster.indexOf(mine);
+          roster.splice(at, 1);
+          if (mine === host) {
+            const next = [...roster.slice(at), ...roster.slice(0, at)];
+            const held = [...holder.values()];
+            host = next.find((seat) => held.includes(seat)) ?? next[0];
+            if (host !== next[0]) reach.add("handedOver");
+          }
           if (roster.length === 0) phase = "empty";
         }
         break;
       case "bot":
-        if (phase === "lobby" && seated && mine === host())
+        if (phase === "lobby" && seated && mine === host)
           roster.push(`bot-${++bots}`);
         break;
       case "start":
         if (
           phase === "lobby" &&
           seated &&
-          mine === host() &&
+          mine === host &&
           roster.length >= 5
         ) {
           phase = "playing";
@@ -558,12 +579,12 @@ function model(h: History) {
           reach.add("started");
         } else if (seated) {
           reach.add(
-            phase === "lobby" && mine === host() ? "fewSeats" : "refusedStart",
+            phase === "lobby" && mine === host ? "fewSeats" : "refusedStart",
           );
         }
         break;
       case "back":
-        if (idle() && seated && mine === host()) {
+        if (idle() && seated && mine === host) {
           phase = "lobby";
           shown = {};
           used.clear();
@@ -604,7 +625,7 @@ function model(h: History) {
         break;
       }
       case "cancel":
-        if (waiting && seated && (mine === waiting.asker || mine === host()))
+        if (waiting && seated && (mine === waiting.asker || mine === host))
           waiting = undefined;
         break;
       case "claim": {

@@ -24,7 +24,7 @@ import {
   isCabinRoleClaimedByOther,
   isCabinSetupComplete,
 } from "./cabin-claims";
-import { BOT_ID_PREFIX, MIN_PLAYERS, quizDuration } from "./constants";
+import { BOT_ID_PREFIX, isBot, MIN_PLAYERS, quizDuration } from "./constants";
 import { isAsker, isPromptedPlayer } from "./prompts";
 import type {
   CabinRole,
@@ -230,14 +230,22 @@ function seat(context: GameContext, players: Player[]) {
 }
 
 /**
- * A player leaves others behind. The first seat always hosts, so the next one
- * takes over when the host leaves. The last player's leave empties the room
+ * A player leaves others behind. When the host leaves, the next human whose
+ * phone is online hosts, going around the table from the host's seat; with
+ * none online, the next seat does. The last player's leave empties the room
  * instead.
  */
 function unseat(context: GameContext, playerId: string) {
-  const players = context.players.filter((p) => p.id !== playerId);
-  players[0] = { ...players[0], isHost: true };
-  return seat(context, players);
+  const { players } = context;
+  const others = players.filter((p) => p.id !== playerId);
+  if (!isHostId(context, playerId)) return seat(context, others);
+  const after = players.findIndex((p) => p.isHost);
+  const next = [...others.slice(after), ...others.slice(0, after)];
+  const heir = next.find((p) => p.isOnline && !isBot(p.id)) ?? next[0];
+  return seat(
+    context,
+    others.map((p) => (p === heir ? { ...p, isHost: true } : p)),
+  );
 }
 
 /**

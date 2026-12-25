@@ -46,7 +46,7 @@
  * Limits: six seats, every sender in the game and online, nothing used up
  * before; what an accepted message does is each action's own oracle's. RESUME_QUIZ,
  * which only the server sends, moves no state a phone sees; its timer is the
- * timers oracle's. A host whose phone is gone for good stays the host. Bots
+ * timers oracle's. A host whose phone is gone without leaving stays the host. Bots
  * hold a room open like players, so an empty room is one they have left too.
  */
 import { oracleProperty } from "@tanstack/oracles";

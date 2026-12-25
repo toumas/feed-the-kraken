@@ -38,7 +38,7 @@
  * to them, and it deals as the host last chose, manually or automatically.
  * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: a message that names
  * no distribution mode leaves the mode as it was. For every lobby and voyage, every seat is a different player, a
- * bot is named Bot n after its ID bot-n, the first seat hosts (the next one
+ * bot is named Bot n after its ID bot-n, the creator hosts (the next player
  * when the host leaves), each seat is dealt one role, the roles are the
  * counts shown, and the Captain is a seat. For every lobby of five or more,
  * each seat gets each role with its share of the counts, and is Captain with
@@ -51,7 +51,9 @@
  * left; under five seats a Cult Leader and Sailors; a new voyage starts fresh
  * and a reset puts the voyage back as it started (its deal, every seat back
  * in the game, nothing else kept); the
- * next seat hosts when the host leaves; bots are named after their IDs.
+ * next seat hosts when the host leaves (2026-12-24, GitHub toumas: past
+ * offline phones and bots, the host oracle's law); bots are named after
+ * their IDs.
  *
  * The model replays the plan's seats, mode, counts and phase, with the table
  * written from the rulebook, and predicts every lobby the driver records. It
@@ -64,8 +66,8 @@
  * compares each seat's tallies, and with five seats the share of two-Pirate
  * lobbies, with the counts within five standard deviations.
  *
- * Limits: the host leaves only when the next seat is a player, never a bot,
- * since a bot cannot press Start. Edited counts with no Sailor, Pirate or
+ * Limits: every phone is online, and the host leaves only when the next seat
+ * is a player; the host oracle owns who hosts past offline phones and bots. Edited counts with no Sailor, Pirate or
  * Cultist to take stay as they are. An emptied lobby's counts are not
  * judged: nobody holds a seat to see them. A manual start is checked at the
  * gate only; the manual deal is the selection oracle's. In a voyage only a
@@ -1182,7 +1184,7 @@ const cases: Record<State, History> = {
 };
 
 const LIMITS =
-  "The host leaves only when the next seat is a player. Edited counts with nothing left to take stay. An emptied lobby's counts are not judged. A manual deal is driven only with picks that match the counts; its rounds are the selection oracle's. A voyage plays a flogging, a denial of command and a conversion ritual; other actions, counts and statuses are worn only by restoring a snapshot that has them all used, the way the server restores a room.";
+  "Every phone is online, and the host leaves only when the next seat is a player. Edited counts with nothing left to take stay. An emptied lobby's counts are not judged. A manual deal is driven only with picks that match the counts; its rounds are the selection oracle's. A voyage plays a flogging, a denial of command and a conversion ritual; other actions, counts and statuses are worn only by restoring a snapshot that has them all used, the way the server restores a room.";
 
 const laws: [string, string, string, State, string, unknown][] = [
   [
@@ -1229,7 +1231,7 @@ const laws: [string, string, string, State, string, unknown][] = [
   ],
   [
     "deal-seats",
-    "For every lobby and voyage, every seat is a different player, a bot is named Bot n after its ID bot-n, the first seat hosts and the next one when the host leaves, each seat is dealt one role, the roles dealt are the counts shown, and the Captain is a seat.",
+    "For every lobby and voyage, every seat is a different player, a bot is named Bot n after its ID bot-n, the creator hosts and the next player when the host leaves, each seat is dealt one role, the roles dealt are the counts shown, and the Captain is a seat.",
     `${decided}Rules_FtK_21-06-01: "distribute one to each player"; party/machine/roleAssignment.test.ts; gameMachine.test.ts, "should promote another player to host when host leaves during game". ${decision}bots are named after their IDs.`,
     "dealt",
     "lobby",
