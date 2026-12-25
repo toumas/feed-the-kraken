@@ -24,6 +24,10 @@
  * (xstate.after). For every join, a seat takes the
  * secret it first registered, says errors.seatTaken for another and
  * errors.seatSecretRequired for none, and the game never receives a secret.
+ * For every join as a bot's ID (bot-1, whether or not that bot sits yet), no
+ * secret opens the seat: errors.seatTaken. A phone that got in would read the
+ * bot's role and play for it. Decision by Tuomas Ukkola (GitHub toumas),
+ * 2026-12-24: no phone holds a bot's seat.
  * For every closed connection, its seat goes offline only when no other tab
  * holds it (party/index.ts, onClose).
  * For every prompt, only the prompted player's answer resolves it, and only
@@ -34,7 +38,8 @@
  * take answers only from their target, and reset and bots are host-only.
  *
  * The transport model keeps its own map of connections and secrets over
- * three connections and three seats, so tabs share seats and joins collide;
+ * three connections, three seats and two bot IDs, so tabs share seats and
+ * joins collide;
  * a restart keeps the secrets and drops the seats, as GameServer.onStart does.
  * The game model predicts the pending prompt, the notice and the host's
  * effect from the plan alone. GameServer imports cloudflare:workers, so its
@@ -97,13 +102,16 @@ type Step =
 type Wire = Step[];
 
 const seat = fc.integer({ min: 0, max: 2 });
+// Seats 3 and 4 are bot IDs, which a phone may name but never hold.
+const claimable = fc.integer({ min: 0, max: 4 });
+const claimed = (s: number) => ["p0", "p1", "p2", "bot-1", "bot-12"][s];
 const conn = fc.integer({ min: 0, max: 2 });
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({
     conn,
     kind: fc.constant("join" as const),
     create: fc.boolean(),
-    seat,
+    seat: claimable,
     secret: fc.option(seat, { nil: null }),
   }),
   fc.record({
@@ -159,6 +167,15 @@ const wires: Record<string, Wire> = {
   secretless: [joinAs(0, 0, null), act(0, 0)],
   tabs: [joinAs(0, 0), joinAs(1, 0), close(0), close(1)],
   rejoin: [joinAs(0, 0), close(0), joinAs(1, 0), act(1, 2)],
+  // The bot's seat stays shut, and the phone keeps the seat it had.
+  bot: [
+    joinAs(0, 3, 0),
+    joinAs(0, 0),
+    joinAs(0, 4, 0),
+    joinAs(1, 3, 1),
+    act(0, 1),
+    act(1, 1),
+  ],
   restart: [
     joinAs(0, 0),
     { conn: 0, kind: "restart" },
@@ -179,7 +196,7 @@ const message = (s: Step): unknown => {
   }
   return {
     type: s.create ? "CREATE_LOBBY" : "JOIN_LOBBY",
-    playerId: id(s.seat),
+    playerId: claimed(s.seat),
     playerName: "n",
     playerPhoto: null,
     ...(s.secret === null ? {} : { secret: `secret${s.secret}` }),
@@ -231,12 +248,12 @@ function transport(wire: Wire) {
       });
       continue;
     }
-    const claim = id(s.seat);
+    const claim = claimed(s.seat);
     const { secret, ...event } = message(s) as Record<string, unknown>;
     const known = secrets.get(claim);
     if (secret === undefined) {
       out.push({ checkpoint: "join", value: SECRETLESS });
-    } else if (known !== undefined && known !== secret) {
+    } else if (s.seat > 2 || (known !== undefined && known !== secret)) {
       out.push({ checkpoint: "join", value: TAKEN });
     } else {
       secrets.set(claim, secret as string);
@@ -276,6 +293,7 @@ function reachedOnWire(wire: Wire) {
     }
     if (s.kind === "join") {
       if (s.secret === null) reached.add("secretless");
+      else if (s.seat > 2) reached.add("bot");
       else if (out === TAKEN) reached.add(restarted ? "restart" : "stolen");
       else if (typeof out === "object") {
         if (registered.has(s.seat)) reached.add("rejoin");
@@ -297,8 +315,8 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
   ],
   [
     "join",
-    "For every join, a seat accepts only the secret it first registered, across restarts, and the game never receives the secret.",
-    `${decision}a per-seat secret guards rejoining.`,
+    "For every join, a player's seat accepts only the secret it first registered, across restarts, a bot's seat accepts none, and the game never receives the secret.",
+    `${decision}a per-seat secret guards rejoining. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: no phone holds a bot's seat.`,
     "errors.seatTaken",
     "rejoin",
   ],
@@ -318,7 +336,7 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
       statement,
       authority,
       limits:
-        "Three connections and three seats. GameServer's storage writes and socket sends are not driven.",
+        "Three connections, three seats and two bot IDs. GameServer's storage writes and socket sends are not driven.",
     },
     histories: histories(fc.array(step, { maxLength: 14 }), wires),
     reached: reachedOnWire,

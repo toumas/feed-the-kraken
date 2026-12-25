@@ -1,3 +1,4 @@
+import { isBot } from "./machine/constants";
 import type { GameEvent } from "./machine/types";
 
 /** Which seat each connection holds, and the secret that claims each seat. */
@@ -30,7 +31,7 @@ export function createIdentity(secrets: Record<string, string> = {}): Identity {
  * secret binds the connection to a seat, and that seat is the sender of
  * everything the connection sends afterwards. A join that moves the
  * connection off another seat names that seat in offline when no other tab
- * holds it.
+ * holds it. No secret opens a bot's seat.
  */
 export function admit(
   identity: Identity,
@@ -47,7 +48,7 @@ export function admit(
     if (typeof seat !== "string" || typeof secret !== "string" || !secret)
       return { kind: "reject", error: "errors.seatSecretRequired" };
     const known = identity.secrets.get(seat);
-    if (known !== undefined && known !== secret)
+    if (isBot(seat) || (known !== undefined && known !== secret))
       return { kind: "reject", error: "errors.seatTaken" };
     identity.secrets.set(seat, secret);
     // A tab that joins as another seat leaves the one it held.
