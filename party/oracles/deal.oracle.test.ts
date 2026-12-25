@@ -1263,6 +1263,7 @@ for (const [law, statement, authority, wrongFor, at, wrong] of laws) {
   oracleProperty<History, Expected>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#gameMachine",
       "app/utils/role-utils.ts#getDefaultRoleCountsForPlayerCount",
       "app/utils/role-utils.ts#getShuffledRolesForRoleCounts",
       "party/machine/gameMachine.ts#getRoleCountsForNextPlayerCount",
@@ -1337,6 +1338,7 @@ type Fairness = {
 oracleProperty<Fair, Fairness>({
   id: "deal-fair",
   owns: [
+    "party/machine/gameMachine.ts#gameMachine",
     "app/utils/role-utils.ts#getDefaultRoleCountsForPlayerCount",
     "app/utils/role-utils.ts#getShuffledRolesForRoleCounts",
     "party/machine/gameMachine.ts#dealRoles",

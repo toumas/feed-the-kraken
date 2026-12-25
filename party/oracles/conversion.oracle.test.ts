@@ -252,6 +252,7 @@ for (const [field, statement, authority] of [
   oracleProperty<History, ReturnType<typeof predict>>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#gameMachine",
       "app/utils/conversion-targets.ts#isEligibleConversionTarget",
       "party/machine/gameMachine.ts#pickConversionTarget",
       "party/machine/gameMachine.ts#completeConversion",

@@ -426,6 +426,7 @@ const limits =
 oracleProperty<History, Expected>({
   id: "timer-end",
   owns: [
+    "party/machine/gameMachine.ts#gameMachine",
     "party/index.ts#GameServer.onStart",
     "party/machine/gameMachine.ts#untilQuizEnds",
     "party/machine/gameMachine.ts#conversionQuiz",
@@ -473,6 +474,7 @@ oracleProperty<History, Expected>({
 oracleProperty<History, Expected>({
   id: "timer-countdown",
   owns: [
+    "party/machine/gameMachine.ts#gameMachine",
     "party/index.ts#GameServer.onStart",
     "party/machine/gameMachine.ts#untilQuizEnds",
     "party/machine/gameMachine.ts#conversionQuiz",
@@ -519,6 +521,7 @@ oracleProperty<History, Expected>({
 oracleProperty<History, Expected>({
   id: "timer-reset",
   owns: [
+    "party/machine/gameMachine.ts#gameMachine",
     "party/index.ts#GameServer.onStart",
     "party/machine/gameMachine.ts#untilQuizEnds",
     "party/machine/gameMachine.ts#conversionQuiz",

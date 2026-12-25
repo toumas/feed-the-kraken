@@ -5,8 +5,8 @@
  * Server-side authoritative state management.
  *
  * In XState v5, we define actions inline in the setup() configuration
- * to ensure proper type inference. Rules an oracle owns are named functions
- * above the setup, which narrows events before calling them.
+ * to ensure proper type inference. The rules are named functions above the
+ * setup, which hands them the event and status their stage always has.
  */
 
 import { and, assign, or, setup } from "xstate";
@@ -29,27 +29,52 @@ import { isAsker, isPromptedPlayer } from "./prompts";
 import type {
   CabinRole,
   CabinSearchStatus,
+  CancelCultCabinSearchEvent,
+  CancelCultGunsStashEvent,
+  CancelRoleSelectionEvent,
   CaptainCabinSearchStatus,
+  ClaimCultCabinSearchRoleEvent,
+  ConfirmCultGunsStashReadyEvent,
+  ConfirmRoleEvent,
   ConversionRound,
   ConversionStatus,
+  CreateLobbyEvent,
+  DenialOfCommandEvent,
   FeedTheKrakenStatus,
   FloggingStatus,
   GameContext,
   GameEvent,
   GunsStashStatus,
+  JoinLobbyEvent,
   KickPlayerEvent,
+  LeaveLobbyEvent,
   Player,
+  PlayerDisconnectedEvent,
+  RespondConversionEvent,
   Role,
   RoleCounts,
   RoleSelectionStatus,
+  SelectRoleEvent,
   SetRoleCountsEvent,
   SetRoleDistributionModeEvent,
+  StartConversionEvent,
+  StartCultCabinSearchEvent,
+  StartCultGunsStashEvent,
+  SubmitConversionActionEvent,
+  SubmitCultCabinSearchActionEvent,
+  SubmitCultGunsStashActionEvent,
+  SubmitCultGunsStashDistributionEvent,
   UpdateProfileEvent,
 } from "./types";
 
 // =============================================================================
 // Helper Functions
 // =============================================================================
+
+type Assignments = Record<string, Role>;
+type OffWithTongueStatus = NonNullable<GameContext["offWithTongueStatus"]>;
+/** A ritual whose quiz is running. */
+type ActiveConversion = ConversionStatus & { round: ConversionRound };
 
 /** A seat as every voyage deals it: in the game, convertible, tongue intact. */
 const FRESH_SEAT = {
@@ -162,6 +187,10 @@ function pickRole(
   };
 }
 
+/** The name of a player at the table. */
+const nameOf = (players: Player[], playerId: string) =>
+  (players.find((p) => p.id === playerId) as Player).name;
+
 /**
  * A cancel sends everyone back to the lobby, telling them who cancelled.
  * Only a player in the game may cancel (the isInGame guard).
@@ -171,11 +200,10 @@ function cancelPicks(
   players: Player[],
   playerId: string,
 ): RoleSelectionStatus {
-  const { name } = players.find((p) => p.id === playerId) as Player;
   return {
     ...status,
     state: "CANCELLED",
-    cancellationReason: `actions.cancelledByPlayer|name:${name}`,
+    cancellationReason: `actions.cancelledByPlayer|name:${nameOf(players, playerId)}`,
   };
 }
 
@@ -325,7 +353,7 @@ const freshSeat = (player: Player): Player => ({ ...player, ...FRESH_SEAT });
  * where the initial context and backToLobby leave every seat fresh and
  * nothing of an earlier voyage.
  */
-function beginVoyage(context: GameContext, assignments: Record<string, Role>) {
+function beginVoyage(context: GameContext, assignments: Assignments) {
   return {
     assignments,
     captainId:
@@ -396,7 +424,7 @@ const isOpen = ({ state }: { state: string }) =>
  */
 function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
   const { players } = context;
-  const { name } = players.find((p) => p.id === playerId) as Player;
+  const name = nameOf(players, playerId);
   const picks = context.roleSelectionStatus;
   const ritual = context.conversionStatus;
   const cabin = context.cabinSearchStatus;
@@ -445,9 +473,6 @@ const initialContext: GameContext = {
 // Machine Setup with Inline Actions for Type Safety
 // =============================================================================
 
-// Rules the oracles own are named functions, so the gap check can find them.
-// The setup below narrows events and statuses before calling them.
-
 function setOnline(players: Player[], playerId: string, isOnline: boolean) {
   return players.map((p) => (p.id === playerId ? { ...p, isOnline } : p));
 }
@@ -456,21 +481,21 @@ function setOnline(players: Player[], playerId: string, isOnline: boolean) {
  * Whether the Cult Leader still plays. Without one, eliminated or gone from
  * the voyage, a ritual converts nobody and a stash hands out no guns.
  */
-const hasCultLeader = (players: Player[], assignments: Record<string, Role>) =>
+const hasCultLeader = (players: Player[], assignments: Assignments) =>
   players.some((p) => assignments[p.id] === "CULT_LEADER" && !p.isEliminated);
 
 /** Only the Cult Leader can choose, and only an eligible target. */
 function pickConversionTarget(
   context: GameContext,
-  assignments: Record<string, Role>,
+  assignments: Assignments,
   round: ConversionRound,
   playerId: string,
-  targetId: string,
+  targetId: string | undefined,
 ): ConversionRound {
   if (assignments[playerId] !== "CULT_LEADER") return round;
   const target = context.players.find((player) => player.id === targetId);
   if (!target || !isEligibleConversionTarget(context, target)) return round;
-  return { ...round, leaderChoice: targetId };
+  return { ...round, leaderChoice: target.id };
 }
 
 /**
@@ -480,7 +505,7 @@ function pickConversionTarget(
  */
 function completeConversion(
   context: GameContext,
-  assignments: Record<string, Role>,
+  assignments: Assignments,
   status: ConversionStatus,
   round: ConversionRound,
   correctAnswers: string[],
@@ -584,6 +609,32 @@ function answerQuiz(
     ...round,
     playerAnswers: { ...round.playerAnswers, [playerId]: answer },
   };
+}
+
+/**
+ * One message of the ritual's quiz: an answer is saved only when there is
+ * one, and any action but these two changes nothing.
+ */
+function submitConversionAction(
+  context: GameContext,
+  assignments: Assignments,
+  status: ActiveConversion,
+  { playerId, action, targetId, answer }: SubmitConversionActionEvent,
+): ConversionStatus {
+  if (action === "PICK_PLAYER")
+    return {
+      ...status,
+      round: pickConversionTarget(
+        context,
+        assignments,
+        status.round,
+        playerId,
+        targetId,
+      ),
+    };
+  return action === "ANSWER_QUIZ" && answer
+    ? { ...status, round: answerQuiz(status.round, playerId, answer) }
+    : status;
 }
 
 /** The players whose answer matches the question they were given. */
@@ -694,7 +745,7 @@ function askForRemoval({ playerId, targetPlayerId }: RemovalRequest) {
 function executeFlogging(
   players: Player[],
   status: FloggingStatus,
-  assignments: Record<string, Role>,
+  assignments: Assignments,
 ): Partial<GameContext> {
   const targetId = status.targetPlayerId;
   const targetRole = assignments[targetId];
@@ -716,7 +767,7 @@ function executeFlogging(
 
 function executeOffWithTongue(
   players: Player[],
-  status: NonNullable<GameContext["offWithTongueStatus"]>,
+  status: OffWithTongueStatus,
 ): Partial<GameContext> {
   return {
     isOffWithTongueUsed: true,
@@ -746,7 +797,7 @@ function cultWon({ feedTheKrakenStatus }: GameContext) {
 function executeFeedTheKraken(
   { players, feedTheKrakenCount }: GameContext,
   status: FeedTheKrakenStatus,
-  assignments: Record<string, Role>,
+  assignments: Assignments,
 ): Partial<GameContext> {
   const targetId = status.targetPlayerId;
   return {
@@ -820,7 +871,7 @@ function startGunsDistribution(
  */
 function submitGunsDistribution(
   { players }: GameContext,
-  assignments: Record<string, Role>,
+  assignments: Assignments,
   status: GunsStashStatus,
   playerId: string,
   distribution: Record<string, number>,
@@ -857,7 +908,7 @@ function submitGunsStashAnswer(
  */
 function completeGunsStash(
   { players }: GameContext,
-  assignments: Record<string, Role>,
+  assignments: Assignments,
   status: GunsStashStatus,
 ): Partial<GameContext> {
   const led = hasCultLeader(players, assignments);
@@ -1015,11 +1066,12 @@ function cancelCabinSearch(
   };
 }
 
+// What the machine holds and takes, for the compiler alone: nothing at run
+// time reads it, so nothing is there.
+const TYPES = {} as { types: { context: GameContext; events: GameEvent } };
+
 export const gameMachine = setup({
-  types: {
-    context: {} as GameContext,
-    events: {} as GameEvent,
-  },
+  ...TYPES,
   delays: {
     // Every quiz sets its end time as it starts.
     conversionQuiz: ({ context }) =>
@@ -1033,18 +1085,11 @@ export const gameMachine = setup({
     // The server sets playerId on every client event to the sending seat.
     isHost: ({ context, event }) =>
       isHostId(context, (event as { playerId?: string }).playerId),
-    hasMinPlayers: ({ context }) => context.players.length >= MIN_PLAYERS,
     hasDealtRoles: ({ context }) => context.originalRoles !== undefined,
-    isExistingPlayer: ({ context, event }) =>
-      event.type === "JOIN_LOBBY" &&
-      context.players.some((player) => player.id === event.playerId),
     canSetRoleCounts: ({ context, event }) =>
       canSetRoleCounts(context, event as SetRoleCountsEvent),
     canSetMode: ({ context, event }) =>
       canSetMode(context, event as SetRoleDistributionModeEvent),
-    isManualMode: ({ context }) => context.roleDistributionMode === "manual",
-    isAutomaticMode: ({ context }) =>
-      context.roleDistributionMode === "automatic",
     allRolesConfirmed: ({ context }) =>
       context.roleSelectionStatus !== undefined &&
       picksDealt(
@@ -1059,27 +1104,21 @@ export const gameMachine = setup({
       (context.conversionStatus as ConversionStatus).state === "ACTIVE",
     cabinSearchActive: ({ context }) =>
       context.cabinSearchStatus?.state === "ACTIVE",
-    cabinSearchComplete: ({ context }) =>
-      context.cabinSearchStatus?.state === "COMPLETED",
     cabinSearchCancelled: ({ context }) =>
       context.cabinSearchStatus?.state === "CANCELLED",
     gunsStashAllReady: ({ context }) =>
       context.gunsStashStatus !== undefined &&
       gunsStashAllReady(context.gunsStashStatus, context.players),
-    gunsStashDistribution: ({ context }) =>
-      context.gunsStashStatus?.state === "DISTRIBUTION",
-    gunsStashComplete: ({ context }) =>
-      context.gunsStashStatus?.state === "COMPLETED",
     gunsStashNotUsed: ({ context }) => context.isGunsStashUsed !== true,
     cabinSearchNotUsed: ({ context }) => context.isCultCabinSearchUsed !== true,
     floggingNotUsed: ({ context }) => context.isFloggingUsed !== true,
     cultWon: ({ context }) => cultWon(context),
-    // Start events name their sender in initiatorId.
     // The sender still holds a seat at the table.
     atTable: ({ context, event }) =>
       context.players.some(
         (p) => p.id === (event as { playerId?: string }).playerId,
       ),
+    // Start events name their sender in initiatorId.
     isInGame: ({ context, event }) =>
       isInGame(
         context,
@@ -1094,11 +1133,10 @@ export const gameMachine = setup({
       (context.feedTheKrakenCount || 0) < 2,
     cabinSearchNotAtLimit: ({ context }) => (context.cabinSearchCount || 0) < 2,
     offWithTongueNotUsed: ({ context }) => context.isOffWithTongueUsed !== true,
-    lastPlayerLeaving: ({ context, event }) => {
-      if (!("playerId" in event)) return false;
-      const remaining = context.players.filter((p) => p.id !== event.playerId);
-      return remaining.length === 0;
-    },
+    lastPlayerLeaving: ({ context, event }) =>
+      context.players.every(
+        (p) => p.id === (event as LeaveLobbyEvent).playerId,
+      ),
     isPromptedPlayer: ({ context, event }) => isPromptedPlayer(context, event),
     // The sender asked for the waiting request that `response` answers.
     isAsker: (
@@ -1114,74 +1152,59 @@ export const gameMachine = setup({
       canKickPlayer(context, event as KickPlayerEvent),
   },
   actions: {
-    // Lobby actions - defined inline for type safety
-    addHostPlayer: assign(({ context, event }) => {
-      if (event.type !== "CREATE_LOBBY") return {};
-      const players = [
-        ...context.players,
-        createPlayer(event.playerId, event.playerName, event.playerPhoto, true),
-      ];
+    // The definition below runs each action only on the message it names, and
+    // in the stage whose status it reads. The first new seat is the host's.
+    openLobby: assign(({ context, event }) => {
+      const { code, playerId, playerName, playerPhoto } =
+        event as CreateLobbyEvent;
       return {
-        code: event.code,
-        players,
-        roleCounts:
-          context.players.length === 0
-            ? getDefaultRoleCountsForPlayerCount(players.length)
-            : getRoleCountsForNextPlayerCount(context, players.length),
-        roleCountsCustomized:
-          context.players.length === 0 ? false : context.roleCountsCustomized,
+        code,
+        ...seat(context, [
+          createPlayer(playerId, playerName, playerPhoto, true),
+        ]),
       };
     }),
 
     emptyRoom: assign(initialContext),
 
     addPlayer: assign(({ context, event }) => {
-      if (event.type !== "JOIN_LOBBY") return {};
-      if (context.players.some((p) => p.id === event.playerId))
+      const { playerId, playerName, playerPhoto } = event as JoinLobbyEvent;
+      if (context.players.some((p) => p.id === playerId))
         // A rejoin keeps the seat's profile; UPDATE_PROFILE changes it.
-        return { players: setOnline(context.players, event.playerId, true) };
+        return { players: setOnline(context.players, playerId, true) };
       return seat(context, [
         ...context.players,
-        createPlayer(
-          event.playerId,
-          event.playerName,
-          event.playerPhoto,
-          false,
-        ),
+        createPlayer(playerId, playerName, playerPhoto, false),
       ]);
     }),
 
     removePlayer: assign(({ context, event }) =>
-      event.type === "LEAVE_LOBBY" ? unseat(context, event.playerId) : {},
+      unseat(context, (event as LeaveLobbyEvent).playerId),
     ),
 
     kickPlayer: assign(({ context, event }) =>
-      event.type === "KICK_PLAYER"
-        ? seat(
-            context,
-            context.players.filter((p) => p.id !== event.targetPlayerId),
-          )
-        : {},
+      seat(
+        context,
+        context.players.filter(
+          (p) => p.id !== (event as KickPlayerEvent).targetPlayerId,
+        ),
+      ),
     ),
 
     updateProfile: assign(({ context, event }) =>
-      event.type === "UPDATE_PROFILE" ? setProfile(context, event) : {},
+      setProfile(context, event as UpdateProfileEvent),
     ),
 
     addBot: assign(({ context }) => seatBot(context)),
 
-    setRoleDistributionMode: assign(({ event }) => {
-      if (event.type !== "SET_ROLE_DISTRIBUTION_MODE") return {};
-      return { roleDistributionMode: event.mode };
-    }),
+    setRoleDistributionMode: assign(({ event }) => ({
+      roleDistributionMode: (event as SetRoleDistributionModeEvent).mode,
+    })),
 
-    setRoleCounts: assign(({ event }) => {
-      if (event.type !== "SET_ROLE_COUNTS") return {};
-      return {
-        roleCounts: { ...event.counts },
-        roleCountsCustomized: true,
-      };
-    }),
+    setRoleCounts: assign(({ event }) => ({
+      roleCounts: { ...(event as SetRoleCountsEvent).counts },
+      roleCountsCustomized: true,
+    })),
 
     resetRoleCounts: assign(({ context }) => tableRoleCounts(context)),
 
@@ -1192,112 +1215,75 @@ export const gameMachine = setup({
       roleSelectionStatus: openRoleSelection(context.roleCounts),
     })),
 
-    selectRole: assign(({ context, event }) =>
-      event.type === "SELECT_ROLE" && context.roleSelectionStatus
-        ? {
-            roleSelectionStatus: pickRole(
-              context.roleSelectionStatus,
-              event.playerId,
-              event.role,
-            ),
-          }
-        : {},
-    ),
-
-    confirmRole: assign(({ context, event }) => {
-      if (event.type !== "CONFIRM_ROLE" || !context.roleSelectionStatus)
-        return {};
+    selectRole: assign(({ context, event }) => {
+      const { playerId, role } = event as SelectRoleEvent;
       return {
-        roleSelectionStatus: confirmPick(
-          context.roleSelectionStatus,
-          context.players,
-          context.roleCounts,
-          event.playerId,
+        roleSelectionStatus: pickRole(
+          context.roleSelectionStatus as RoleSelectionStatus,
+          playerId,
+          role,
         ),
       };
     }),
 
+    confirmRole: assign(({ context, event }) => ({
+      roleSelectionStatus: confirmPick(
+        context.roleSelectionStatus as RoleSelectionStatus,
+        context.players,
+        context.roleCounts,
+        (event as ConfirmRoleEvent).playerId,
+      ),
+    })),
+
     finalizeManualRoles: assign(({ context }) => dealSelectedRoles(context)),
 
-    cancelRoleSelection: assign(({ context, event }) =>
-      event.type === "CANCEL_ROLE_SELECTION" && context.roleSelectionStatus
-        ? {
-            roleSelectionStatus: cancelPicks(
-              context.roleSelectionStatus,
-              context.players,
-              event.playerId,
-            ),
-          }
-        : {},
-    ),
+    cancelRoleSelection: assign(({ context, event }) => ({
+      roleSelectionStatus: cancelPicks(
+        context.roleSelectionStatus as RoleSelectionStatus,
+        context.players,
+        (event as CancelRoleSelectionEvent).playerId,
+      ),
+    })),
 
     // Conversion actions
-    startConversion: assign(({ event }) =>
-      event.type === "START_CONVERSION"
-        ? { conversionStatus: startRitual(event.initiatorId) }
-        : {},
-    ),
+    startConversion: assign(({ event }) => ({
+      conversionStatus: startRitual(
+        (event as StartConversionEvent).initiatorId,
+      ),
+    })),
 
-    respondConversion: assign(({ context, event }) =>
-      event.type === "RESPOND_CONVERSION" && context.conversionStatus
-        ? {
-            conversionStatus: answerRitual(
-              context.players,
-              context.conversionStatus,
-              event.playerId,
-              event.accept,
-            ),
-          }
-        : {},
-    ),
-
-    submitConversionAction: assign(({ context, event }) => {
-      const status = context.conversionStatus;
-      const round = status?.round;
-      if (
-        event.type !== "SUBMIT_CONVERSION_ACTION" ||
-        !status ||
-        !round ||
-        !context.assignments
-      )
-        return {};
-      if (event.action === "PICK_PLAYER" && event.targetId)
-        return {
-          conversionStatus: {
-            ...status,
-            round: pickConversionTarget(
-              context,
-              context.assignments,
-              round,
-              event.playerId,
-              event.targetId,
-            ),
-          },
-        };
-      if (event.action === "ANSWER_QUIZ" && event.answer)
-        return {
-          conversionStatus: {
-            ...status,
-            round: answerQuiz(round, event.playerId, event.answer),
-          },
-        };
-      return {};
+    respondConversion: assign(({ context, event }) => {
+      const { playerId, accept } = event as RespondConversionEvent;
+      return {
+        conversionStatus: answerRitual(
+          context.players,
+          context.conversionStatus as ConversionStatus,
+          playerId,
+          accept,
+        ),
+      };
     }),
 
+    submitConversionAction: assign(({ context, event }) => ({
+      conversionStatus: submitConversionAction(
+        context,
+        context.assignments as Assignments,
+        context.conversionStatus as ActiveConversion,
+        event as SubmitConversionActionEvent,
+      ),
+    })),
+
     completeConversion: assign(({ context }) => {
-      const status = context.conversionStatus;
-      const round = status?.round;
-      if (!status || !round || !context.assignments) return {};
+      const status = context.conversionStatus as ActiveConversion;
+      const { round } = status;
       return completeConversion(
         context,
-        context.assignments,
+        context.assignments as Assignments,
         status,
         round,
         scoreQuiz(round.playerQuestions, round.playerAnswers),
       );
     }),
-
-    clearConversionStatus: assign({ conversionStatus: undefined }),
 
     // Captain's Cabin Search actions (role reveal)
     startCaptainCabinSearch: assign(({ event }) => ({
@@ -1305,9 +1291,10 @@ export const gameMachine = setup({
     })),
 
     completeCaptainCabinSearch: assign(({ context }) =>
-      context.captainCabinSearchStatus
-        ? completeCabinSearch(context, context.captainCabinSearchStatus)
-        : {},
+      completeCabinSearch(
+        context,
+        context.captainCabinSearchStatus as CaptainCabinSearchStatus,
+      ),
     ),
 
     clearCaptainCabinSearchStatus: assign({
@@ -1315,151 +1302,110 @@ export const gameMachine = setup({
     }),
 
     // Cult cabin search actions
-    startCultCabinSearch: assign(({ event }) =>
-      event.type === "START_CULT_CABIN_SEARCH"
-        ? { cabinSearchStatus: startCultCabinSearch(event.initiatorId) }
-        : {},
-    ),
+    startCultCabinSearch: assign(({ event }) => ({
+      cabinSearchStatus: startCultCabinSearch(
+        (event as StartCultCabinSearchEvent).initiatorId,
+      ),
+    })),
 
-    claimCabinSearchRole: assign(({ context, event }) =>
-      event.type === "CLAIM_CULT_CABIN_SEARCH_ROLE" && context.cabinSearchStatus
-        ? {
-            cabinSearchStatus: claimCabinSearchRole(
-              context.cabinSearchStatus,
-              event.playerId,
-              event.role,
-            ),
-          }
-        : {},
-    ),
-
-    resolveCabinSetup: assign(({ context }) =>
-      context.cabinSearchStatus
-        ? {
-            cabinSearchStatus: resolveCabinSetup(
-              context.players,
-              context.cabinSearchStatus,
-            ),
-          }
-        : {},
-    ),
-
-    submitCabinSearchAnswer: assign(({ context, event }) =>
-      event.type === "SUBMIT_CULT_CABIN_SEARCH_ACTION" &&
-      context.cabinSearchStatus
-        ? {
-            cabinSearchStatus: answerCabinQuiz(
-              context.cabinSearchStatus,
-              event.playerId,
-              event.answer,
-            ),
-          }
-        : {},
-    ),
-
-    completeCabinSearch: assign(({ context }) =>
-      context.cabinSearchStatus
-        ? finishCabinSearch(context.cabinSearchStatus)
-        : {},
-    ),
-
-    cancelCabinSearch: assign(({ context, event }) => {
-      if (
-        event.type !== "CANCEL_CULT_CABIN_SEARCH" ||
-        !context.cabinSearchStatus
-      )
-        return {};
-      const name =
-        context.players.find((p) => p.id === event.playerId)?.name ??
-        event.playerId;
+    // A saved game may hold a setup without its status: a claim then changes
+    // nothing. The last claim starts the quiz or cancels the search.
+    claimCabinSearchRole: assign(({ context, event }) => {
+      const { playerId, role } = event as ClaimCultCabinSearchRoleEvent;
+      const status = context.cabinSearchStatus;
       return {
-        cabinSearchStatus: cancelCabinSearch(context.cabinSearchStatus, name),
+        cabinSearchStatus:
+          status &&
+          resolveCabinSetup(
+            context.players,
+            claimCabinSearchRole(status, playerId, role),
+          ),
       };
     }),
 
-    clearCabinSearchStatus: assign({ cabinSearchStatus: undefined }),
+    submitCabinSearchAnswer: assign(({ context, event }) => {
+      const { playerId, answer } = event as SubmitCultCabinSearchActionEvent;
+      return {
+        cabinSearchStatus: answerCabinQuiz(
+          context.cabinSearchStatus as CabinSearchStatus,
+          playerId,
+          answer,
+        ),
+      };
+    }),
+
+    completeCabinSearch: assign(({ context }) =>
+      finishCabinSearch(context.cabinSearchStatus as CabinSearchStatus),
+    ),
+
+    cancelCabinSearch: assign(({ context, event }) => ({
+      cabinSearchStatus: cancelCabinSearch(
+        context.cabinSearchStatus as CabinSearchStatus,
+        nameOf(context.players, (event as CancelCultCabinSearchEvent).playerId),
+      ),
+    })),
 
     // Guns stash actions
-    startGunsStash: assign(({ event }) =>
-      event.type === "START_CULT_GUNS_STASH"
-        ? { gunsStashStatus: startGunsStash(event.initiatorId) }
-        : {},
-    ),
+    startGunsStash: assign(({ event }) => ({
+      gunsStashStatus: startGunsStash(
+        (event as StartCultGunsStashEvent).initiatorId,
+      ),
+    })),
 
-    confirmGunsStashReady: assign(({ context, event }) =>
-      event.type === "CONFIRM_CULT_GUNS_STASH_READY" && context.gunsStashStatus
-        ? {
-            gunsStashStatus: confirmGunsStashReady(
-              context.gunsStashStatus,
-              event.playerId,
-            ),
-          }
-        : {},
-    ),
+    confirmGunsStashReady: assign(({ context, event }) => ({
+      gunsStashStatus: confirmGunsStashReady(
+        context.gunsStashStatus as GunsStashStatus,
+        (event as ConfirmCultGunsStashReadyEvent).playerId,
+      ),
+    })),
 
     // Called automatically when all cult members are ready
-    startGunsDistribution: assign(({ context }) =>
-      context.gunsStashStatus
-        ? {
-            gunsStashStatus: startGunsDistribution(
-              context.gunsStashStatus,
-              context.players,
-            ),
-          }
-        : {},
-    ),
+    startGunsDistribution: assign(({ context }) => ({
+      gunsStashStatus: startGunsDistribution(
+        context.gunsStashStatus as GunsStashStatus,
+        context.players,
+      ),
+    })),
 
-    submitGunsDistribution: assign(({ context, event }) =>
-      event.type === "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION" &&
-      context.gunsStashStatus &&
-      context.assignments
-        ? {
-            gunsStashStatus: submitGunsDistribution(
-              context,
-              context.assignments,
-              context.gunsStashStatus,
-              event.playerId,
-              event.distribution,
-            ),
-          }
-        : {},
-    ),
+    submitGunsDistribution: assign(({ context, event }) => {
+      const { playerId, distribution } =
+        event as SubmitCultGunsStashDistributionEvent;
+      return {
+        gunsStashStatus: submitGunsDistribution(
+          context,
+          context.assignments as Assignments,
+          context.gunsStashStatus as GunsStashStatus,
+          playerId,
+          distribution,
+        ),
+      };
+    }),
 
-    submitGunsStashAnswer: assign(({ context, event }) =>
-      event.type === "SUBMIT_CULT_GUNS_STASH_ACTION" && context.gunsStashStatus
-        ? {
-            gunsStashStatus: submitGunsStashAnswer(
-              context.gunsStashStatus,
-              event.playerId,
-              event.answer,
-            ),
-          }
-        : {},
-    ),
+    submitGunsStashAnswer: assign(({ context, event }) => {
+      const { playerId, answer } = event as SubmitCultGunsStashActionEvent;
+      return {
+        gunsStashStatus: submitGunsStashAnswer(
+          context.gunsStashStatus as GunsStashStatus,
+          playerId,
+          answer,
+        ),
+      };
+    }),
 
     completeGunsStash: assign(({ context }) =>
-      context.gunsStashStatus && context.assignments
-        ? completeGunsStash(
-            context,
-            context.assignments,
-            context.gunsStashStatus,
-          )
-        : {},
+      completeGunsStash(
+        context,
+        context.assignments as Assignments,
+        context.gunsStashStatus as GunsStashStatus,
+      ),
     ),
 
-    cancelGunsStash: assign(({ context, event }) =>
-      event.type === "CANCEL_CULT_GUNS_STASH" && context.gunsStashStatus
-        ? {
-            gunsStashStatus: cancelGunsStash(
-              context.gunsStashStatus,
-              context.players.find((p) => p.id === event.playerId)?.name ??
-                event.playerId,
-            ),
-          }
-        : {},
-    ),
-
-    clearGunsStashStatus: assign({ gunsStashStatus: undefined }),
+    cancelGunsStash: assign(({ context, event }) => ({
+      gunsStashStatus: cancelGunsStash(
+        context.gunsStashStatus as GunsStashStatus,
+        nameOf(context.players, (event as CancelCultGunsStashEvent).playerId),
+      ),
+    })),
 
     // Flogging actions
     startFlogging: assign(({ event }) => ({
@@ -1467,13 +1413,11 @@ export const gameMachine = setup({
     })),
 
     executeFlogging: assign(({ context }) =>
-      context.floggingStatus && context.assignments
-        ? executeFlogging(
-            context.players,
-            context.floggingStatus,
-            context.assignments,
-          )
-        : {},
+      executeFlogging(
+        context.players,
+        context.floggingStatus as FloggingStatus,
+        context.assignments as Assignments,
+      ),
     ),
 
     clearFloggingStatus: assign({ floggingStatus: undefined }),
@@ -1484,9 +1428,10 @@ export const gameMachine = setup({
     })),
 
     executeOffWithTongue: assign(({ context }) =>
-      context.offWithTongueStatus
-        ? executeOffWithTongue(context.players, context.offWithTongueStatus)
-        : {},
+      executeOffWithTongue(
+        context.players,
+        context.offWithTongueStatus as OffWithTongueStatus,
+      ),
     ),
 
     // Feed The Kraken actions
@@ -1495,48 +1440,41 @@ export const gameMachine = setup({
     })),
 
     cancelFeedTheKraken: assign(({ context }) =>
-      context.feedTheKrakenStatus
-        ? cancelFeedTheKraken(context.feedTheKrakenStatus)
-        : {},
+      cancelFeedTheKraken(context.feedTheKrakenStatus as FeedTheKrakenStatus),
     ),
 
     executeFeedTheKraken: assign(({ context }) =>
-      context.feedTheKrakenStatus && context.assignments
-        ? executeFeedTheKraken(
-            context,
-            context.feedTheKrakenStatus,
-            context.assignments,
-          )
-        : {},
+      executeFeedTheKraken(
+        context,
+        context.feedTheKrakenStatus as FeedTheKrakenStatus,
+        context.assignments as Assignments,
+      ),
     ),
-
-    clearFeedTheKrakenStatus: assign({
-      feedTheKrakenStatus: undefined,
-    }),
 
     clearOffWithTongueStatus: assign({ offWithTongueStatus: undefined }),
     resetGame: assign(({ context }) => resetVoyage(context)),
 
     backToLobby: assign(({ context }) => endVoyage(context)),
     walkOut: assign(({ context, event }) =>
-      event.type === "LEAVE_LOBBY" ? walkOut(context, event.playerId) : {},
+      walkOut(context, (event as LeaveLobbyEvent).playerId),
     ),
 
     // Connection handling
-    playerDisconnected: assign(({ context, event }) =>
-      event.type === "PLAYER_DISCONNECTED"
-        ? { players: setOnline(context.players, event.playerId, false) }
-        : {},
-    ),
+    playerDisconnected: assign(({ context, event }) => ({
+      players: setOnline(
+        context.players,
+        (event as PlayerDisconnectedEvent).playerId,
+        false,
+      ),
+    })),
 
-    eliminatePlayer: assign(({ context, event }) => {
-      if (event.type !== "DENIAL_OF_COMMAND") return {};
-      return {
-        players: context.players.map((p) =>
-          p.id === event.playerId ? { ...p, isEliminated: true } : p,
-        ),
-      };
-    }),
+    eliminatePlayer: assign(({ context, event }) => ({
+      players: context.players.map((p) =>
+        p.id === (event as DenialOfCommandEvent).playerId
+          ? { ...p, isEliminated: true }
+          : p,
+      ),
+    })),
   },
 }).createMachine({
   /** @xstate-layout N4IgpgJg5mDOIC5RQIYFswDoA2B7ARvgJ6ZhoAOALkQMQDCASgKICCAKkwPoAyA8gEL8AmgG0ADAF1EocrlgBLSvNwA7aSAAeiAEwBOXQA5MAFgCsAZm0A2c2OPmLVgDQgiiKwHZzmG6e3-jKwMrbQ8PAF9wl1QMHAJiTAB3FEV5FSgaACleAEkAOR4BYXEpJBBZBSVVdS0EbWMDXUwLAEZzewNgtpsXNwRdbSMQho87FrEvCKiQGKw8QhJk1PSablYANS4+QVFJdQrU6rLawZarH1MbMTsxA39dXsRg02bjFsC2j10HTsjo9Dm8UWKSUKzWLE2hR2IhapRkckOamOOgaxkwBlMujMjXauisplMjwQBksPg8LQ8pjEugJ5nJxj+MwBcQWSRBaQyAGkcnROZwAArcFhCJgMEr7BFVJGgE4GM4XK43O56IkeKxNUyddotAbmfSWRmzFkJJagrk8vmC4WimFw8qS5TSzQozGYcZYlqXakDKzOVyILzncnBcye67XTWG5nzE3slYAVX5ABF2Fx+QxeAAxHJrcVlA5Smo6PxNDGegbGcmmYzfIlWYxiTBqgktbR2QIN7RR2Ix4HLDIsJNJzj8XhsPPwyqOot1KmNvHjYzGNvBLzaInVtFy7R67SagYeQLdwGs00cmgAZSYbE4GbWnCTOQvbAYOX48bYOV4BQAsrwk0wE72lORwyiiXiYIYS6anKQS3ESS5GBiB6huYerUsexp9mal5sCwDA3gA4iwP6AXs+YOqBzoIH4RJyiY+g0l4JK6GIVitphvZsv2uH4URJGAbCEogU6tS0f6dR6C0Ph0i0OrVkElYGJxQLcThVoigwD5PnQ355EwdAcEmQEFtOyKzmI0kEqinr1ronxEg42iQWxnrmJ4GL2PYKmnnGGQaaKt4GXpBlGSZlGicWdgmAYS6hpiAw7kSe7nDStjtP4oZhLFmHkNgKBEBymAAE64NgYAXmA5UAMZSpeTBrIZt68Lm5GToiM7Vo2fjtKMlj1A2DwSeYjQmDWvqdONOq5flhXpCVZUVVVYC1Y69DftmDA-s1rV2qZVFiWhzS2cujSXLFBjJd8DH4jWerLhYDLTEaeUFUVpXlZVNV1XQLB5HQDU7VwV6NZ+37hSJM7aO8qWtJYrGeqEyWulYYgJXSnhtvWM1vfNH1Ld9a0Qx15nWNJQSUmxsXsTq5gIZS6Knd8e5ueqONzVAmDyBA5W8QRnC6XkmwMBeX55MThbmboHjJWIDgmGhdy3O8ctHs9zKvRzXM82A9AsPw+ScFe+F0AAEkFACK8ZMM+EtmWBCCejqTb4gSeiUuxBJEm0nRuux1xnJZliRursSa0V3O85mfCEYR+SEZb1u221wEkw77xUpBdLYmjBgeG2dMSZiaKGI0y4F58Xah1g4fzZHuvPnxAvxtwN6-QbBTGwwZt2wdiCBB4mCnG5LSdASJLe6YEE6niWr2O8e7sxHOt823LdEfGeQXkbeEXqbveRQgA9D3KI9j5qhd9Dq9TNDBBjUvndxTP8YezcvUdMEww5sKbXCcgwLBORMAKMwK2Ntxwp32ofPcg86RznJJSPUrZVSaiHniakFg7D2QJEvOuK8syZk4AAdRyD-TgbBvyEWtoncBB8ZxOyaM2N20tLiekJBJcYEELpmDlr6SkLRcGc3rjQfgLBeTkN4FCYokCIpQxhpBOGehLJ+Blhw64zkA56hGnLH45hBHa15swK8-FSJ0PMu8DwRhLj1FCGxBo9ZvZSQUcGUw7w86tiei-Gub88G8wClpR8F5Bb6UMl-Mx6d7AvHdCNU+dIkocJ1Oca4DZ8TqjQoEZS1dMC1yESvfxQVgmhTCTIyG5iOiYDlqxTBA97Le3GI2NG1JAg7i+HKTxTJX6405tVVQAA3MAxUFCqGyWAFQEBzxGP5N+Ycgthai3BiUtO1E2jrjUaxW+DZPTBErKPKuXjsk+O6X0gZQyVAjLGeecJ1FEqYHQjYVs9YH6qKvqhW5DYGijwjFiZ+HTvFdMwD0lQ-TBmOnOeMlYtphJLNqO5Qe3xKY6k9OSJidTgiMzRhSXcYQvj6MBcC05mAUCrX6ZeeM-AfykIFt+OZYtOBiLBuLRZksHYJWaJY7oeI0IWHYVfak0kRr530NYayId9k5IBSgfAaRKooGKtVAAFiwVaqg9YdyNqwbu5tJnfivFc2oDCXYEhLB7NhjiBhDwmJ0aGZh0F7N+Qc-51VJXSrALKhVSqfr60Nl3M2QULxTK3oJPasjzGuMYa7Y1rCvYJPVOiZR6plRyV9PogAZngKAUAOQerWtHXgsd45UryJtH87BaXasDXqxA7wGxZ0PJqXO+c5YIX0BUhwmMaRiD3A0VN6bM3pGzSq3N+a8gJ0FsW0t34-UBt1UJCipSIm2FrTnTUjbL79zlhUu4tIawNEaHal6hyAUAFdsCUDoM6lQMq5XyvoEKHI206DrwFl6zuGrfV3jIsG+d1FMSNgpLTdiWJrjkm9iMCphhbj2BpNYqwuKT1novVehVpLyWUsfa3Z9aqfXm3pWLStNE1QmD0OqAYU887Um9kgt0S48Q7sstLPRWTxXVXg+eqVl7XXXr1v9QG6G24vvVSbfeTL7bXP8Lc1i9zrCDTCJR107Q7BeC9GlTJYrD0sdPWxl1bqb34ciT4Jp9Ydx2EsGux2HymwDwxJNL4h59FQCPSoWAF5KAoFgDesdOQtrNww1QreO8WB7yCoOXYX7oXuA3TYlp9ZlwNDM6PEaJgp5UgpNDPw-h7OOec659zKGKVr185vbejcguBJfG+D8eGRN9xoncN0TTLETFpDSb2h5nJUg6P4X0tkfkHv+Q5pzLm3M3ovGS-LPmN7+ZKzhwyVWwvMuoqjJJSCJiWspPEq+9ZzgtmsKcCY9lMuDZyx5v6ANuATc4H54ru9hPzdE7UY+w9Wjnwnhw8kjYSOuJsN8VsbRDvZeGzQPTngT5yWexiC+3sSTeHGJcSx9ksRxdTWASAbB5VgE5MVFAABrUZNBMyf2-r-Tg-9AHAKnTqz9UKFsnBB3A4DFILD2VWX0TyQ8azWrVJ20+yPUfo8xzjvHBOv7kOJ6ToBICbbTqDdT+7iAbl3NDNJp5RIO0Wp3BlE6nh9G4BTSmohih5VsFUA5sAA6VA0AIcQ0h5sKEjuoeW3V1XD5uPnNnetK6C6q7COiNKth7I+1cTrvXBvKBG5N0es3yqLdW5IWQu3VCuCO5l3O8L5nRhLo93nL3ElOjSSxP4OSZhUbyUwimtI8h3OQBEWIvkFCpGhdlzV61sNUJKMRs8nQbi-Zo0xHKey+JIjTBULgCAcB1CzCb4fAAtMgiS0+knhiX8v6GPliBT6hm8aS7o3jKZ9H6TbTQzC2DVCxUIqW18kDIFQPo7UaeICyoPOWHKGi3DxDygMNJbluPzv+w8at9kuIzx0gN9SZLgmhhVLhUZ74QxO9HZO0NQwhDBDButO1YMmNDlQCHZ3JZYXh9B8R-0wdOhvh9F8YvoVoFsoEZwW1MRs4846Rgg2ID9+51lOxLESQsFqZ9F64sDlk20FZDxfQbAQgFJKNzV7I5Y7BUYGxLFcVjkQUqIqDzJYpvZrhvA0Z0JggSQ9Bqw5CgUTlQVyBRlwUoBeD9VrpLA5Y9w1D1RNQ6l7JmgJg2gLA2xbgRo9D8VQUiUlB+kzD3AsQTA2IUpHA858R7DnIFM3hs8+V3hcVENON3Vo8-DHYA9IIggSN2IRpRCOEsos4lxWwtFyQKQe1cAM0s0kjU978UiKRAiQhLIwhoZocNwb41R-BGs8Q1RKw4NNN4idNkiKQ0RxhA45J3Qgho0r4YIKlXEC4MRqRBh90NZD0BsAd3NkjoZpJj8qZOhPArhLoOFvgj9xgQg5JT885VN7VxUU0UcIA0cMcsdccnQlCHY85VcQhb4Roax852hLB2k+stZdd9dDdjd0hI9zd+jWJnJUZ4VPh7BdxVCN1jiuhyxuh0D9ly8VBK90cIBkjxI+hoZyRblgggNrADiaQh9wggA */
@@ -1552,7 +1490,7 @@ export const gameMachine = setup({
           on: {
             CREATE_LOBBY: {
               target: "waiting",
-              actions: "addHostPlayer",
+              actions: "openLobby",
             },
           },
         },
@@ -1621,7 +1559,7 @@ export const gameMachine = setup({
           actions: "playerDisconnected",
         },
         JOIN_LOBBY: {
-          guard: "isExistingPlayer",
+          guard: "atTable",
           actions: "addPlayer",
         },
         // A leave always counts: a voyage admits only its own players, so
@@ -1661,18 +1599,12 @@ export const gameMachine = setup({
               target: "#game.lobby.waiting",
               actions: "cancelRoleSelection",
             },
-            LEAVE_LOBBY: [
-              {
-                guard: "lastPlayerLeaving",
-                target: "#game.lobby.empty",
-                actions: "emptyRoom",
-              },
-              {
-                guard: "atTable",
-                target: "#game.lobby.waiting",
-                actions: "walkOut",
-              },
-            ],
+            // A deal needs five seats, so whoever leaves, others stay.
+            LEAVE_LOBBY: {
+              guard: "atTable",
+              target: "#game.lobby.waiting",
+              actions: "walkOut",
+            },
           },
           always: [
             {
@@ -1844,12 +1776,11 @@ export const gameMachine = setup({
               on: {
                 CANCEL_CULT_CABIN_SEARCH: {
                   guard: "isInGame",
-                  target: "#game.playing.idle",
                   actions: "cancelCabinSearch",
                 },
                 CLAIM_CULT_CABIN_SEARCH_ROLE: {
                   guard: "isInGame",
-                  actions: ["claimCabinSearchRole", "resolveCabinSetup"],
+                  actions: "claimCabinSearchRole",
                 },
               },
               always: [
@@ -1966,16 +1897,6 @@ export const gameMachine = setup({
               target: "#game.lobby.waiting",
               actions: "backToLobby",
             },
-            // A voyage admits only its own players, so once the last one
-            // leaves, the room must open again for a new lobby.
-            LEAVE_LOBBY: [
-              {
-                guard: "lastPlayerLeaving",
-                target: "#game.lobby.empty",
-                actions: "emptyRoom",
-              },
-              { actions: "removePlayer" },
-            ],
           },
         },
 

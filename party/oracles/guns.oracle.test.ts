@@ -802,6 +802,7 @@ for (const [field, statement, authority, constructed, wrong] of [
   oracleProperty<History, Expected>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#gameMachine",
       "party/machine/gameMachine.ts#gunsStashAllReady",
       "party/machine/gameMachine.ts#gunsStashNotUsed",
       "party/machine/gameMachine.ts#startGunsStash",

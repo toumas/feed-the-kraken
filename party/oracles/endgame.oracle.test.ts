@@ -669,7 +669,7 @@ for (const [law, at, statement, authority, history] of laws) {
   oracleProperty<History, [string, unknown][], Plan>({
     id: law,
     owns: [
-      "party/machine/gameMachine.ts#initialContext",
+      "party/machine/gameMachine.ts#gameMachine",
       "party/machine/gameMachine.ts#endVoyage",
       "party/machine/gameMachine.ts#cultWon",
       "party/machine/gameMachine.ts#unseat",
@@ -714,7 +714,7 @@ for (const [law, at, statement, authority, history] of laws) {
 oracleProperty<History, [string, unknown][], Plan>({
   id: "endgame-error",
   owns: [
-    "party/machine/gameMachine.ts#initialContext",
+    "party/machine/gameMachine.ts#gameMachine",
     "party/machine/gameMachine.ts#endVoyage",
     "party/machine/gameMachine.ts#cultWon",
     "party/machine/gameMachine.ts#unseat",
