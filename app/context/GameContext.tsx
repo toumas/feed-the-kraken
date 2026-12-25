@@ -214,6 +214,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     },
   );
 
+  // The room the socket is for. It outlives a leave: usePartySocket connects
+  // whenever its options change, so a phone that leaves must keep them.
+  const [room, setRoom] = useState(currentLobbyCode);
+  if (currentLobbyCode && currentLobbyCode !== room) setRoom(currentLobbyCode);
+
   // Refs for socket handlers (avoid stale closures)
   const currentLobbyCodeRef = useRef(currentLobbyCode);
   const myPlayerIdRef = useRef(myPlayerId);
@@ -680,8 +685,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       typeof window !== "undefined" && window.location.protocol === "https:"
         ? "wss"
         : undefined,
-    room: currentLobbyCode || "__disconnected__",
-    startClosed: !currentLobbyCode,
+    room: room ?? "none",
+    startClosed: !room,
 
     onOpen: () => greet(socket),
 
@@ -703,6 +708,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (socket.readyState === WebSocket.OPEN) greet(socket);
   }, [socket, greet]);
+
+  // A phone without a lobby closes its socket. usePartySocket connects to a
+  // new room by itself, but coming back to the same one changes no option.
+  const leftRoomRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!currentLobbyCode) {
+      leftRoomRef.current = room;
+      socket.close();
+    } else {
+      if (leftRoomRef.current === currentLobbyCode) socket.reconnect();
+      leftRoomRef.current = null;
+    }
+  }, [currentLobbyCode, room, socket]);
 
   // --- Actions ---
 
@@ -785,10 +803,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem("kraken_lobby_code");
     setConnectionStatus("disconnected");
     setLobby(null);
-    if (socket) {
-      socket.close();
-    }
-  }, [socket]);
+  }, []);
 
   const updateMyProfile = (name: string, photoUrl: string | null) => {
     setMyName(name);
