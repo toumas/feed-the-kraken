@@ -1,5 +1,6 @@
 "use client";
 
+import type PartySocket from "partysocket";
 import usePartySocket from "partysocket/react";
 import {
   createContext,
@@ -647,6 +648,29 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
+  /** Creates or joins the lobby on a socket that has just opened. */
+  const greet = useCallback((opened: PartySocket) => {
+    if (!currentLobbyCodeRef.current) {
+      opened.close();
+      return;
+    }
+    console.log("Socket connected, sending", pendingMessageTypeRef.current);
+    setConnectionStatus("connected");
+
+    // Send the appropriate message type (CREATE_LOBBY or JOIN_LOBBY)
+    opened.send(
+      JSON.stringify({
+        type: pendingMessageTypeRef.current,
+        playerId: myPlayerIdRef.current,
+        playerName: myNameRef.current || tRef.current("lobby.newSailor"),
+        playerPhoto: myPhotoRef.current,
+        secret: mySecretRef.current,
+      }),
+    );
+    // Reset to JOIN for subsequent reconnects
+    pendingMessageTypeRef.current = "JOIN_LOBBY";
+  }, []);
+
   // --- usePartySocket Hook (handles auto-reconnect) ---
   const socket = usePartySocket({
     host: process.env.NEXT_PUBLIC_PARTYKIT_HOST || "localhost:1999",
@@ -659,27 +683,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     room: currentLobbyCode || "__disconnected__",
     startClosed: !currentLobbyCode,
 
-    onOpen() {
-      if (!currentLobbyCodeRef.current) {
-        socket.close();
-        return;
-      }
-      console.log("Socket connected, sending", pendingMessageTypeRef.current);
-      setConnectionStatus("connected");
-
-      // Send the appropriate message type (CREATE_LOBBY or JOIN_LOBBY)
-      socket.send(
-        JSON.stringify({
-          type: pendingMessageTypeRef.current,
-          playerId: myPlayerIdRef.current,
-          playerName: myNameRef.current || tRef.current("lobby.newSailor"),
-          playerPhoto: myPhotoRef.current,
-          secret: mySecretRef.current,
-        }),
-      );
-      // Reset to JOIN for subsequent reconnects
-      pendingMessageTypeRef.current = "JOIN_LOBBY";
-    },
+    onOpen: () => greet(socket),
 
     onMessage: handleSocketMessage,
 
@@ -693,6 +697,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setConnectionStatus("error");
     },
   });
+
+  // usePartySocket listens to a new socket only after the next render. One
+  // that opened before that never calls onOpen, so it is greeted here.
+  useEffect(() => {
+    if (socket.readyState === WebSocket.OPEN) greet(socket);
+  }, [socket, greet]);
 
   // --- Actions ---
 

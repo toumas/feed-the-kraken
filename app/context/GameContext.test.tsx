@@ -1,4 +1,5 @@
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import usePartySocket from "partysocket/react";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameProvider, useGame } from "./GameContext";
@@ -364,5 +365,25 @@ describe("GameContext Cross-Dismissal", () => {
     });
     expect(captured?.lobby).toBeNull();
     expect(captured?.error).toBe(rejection);
+  });
+});
+
+describe("GameContext connection", () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  // usePartySocket attaches its handlers after a render, so a socket can open
+  // before anyone listens, and onOpen never runs.
+  it("joins on a socket that opened before the page listened", async () => {
+    localStorage.setItem("kraken_lobby_code", "TEST");
+    const socket = { readyState: 1, send: vi.fn(), close: vi.fn() };
+    vi.mocked(usePartySocket).mockReturnValue(
+      socket as unknown as ReturnType<typeof usePartySocket>,
+    );
+    render(<GameProvider>{null}</GameProvider>);
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(socket.send.mock.calls[0][0]).type).toBe("JOIN_LOBBY");
   });
 });
