@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 test.describe("Denial of Command Elimination", () => {
   test("eliminated player can Return to Shore", async ({ browser }) => {

@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 test.describe("Back to Lobby", () => {
   test("Host can return to lobby and reset the game state", async ({

@@ -1,12 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test.use({
-  launchOptions: {
-    args: [
-      "--use-fake-ui-for-media-stream",
-      "--use-fake-device-for-media-stream",
-    ],
-  },
+  // Adds to the config's launch options, which hold the browser's path.
+  launchOptions: [
+    async ({ launchOptions }, use) => {
+      await use({
+        ...launchOptions,
+        args: [
+          ...(launchOptions.args ?? []),
+          "--use-fake-ui-for-media-stream",
+          "--use-fake-device-for-media-stream",
+        ],
+      });
+    },
+    { scope: "worker" },
+  ],
 });
 
 // Skip on non-Chromium browsers as camera permissions aren't supported

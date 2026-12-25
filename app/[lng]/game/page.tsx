@@ -40,6 +40,7 @@ import { RoleSelectionView } from "../../components/views/RoleSelectionView";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import { anonymizeGameState } from "../../utils/anonymize-game-state";
+import { messageText } from "../../utils/message-text";
 import { getRoleColor, sortPlayersWithSelfFirst } from "../../utils/role-utils";
 
 type LocalView =
@@ -363,18 +364,11 @@ export default function GamePage() {
             <CancellationModal.Header title={t("cabinSearch.title")} />
             <CancellationModal.Body
               message={t("cabinSearch.interrupted")}
-              reason={(() => {
-                if (!lobby.cabinSearchStatus.cancellationReason)
-                  return t("cabinSearch.cancelled");
-                const [key, ...paramStrings] =
-                  lobby.cabinSearchStatus.cancellationReason.split("|");
-                const params: Record<string, string> = {};
-                paramStrings.forEach((p) => {
-                  const [k, v] = p.split(":");
-                  if (k && v) params[k] = v;
-                });
-                return t(key, params);
-              })()}
+              reason={
+                lobby.cabinSearchStatus.cancellationReason
+                  ? messageText(lobby.cabinSearchStatus.cancellationReason, t)
+                  : t("cabinSearch.cancelled")
+              }
             />
             <CancellationModal.Action
               onClick={() => {
@@ -395,18 +389,11 @@ export default function GamePage() {
             <CancellationModal.Header title={t("cultGunsStash.title")} />
             <CancellationModal.Body
               message={t("cultGunsStash.interrupted")}
-              reason={(() => {
-                if (!lobby.gunsStashStatus.cancellationReason)
-                  return t("cultGunsStash.cancelled");
-                const [key, ...paramStrings] =
-                  lobby.gunsStashStatus.cancellationReason.split("|");
-                const params: Record<string, string> = {};
-                paramStrings.forEach((p) => {
-                  const [k, v] = p.split(":");
-                  if (k && v) params[k] = v;
-                });
-                return t(key, params);
-              })()}
+              reason={
+                lobby.gunsStashStatus.cancellationReason
+                  ? messageText(lobby.gunsStashStatus.cancellationReason, t)
+                  : t("cultGunsStash.cancelled")
+              }
             />
             <CancellationModal.Action
               onClick={() => setIsGunsStashDismissed(true)}
@@ -540,18 +527,11 @@ export default function GamePage() {
             <CancellationModal.Header title={t("conversion.title")} />
             <CancellationModal.Body
               message={t("conversion.interrupted")}
-              reason={(() => {
-                if (!lobby.conversionStatus.cancellationReason)
-                  return t("conversion.failed");
-                const [key, ...paramStrings] =
-                  lobby.conversionStatus.cancellationReason.split("|");
-                const params: Record<string, string> = {};
-                paramStrings.forEach((p) => {
-                  const [k, v] = p.split(":");
-                  if (k && v) params[k] = v;
-                });
-                return t(key, params);
-              })()}
+              reason={
+                lobby.conversionStatus.cancellationReason
+                  ? messageText(lobby.conversionStatus.cancellationReason, t)
+                  : t("conversion.failed")
+              }
             />
             <CancellationModal.Action
               onClick={() => setIsConversionDismissed(true)}

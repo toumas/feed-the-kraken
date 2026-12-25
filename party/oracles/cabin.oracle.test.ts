@@ -277,6 +277,7 @@ for (const [field, statement, authority, wrong] of [
   oracleProperty<History, unknown[]>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#gameMachine",
       "party/machine/cabin-claims.ts",
       "party/machine/gameMachine.ts#cabinSearchActive",
       "party/machine/gameMachine.ts#cabinSearchCancelled",

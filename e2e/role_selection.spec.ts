@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
 import { checkRoleVisible, completeIdentifyPage } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test.describe("Manual Role Selection", () => {
   test("5 Players: Success with 3 Sailors, 1 Pirate, 1 Cult Leader", async ({

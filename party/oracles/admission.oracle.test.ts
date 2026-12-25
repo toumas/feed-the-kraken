@@ -102,7 +102,8 @@ for (const [field, statement, authority] of [
   oracleProperty<History, unknown[]>({
     id: law,
     owns: [
-      "party/machine/gameMachine.ts#isExistingPlayer",
+      "party/machine/gameMachine.ts#gameMachine",
+      "party/machine/gameMachine.ts#atTable",
       "party/machine/gameMachine.ts#hasDealtRoles",
       "party/machine/gameMachine.ts#setOnline",
       "party/machine/gameMachine.ts#createPlayer",
@@ -304,7 +305,10 @@ function newSeats({ hostPhoto, steps }: Seats) {
 const seatLaw = "admission-seat";
 oracleProperty<Seats, unknown[]>({
   id: seatLaw,
-  owns: ["party/machine/gameMachine.ts#createPlayer"],
+  owns: [
+    "party/machine/gameMachine.ts#gameMachine",
+    "party/machine/gameMachine.ts#createPlayer",
+  ],
   law: {
     statement:
       "For every new seat, whether the player who creates the lobby, a player joining it, or a bot, the roster shows it exactly as it joined: its name and photo (a bot: Bot n and no photo), Online, hosting only when it created the lobby, in the game, convertible, tongue intact, and no flogging result.",

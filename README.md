@@ -144,6 +144,27 @@ npm run test:e2e
 npm run build
 ```
 
+### End-to-end tests
+
+The tests run in Chromium, Firefox and WebKit. Install the browsers once, with
+the system libraries WebKit needs on Linux:
+
+```bash
+npx playwright install --with-deps
+```
+
+Then build the app and start both servers, each in its own terminal, before the
+tests. The build needs any value for `RESEND_API_KEY`.
+
+```bash
+npm run build:e2e
+npm run web:e2e
+npm run worker:e2e
+PLAYWRIGHT_BASE_URL=http://localhost:3001 npm run test:e2e
+```
+
+Add `-- --project=webkit` to run a single browser.
+
 ## Deployment
 
 Authenticate to your Cloudflare account and deploy the PartyServer Worker:

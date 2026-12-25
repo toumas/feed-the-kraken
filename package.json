@@ -10,7 +10,7 @@
     "lint:oracles": "eslint party",
     "format": "biome format --write",
     "test:unit": "vitest run --exclude e2e",
-    "test:oracles": "oracle-gaps --package . --source app/utils/role-utils.ts,app/utils/shuffle.ts,app/hooks/useCountdown.ts,party/machine/gameMachine.ts,party/machine/cabin-claims.ts,party/machine/prompts.ts,party/visibility.ts,party/identity.ts,party/snapshot.ts,party/index.ts,party/machine/constants.ts --seed 1212",
+    "test:oracles": "oracle-gaps --package . --source app/hooks/useCountdown.ts,app/hooks/useDismissed.ts,app/utils/message-text.ts,app/utils/role-utils.ts,app/utils/shuffle.ts,party/machine/gameMachine.ts,party/machine/cabin-claims.ts,party/machine/prompts.ts,party/visibility.ts,party/identity.ts,party/snapshot.ts,party/index.ts,party/machine/constants.ts --seed 1212",
     "test:coverage": "vitest run --exclude e2e --coverage",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",

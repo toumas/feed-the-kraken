@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 test("Flogging Flow: Host flogs Player 1", async ({ browser }) => {
   // 1. Host creates lobby

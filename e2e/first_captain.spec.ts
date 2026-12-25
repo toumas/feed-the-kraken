@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("Captain announcement appears for all players and persists dismissal", async ({
   browser,

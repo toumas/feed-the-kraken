@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { withRoleRevealed } from "./helpers";
+import { expect, test } from "./test";
 
 test("Game flow: 5 Players Join and Start Game", async ({ browser }) => {
   // 1. Host creates lobby

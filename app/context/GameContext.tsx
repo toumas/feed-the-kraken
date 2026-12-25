@@ -1,5 +1,6 @@
 "use client";
 
+import type PartySocket from "partysocket";
 import usePartySocket from "partysocket/react";
 import {
   createContext,
@@ -11,6 +12,7 @@ import {
   useState,
 } from "react";
 import { debugTools } from "@/app/utils/debug-tools";
+import { useDismissed } from "../hooks/useDismissed";
 import { useT } from "../i18n/client";
 import {
   type ConnectionStatus,
@@ -21,6 +23,7 @@ import {
   type RoleCounts,
 } from "../types";
 import type { AnonymizedGameState } from "../utils/anonymize-game-state";
+import { messageText } from "../utils/message-text";
 import { rehydrateGameState } from "../utils/rehydrate-game-state";
 import {
   getDefaultRoleCountsForPlayerCount,
@@ -211,6 +214,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     },
   );
 
+  // The room the socket is for. It outlives a leave: usePartySocket connects
+  // whenever its options change, so a phone that leaves must keep them.
+  const [room, setRoom] = useState(currentLobbyCode);
+  if (currentLobbyCode && currentLobbyCode !== room) setRoom(currentLobbyCode);
+
   // Refs for socket handlers (avoid stale closures)
   const currentLobbyCodeRef = useRef(currentLobbyCode);
   const myPlayerIdRef = useRef(myPlayerId);
@@ -232,31 +240,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [myPlayerId, myName, myPhoto, t]);
 
   // Cabin Search State
-  // Cabin Search State
   // We need local dismissal for the result modal (for the searcher)
   const [isCabinSearchResultDismissed, setIsCabinSearchResultDismissed] =
-    useState(() => {
-      if (typeof window !== "undefined") {
-        return localStorage.getItem("kraken_cabin_search_dismissed") === "true";
-      }
-      return false;
-    });
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "kraken_cabin_search_dismissed",
-        String(isCabinSearchResultDismissed),
-      );
-    }
-  }, [isCabinSearchResultDismissed]);
+    useDismissed("captain_cabin_search");
 
   // Reset dismissal when a new search starts
   useEffect(() => {
     if (lobby?.captainCabinSearchStatus?.state === "PENDING") {
       setIsCabinSearchResultDismissed(false);
     }
-  }, [lobby?.captainCabinSearchStatus?.state]);
+  }, [lobby?.captainCabinSearchStatus?.state, setIsCabinSearchResultDismissed]);
 
   const cabinSearchPrompt = useMemo(() => {
     if (
@@ -309,7 +302,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const clearCabinSearchResult = useCallback(() => {
     setIsCabinSearchResultDismissed(true);
-  }, []);
+  }, [setIsCabinSearchResultDismissed]);
 
   // Flogging State
   // Flogging Confirmation is derived from lobby.floggingStatus
@@ -336,48 +329,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   // Flogging reveal is derived from lobby state, but we track dismissal locally
-  const [isFloggingDismissed, setIsFloggingDismissed] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("kraken_flogging_dismissed") === "true";
-    }
-    return false;
-  });
-  const [isConversionDismissed, setIsConversionDismissed] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("kraken_conversion_dismissed") === "true";
-    }
-    return false;
-  });
-  const [isCabinSearchDismissed, setIsCabinSearchDismissed] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("kraken_cabin_search_dismissed") === "true";
-    }
-    return false;
-  });
-  const [isGunsStashDismissed, setIsGunsStashDismissed] = useState(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("kraken_guns_stash_dismissed") === "true";
-    }
-    return false;
-  });
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "kraken_conversion_dismissed",
-        String(isConversionDismissed),
-      );
-    }
-  }, [isConversionDismissed]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "kraken_cabin_search_dismissed",
-        String(isCabinSearchDismissed),
-      );
-    }
-  }, [isCabinSearchDismissed]);
+  const [isFloggingDismissed, setIsFloggingDismissed] =
+    useDismissed("flogging");
+  const [isConversionDismissed, setIsConversionDismissed] =
+    useDismissed("conversion");
+  const [isCabinSearchDismissed, setIsCabinSearchDismissed] =
+    useDismissed("cabin_search");
+  const [isGunsStashDismissed, setIsGunsStashDismissed] =
+    useDismissed("guns_stash");
 
   // Reset dismissed state when conversion starts (server-side trigger)
   useEffect(() => {
@@ -390,7 +349,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setIsCabinSearchDismissed(true);
       setIsGunsStashDismissed(true);
     }
-  }, [lobby?.conversionStatus?.state]);
+  }, [
+    lobby?.conversionStatus?.state,
+    setIsConversionDismissed,
+    setIsCabinSearchDismissed,
+    setIsGunsStashDismissed,
+  ]);
 
   // Reset dismissal when a new cabin search starts (state becomes SETUP or ACTIVE)
   useEffect(() => {
@@ -403,16 +367,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setIsConversionDismissed(true);
       setIsGunsStashDismissed(true);
     }
-  }, [lobby?.cabinSearchStatus?.state]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "kraken_guns_stash_dismissed",
-        String(isGunsStashDismissed),
-      );
-    }
-  }, [isGunsStashDismissed]);
+  }, [
+    lobby?.cabinSearchStatus?.state,
+    setIsCabinSearchDismissed,
+    setIsConversionDismissed,
+    setIsGunsStashDismissed,
+  ]);
 
   // Reset dismissal when a new guns stash starts or updates
   useEffect(() => {
@@ -425,23 +385,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setIsConversionDismissed(true);
       setIsCabinSearchDismissed(true);
     }
-  }, [lobby?.gunsStashStatus?.state]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "kraken_flogging_dismissed",
-        String(isFloggingDismissed),
-      );
-    }
-  }, [isFloggingDismissed]);
+  }, [
+    lobby?.gunsStashStatus?.state,
+    setIsGunsStashDismissed,
+    setIsConversionDismissed,
+    setIsCabinSearchDismissed,
+  ]);
 
   // Reset dismissal when a new flogging starts
   useEffect(() => {
     if (lobby?.floggingStatus?.state === "PENDING") {
       setIsFloggingDismissed(false);
     }
-  }, [lobby?.floggingStatus?.state]);
+  }, [lobby?.floggingStatus?.state, setIsFloggingDismissed]);
 
   // Derive floggingReveal from lobby state
   const floggingReveal =
@@ -456,35 +412,19 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const clearFloggingReveal = useCallback(() => {
     setIsFloggingDismissed(true);
-  }, []);
+  }, [setIsFloggingDismissed]);
 
   // Feed the Kraken State
   // We need local dismissal for the result modal
   const [isFeedTheKrakenResultDismissed, setIsFeedTheKrakenResultDismissed] =
-    useState(() => {
-      if (typeof window !== "undefined") {
-        return (
-          localStorage.getItem("kraken_feed_the_kraken_dismissed") === "true"
-        );
-      }
-      return false;
-    });
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      localStorage.setItem(
-        "kraken_feed_the_kraken_dismissed",
-        String(isFeedTheKrakenResultDismissed),
-      );
-    }
-  }, [isFeedTheKrakenResultDismissed]);
+    useDismissed("feed_the_kraken");
 
   // Reset dismissal when a new action starts
   useEffect(() => {
     if (lobby?.feedTheKrakenStatus?.state === "PENDING") {
       setIsFeedTheKrakenResultDismissed(false);
     }
-  }, [lobby?.feedTheKrakenStatus?.state]);
+  }, [lobby?.feedTheKrakenStatus?.state, setIsFeedTheKrakenResultDismissed]);
 
   const feedTheKrakenPrompt = useMemo(() => {
     if (
@@ -529,7 +469,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const clearFeedTheKrakenResult = useCallback(() => {
     setIsFeedTheKrakenResultDismissed(true);
-  }, []);
+  }, [setIsFeedTheKrakenResultDismissed]);
 
   // Off with the Tongue State (Derived)
   const offWithTonguePrompt = useMemo(() => {
@@ -559,159 +499,181 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     lobby?.offWithTongueStatus?.initiatorId === myPlayerId;
 
   // --- Message Handler (uses refs to avoid stale closures) ---
-  const handleSocketMessage = useCallback((event: MessageEvent) => {
-    if (!currentLobbyCodeRef.current) return;
-    try {
-      const data = JSON.parse(event.data);
-      const currentT = tRef.current;
-      const currentPlayerId = myPlayerIdRef.current;
+  const handleSocketMessage = useCallback(
+    (event: MessageEvent) => {
+      if (!currentLobbyCodeRef.current) return;
+      try {
+        const data = JSON.parse(event.data);
+        const currentT = tRef.current;
+        const currentPlayerId = myPlayerIdRef.current;
 
-      // TODO: Flogging result displays even when Cult's Guns Stash is active and should be displayed
-      switch (data.type) {
-        case "STATE_UPDATE":
-          // Handle new XState snapshot format
-          if (data.snapshot?.context) {
-            // Convert snapshot context to LobbyState format
-            const ctx = data.snapshot.context;
-            const stateValue = data.snapshot.value;
-            let status: "WAITING" | "PLAYING" = "WAITING";
+        // TODO: Flogging result displays even when Cult's Guns Stash is active and should be displayed
+        switch (data.type) {
+          case "STATE_UPDATE":
+            // Handle new XState snapshot format
+            if (data.snapshot?.context) {
+              // Convert snapshot context to LobbyState format
+              const ctx = data.snapshot.context;
+              const stateValue = data.snapshot.value;
+              let status: "WAITING" | "PLAYING" = "WAITING";
 
-            if (typeof stateValue === "string") {
-              // Handle string state values (e.g. "playing")
-              if (stateValue === "playing") status = "PLAYING";
-              else if (stateValue === "lobby") status = "WAITING";
-            } else if (typeof stateValue === "object" && stateValue !== null) {
-              // Handle object state values (e.g. { playing: "idle" })
-              if ("lobby" in stateValue) status = "WAITING";
-              else if ("playing" in stateValue) status = "PLAYING";
-            }
+              if (typeof stateValue === "string") {
+                // Handle string state values (e.g. "playing")
+                if (stateValue === "playing") status = "PLAYING";
+                else if (stateValue === "lobby") status = "WAITING";
+              } else if (
+                typeof stateValue === "object" &&
+                stateValue !== null
+              ) {
+                // Handle object state values (e.g. { playing: "idle" })
+                if ("lobby" in stateValue) status = "WAITING";
+                else if ("playing" in stateValue) status = "PLAYING";
+              }
 
-            // Detect game start logic moved to GAME_STARTED handler
+              // Detect game start logic moved to GAME_STARTED handler
 
-            const roleCounts =
-              ctx.roleCounts ??
-              getDefaultRoleCountsForPlayerCount(ctx.players?.length || 0);
+              const roleCounts =
+                ctx.roleCounts ??
+                getDefaultRoleCountsForPlayerCount(ctx.players?.length || 0);
 
-            const lobbyFromSnapshot = {
-              code: ctx.code || "",
-              players: ctx.players || [],
-              status: status as "WAITING" | "PLAYING",
-              assignments: ctx.assignments,
-              originalRoles: ctx.originalRoles,
-              roleDistributionMode: ctx.roleDistributionMode,
-              roleCounts,
-              roleCountsCustomized: ctx.roleCountsCustomized === true,
-              roleSelectionStatus: ctx.roleSelectionStatus,
-              conversionStatus: ctx.conversionStatus,
-              conversionCount: ctx.conversionCount,
-              feedTheKrakenCount: ctx.feedTheKrakenCount,
-              cabinSearchCount: ctx.cabinSearchCount,
-              convertedPlayerIds: ctx.convertedPlayerIds || [],
-              cabinSearchStatus: ctx.cabinSearchStatus,
-              captainCabinSearchStatus: ctx.captainCabinSearchStatus,
-              gunsStashStatus: ctx.gunsStashStatus,
-              isFloggingUsed: ctx.isFloggingUsed,
-              isGunsStashUsed: ctx.isGunsStashUsed,
-              isCultCabinSearchUsed: ctx.isCultCabinSearchUsed,
-              isOffWithTongueUsed: ctx.isOffWithTongueUsed,
-              floggingStatus: ctx.floggingStatus,
-              feedTheKrakenStatus: ctx.feedTheKrakenStatus,
-              offWithTongueStatus: ctx.offWithTongueStatus,
-              captainId: ctx.captainId,
-            };
+              const lobbyFromSnapshot = {
+                code: ctx.code || "",
+                players: ctx.players || [],
+                status: status as "WAITING" | "PLAYING",
+                assignments: ctx.assignments,
+                originalRoles: ctx.originalRoles,
+                roleDistributionMode: ctx.roleDistributionMode,
+                roleCounts,
+                roleCountsCustomized: ctx.roleCountsCustomized === true,
+                roleSelectionStatus: ctx.roleSelectionStatus,
+                conversionStatus: ctx.conversionStatus,
+                conversionCount: ctx.conversionCount,
+                feedTheKrakenCount: ctx.feedTheKrakenCount,
+                cabinSearchCount: ctx.cabinSearchCount,
+                convertedPlayerIds: ctx.convertedPlayerIds || [],
+                cabinSearchStatus: ctx.cabinSearchStatus,
+                captainCabinSearchStatus: ctx.captainCabinSearchStatus,
+                gunsStashStatus: ctx.gunsStashStatus,
+                isFloggingUsed: ctx.isFloggingUsed,
+                isGunsStashUsed: ctx.isGunsStashUsed,
+                isCultCabinSearchUsed: ctx.isCultCabinSearchUsed,
+                isOffWithTongueUsed: ctx.isOffWithTongueUsed,
+                floggingStatus: ctx.floggingStatus,
+                feedTheKrakenStatus: ctx.feedTheKrakenStatus,
+                offWithTongueStatus: ctx.offWithTongueStatus,
+                captainId: ctx.captainId,
+              };
 
-            // Detect if current player was kicked (lobby exists but player not in list)
-            const isStillInLobby = ctx.players?.some(
-              (p: { id: string }) => p.id === currentPlayerId,
-            );
-
-            // Only trigger kick detection if player was previously in the lobby
-            if (
-              wasInLobbyRef.current &&
-              ctx.code &&
-              ctx.players?.length > 0 &&
-              !isStillInLobby &&
-              status === "WAITING"
-            ) {
-              // Clear lobby state
-              localStorage.removeItem("kraken_lobby_code");
-              // Store kick message to show on home page
-              localStorage.setItem(
-                "kraken_kick_message",
-                currentT("errors.youWereKicked"),
+              // Detect if current player was kicked (lobby exists but player not in list)
+              const isStillInLobby = ctx.players?.some(
+                (p: { id: string }) => p.id === currentPlayerId,
               );
-              // Reset the flag
+
+              // Only trigger kick detection if player was previously in the lobby
+              if (
+                wasInLobbyRef.current &&
+                ctx.code &&
+                ctx.players?.length > 0 &&
+                !isStillInLobby &&
+                status === "WAITING"
+              ) {
+                // Clear lobby state
+                localStorage.removeItem("kraken_lobby_code");
+                // Store kick message to show on home page
+                localStorage.setItem(
+                  "kraken_kick_message",
+                  currentT("errors.youWereKicked"),
+                );
+                // Reset the flag
+                wasInLobbyRef.current = false;
+                // Preserve language in redirect by extracting from current pathname
+                const pathParts = window.location.pathname.split("/");
+                const currentLng =
+                  pathParts[1] === "fi" || pathParts[1] === "en"
+                    ? pathParts[1]
+                    : "en";
+                // Force navigate to home page (unmounts socket)
+                window.location.href = `/${currentLng}/`;
+                return; // Don't process further
+              }
+
+              // Track that player has joined the lobby
+              if (isStillInLobby) {
+                wasInLobbyRef.current = true;
+              }
+
+              setLobby(lobbyFromSnapshot);
+              if (status === "PLAYING" && ctx.assignments?.[currentPlayerId]) {
+                setMyRole(ctx.assignments[currentPlayerId]);
+              }
+            }
+
+            break;
+          case "GAME_STARTED":
+            setIsCabinSearchResultDismissed(false);
+            setIsConversionDismissed(false);
+            setIsCabinSearchDismissed(false);
+            setIsGunsStashDismissed(false);
+            setIsFloggingDismissed(false);
+            setIsFeedTheKrakenResultDismissed(false);
+            break;
+
+          case "ERROR": {
+            if (data.joinRejected) {
+              currentLobbyCodeRef.current = null;
+              setCurrentLobbyCode(null);
+              localStorage.removeItem("kraken_lobby_code");
+              setLobby(null);
+              setMyRole(null);
               wasInLobbyRef.current = false;
-              // Preserve language in redirect by extracting from current pathname
-              const pathParts = window.location.pathname.split("/");
-              const currentLng =
-                pathParts[1] === "fi" || pathParts[1] === "en"
-                  ? pathParts[1]
-                  : "en";
-              // Force navigate to home page (unmounts socket)
-              window.location.href = `/${currentLng}/`;
-              return; // Don't process further
             }
-
-            // Track that player has joined the lobby
-            if (isStillInLobby) {
-              wasInLobbyRef.current = true;
-            }
-
-            setLobby(lobbyFromSnapshot);
-            if (status === "PLAYING" && ctx.assignments?.[currentPlayerId]) {
-              setMyRole(ctx.assignments[currentPlayerId]);
-            }
+            setError(messageText(data.message, currentT));
+            break;
           }
 
-          break;
-        case "GAME_STARTED":
-          if (typeof window !== "undefined") {
-            localStorage.removeItem("kraken_cabin_search_dismissed");
-            localStorage.removeItem("kraken_conversion_dismissed");
-            localStorage.removeItem("kraken_guns_stash_dismissed");
-            localStorage.removeItem("kraken_flogging_dismissed");
-            localStorage.removeItem("kraken_feed_the_kraken_dismissed");
-          }
-          setIsCabinSearchResultDismissed(false);
-          setIsConversionDismissed(false);
-          setIsCabinSearchDismissed(false);
-          setIsGunsStashDismissed(false);
-          setIsFloggingDismissed(false);
-          setIsFeedTheKrakenResultDismissed(false);
-          break;
-
-        case "ERROR": {
-          if (data.joinRejected) {
-            currentLobbyCodeRef.current = null;
-            setCurrentLobbyCode(null);
-            localStorage.removeItem("kraken_lobby_code");
-            setLobby(null);
-            setMyRole(null);
-            wasInLobbyRef.current = false;
-          }
-          // Parse potential parameters: "key|param1:val1|param2:val2"
-          const [key, ...paramStrings] = data.message.split("|");
-          const params: Record<string, string> = {};
-          paramStrings.forEach((p: string) => {
-            const [k, v] = p.split(":");
-            if (k && v) params[k] = v;
-          });
-          setError(currentT(key, params));
-          break;
+          // Off with the Tongue messages
+          case "OFF_WITH_TONGUE_PROMPT":
+            // Now handled by state update
+            break;
+          case "OFF_WITH_TONGUE_RESULT":
+            // Handled by state update
+            break;
         }
-
-        // Off with the Tongue messages
-        case "OFF_WITH_TONGUE_PROMPT":
-          // Now handled by state update
-          break;
-        case "OFF_WITH_TONGUE_RESULT":
-          // Handled by state update
-          break;
+      } catch (error) {
+        console.error("Error parsing message:", error);
       }
-    } catch (error) {
-      console.error("Error parsing message:", error);
+    },
+    [
+      setIsCabinSearchResultDismissed,
+      setIsConversionDismissed,
+      setIsCabinSearchDismissed,
+      setIsGunsStashDismissed,
+      setIsFloggingDismissed,
+      setIsFeedTheKrakenResultDismissed,
+    ],
+  );
+
+  /** Creates or joins the lobby on a socket that has just opened. */
+  const greet = useCallback((opened: PartySocket) => {
+    if (!currentLobbyCodeRef.current) {
+      opened.close();
+      return;
     }
+    console.log("Socket connected, sending", pendingMessageTypeRef.current);
+    setConnectionStatus("connected");
+
+    // Send the appropriate message type (CREATE_LOBBY or JOIN_LOBBY)
+    opened.send(
+      JSON.stringify({
+        type: pendingMessageTypeRef.current,
+        playerId: myPlayerIdRef.current,
+        playerName: myNameRef.current || tRef.current("lobby.newSailor"),
+        playerPhoto: myPhotoRef.current,
+        secret: mySecretRef.current,
+      }),
+    );
+    // Reset to JOIN for subsequent reconnects
+    pendingMessageTypeRef.current = "JOIN_LOBBY";
   }, []);
 
   // --- usePartySocket Hook (handles auto-reconnect) ---
@@ -723,30 +685,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       typeof window !== "undefined" && window.location.protocol === "https:"
         ? "wss"
         : undefined,
-    room: currentLobbyCode || "__disconnected__",
-    startClosed: !currentLobbyCode,
+    room: room ?? "none",
+    startClosed: !room,
 
-    onOpen() {
-      if (!currentLobbyCodeRef.current) {
-        socket.close();
-        return;
-      }
-      console.log("Socket connected, sending", pendingMessageTypeRef.current);
-      setConnectionStatus("connected");
-
-      // Send the appropriate message type (CREATE_LOBBY or JOIN_LOBBY)
-      socket.send(
-        JSON.stringify({
-          type: pendingMessageTypeRef.current,
-          playerId: myPlayerIdRef.current,
-          playerName: myNameRef.current || tRef.current("lobby.newSailor"),
-          playerPhoto: myPhotoRef.current,
-          secret: mySecretRef.current,
-        }),
-      );
-      // Reset to JOIN for subsequent reconnects
-      pendingMessageTypeRef.current = "JOIN_LOBBY";
-    },
+    onOpen: () => greet(socket),
 
     onMessage: handleSocketMessage,
 
@@ -761,6 +703,25 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     },
   });
 
+  // usePartySocket listens to a new socket only after the next render. One
+  // that opened before that never calls onOpen, so it is greeted here.
+  useEffect(() => {
+    if (socket.readyState === WebSocket.OPEN) greet(socket);
+  }, [socket, greet]);
+
+  // A phone without a lobby closes its socket. usePartySocket connects to a
+  // new room by itself, but coming back to the same one changes no option.
+  const leftRoomRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!currentLobbyCode) {
+      leftRoomRef.current = room;
+      socket.close();
+    } else {
+      if (leftRoomRef.current === currentLobbyCode) socket.reconnect();
+      leftRoomRef.current = null;
+    }
+  }, [currentLobbyCode, room, socket]);
+
   // --- Actions ---
 
   // Dismiss all popup/result modals EXCEPT the specified one
@@ -773,14 +734,25 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     | "captainCabinSearch"
     | "feedTheKraken";
 
-  const dismissOtherModals = useCallback((exclude?: ModalType) => {
-    if (exclude !== "conversion") setIsConversionDismissed(true);
-    if (exclude !== "cabinSearch") setIsCabinSearchDismissed(true);
-    if (exclude !== "gunsStash") setIsGunsStashDismissed(true);
-    if (exclude !== "flogging") setIsFloggingDismissed(true);
-    if (exclude !== "captainCabinSearch") setIsCabinSearchResultDismissed(true);
-    if (exclude !== "feedTheKraken") setIsFeedTheKrakenResultDismissed(true);
-  }, []);
+  const dismissOtherModals = useCallback(
+    (exclude?: ModalType) => {
+      if (exclude !== "conversion") setIsConversionDismissed(true);
+      if (exclude !== "cabinSearch") setIsCabinSearchDismissed(true);
+      if (exclude !== "gunsStash") setIsGunsStashDismissed(true);
+      if (exclude !== "flogging") setIsFloggingDismissed(true);
+      if (exclude !== "captainCabinSearch")
+        setIsCabinSearchResultDismissed(true);
+      if (exclude !== "feedTheKraken") setIsFeedTheKrakenResultDismissed(true);
+    },
+    [
+      setIsConversionDismissed,
+      setIsCabinSearchDismissed,
+      setIsGunsStashDismissed,
+      setIsFloggingDismissed,
+      setIsCabinSearchResultDismissed,
+      setIsFeedTheKrakenResultDismissed,
+    ],
+  );
 
   const handlers = useGameHandlers({
     socket,
@@ -831,10 +803,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem("kraken_lobby_code");
     setConnectionStatus("disconnected");
     setLobby(null);
-    if (socket) {
-      socket.close();
-    }
-  }, [socket]);
+  }, []);
 
   const updateMyProfile = (name: string, photoUrl: string | null) => {
     setMyName(name);

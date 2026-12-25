@@ -29,63 +29,63 @@
  * decides whether a join during a voyage is a return or a newcomer. The
  * holders: which phones hold each seat, by the secret they joined with.
  *
- * For every message, every phone gets GAME_STARTED exactly when that
- * message started a voyage (party/index.ts: "For game start, also send
- * GAME_STARTED"; a Start that starts nothing sends none). For every join to
- * a room with no lobby, and every join during a voyage by a player who has
- * no seat, the joining phone alone gets errors.lobbyNotFound or
- * errors.voyageAlreadyStarted with joinRejected, and the roster stays as it
- * was. For every join to a seat that holds another secret, or with no
- * secret, the joining phone alone gets errors.seatTaken or
- * errors.seatSecretRequired with joinRejected, and the roster stays as it
- * was. For every Captain claim in a Cult Cabin Search by a player who lost
- * their tongue, that phone gets errors.silencedCannotClaimCaptain and the
- * game does not receive the claim (party/index.ts: "Players who have lost
- * their tongue cannot claim Captain"); no other message gets it. For every
- * declined flogging or tongue request, each phone that holds the asker's
- * seat, and no other, gets the decline. For every join, a failed write of
- * the seat secrets is logged, and the join still lands. For every created
- * lobby, its code is the room's name in capitals, whatever code the phone
- * sends (party/index.ts: "Inject room code for CREATE_LOBBY events").
- * For every accepted join, the joining phone is sent its own seat's view.
- * For every message the server cannot read, not JSON or not an object with
- * a text type, the sending phone alone gets Invalid message format, the
- * server logs it once, and the game stays as it was.
- * For every game state a phone is shown, the server has started saving that
- * state first. Cloudflare holds back what a Durable Object sends while a
- * save it started is running, and drops it when the save fails, so no phone
- * sees a move that a restart would lose.
- * For every phone that connects, it is sent exactly one message: the game
- * as a phone with no seat sees it, with no roles (party/index.ts: "Send
- * current state to the connecting client"). For every phone that connects,
- * the game stays as it was. Decision by Tuomas Ukkola (GitHub tuk-solita),
- * 2026-12-20: approved as stated.
- * Decisions by Tuomas Ukkola, GitHub tuk-solita, 2026-12-19.
+ * For every message, every phone gets GAME_STARTED exactly when that message
+ * started a voyage (party/index.ts: "For game start, also send GAME_STARTED";
+ * a Start that starts nothing sends none). For every join to a room with no
+ * lobby, and every join during a voyage by a player who has no seat, the
+ * joining phone alone gets errors.lobbyNotFound or errors.voyageAlreadyStarted
+ * with joinRejected, and the roster stays as it was. For every join to a seat
+ * that holds another secret or to a bot's seat (Decision by Tuomas Ukkola,
+ * GitHub toumas, 2026-12-24), or with no secret, the joining phone alone
+ * gets errors.seatTaken or errors.seatSecretRequired with joinRejected, and
+ * the roster stays as it was. For every Captain claim in a Cult Cabin Search
+ * by a player who lost their tongue, that phone gets
+ * errors.silencedCannotClaimCaptain and the game does not receive the claim
+ * (party/index.ts: "Players who have lost their tongue cannot claim Captain");
+ * no other message gets it. For every declined flogging or tongue request,
+ * each phone that holds the asker's seat, and no other, gets the decline. For
+ * every join, a failed write of the seat secrets is logged, and the join still
+ * lands. For every created lobby, its code is the room's name in capitals,
+ * whatever code the phone sends (party/index.ts: "Inject room code for
+ * CREATE_LOBBY events"). For every accepted join, the joining phone is sent
+ * its own seat's view. For every message the server cannot read, not JSON or
+ * not an object with a text type, the sending phone alone gets Invalid message
+ * format, the server logs it once, and the game stays as it was. For every
+ * game state a phone is shown, the server has started saving that state first.
+ * Cloudflare holds back what a Durable Object sends while a save it started is
+ * running, and drops it when the save fails, so no phone sees a move that a
+ * restart would lose. For every phone that connects, it is sent exactly one
+ * message: the game as a phone with no seat sees it, with no roles
+ * (party/index.ts: "Send current state to the connecting client"). For every
+ * phone that connects, the game stays as it was. Decision by Tuomas Ukkola
+ * (GitHub tuk-solita), 2026-12-20: approved as stated. Decisions by Tuomas
+ * Ukkola, GitHub tuk-solita, 2026-12-19.
  *
  * The model replays the gate, the room, the roster and the holders from the
  * messages. Histories send up to sixteen messages from eight phones, as text
- * or as binary, which the server reads as text. Phone n plays seat pn with
- * its own secret, and phone 7 is a second tab that joins as a seated
- * player. Other acts: a join to a seated player's seat with a wrong secret
- * or none, a player leaving, bots, Starts from anyone, Back to Lobby,
- * flogging and tongue requests that the target's phone answers yes or no
- * right after (it may hold no seat, so the request waits, or answer a
- * request already settled), calling a request off, Captain and Crew claims
- * each in a Cult Cabin Search of their own, server restarts, and messages
- * the server cannot read; seat storage may fail. After each message the
- * driver records which phones got GAME_STARTED, every join refusal,
- * decline, claim refusal and unreadable-message error each phone got,
- * every logged failure to store the seats or to read a message, the roles
- * in the latest view a joining phone got, how many game states a phone got
- * before the server started saving them, and the roster, code and Cult
- * claims a newly connecting phone is shown, how many messages it got, the
- * roles they show, and whether its connecting changed the game.
+ * or as binary, which the server reads as text. Phone n plays seat pn with its
+ * own secret, and phone 7 is a second tab that joins as a seated player. Other
+ * acts: a join to a seated player's seat with a wrong secret or none, a join
+ * as the first bot, a player leaving, bots, Starts from anyone, Back to Lobby,
+ * flogging and tongue requests that the target's phone answers yes or no right
+ * after (it may hold no seat, so the request waits, or answer a request
+ * already settled), calling a request off, Captain and Crew claims each in a
+ * Cult Cabin Search of their own, server restarts, and messages the server
+ * cannot read; seat storage may fail. After each message the driver records
+ * which phones got GAME_STARTED, every join refusal, decline, claim refusal
+ * and unreadable-message error each phone got, every logged failure to store
+ * the seats or to read a message, the roles in the latest view a joining phone
+ * got, how many game states a phone got before the server started saving them,
+ * and the roster, code and Cult claims a newly connecting phone is shown, how
+ * many messages it got, the roles they show, and whether its connecting
+ * changed the game.
  *
  * Limits: the role counts stay the table's and the deal automatic, so the
  * gate is the host and five seats; the deal oracle owns the rest of it.
  * Only flogging and tongue requests are made. A view is told apart by the
  * roles it shows; no ritual runs that would show more. A message of an
- * unknown type is readable: the game ignores it.
+ * unknown type is readable: the game ignores it, and one named after
+ * XState's own events never reaches it.
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -124,6 +124,10 @@ const DENIED = {
 const LOBBY_REFUSALS = ["errors.lobbyNotFound", "errors.voyageAlreadyStarted"];
 const SEAT_REFUSALS = ["errors.seatTaken", "errors.seatSecretRequired"];
 
+// Messages the server can read that are not a phone's to send: one the game
+// does not know, and two of XState's own, which would stop the game for good.
+const IGNORED = ['{"type":"NOPE"}', '{"type":"xstate.stop"}', '{"type":"*"}'];
+
 // --- Histories --------------------------------------------------------------
 
 const phone = fc.integer({ min: 0, max: 6 });
@@ -148,11 +152,9 @@ const act = fc.oneof(
     seat: phone,
     secret: fc.constantFrom("bad", "none"),
   }),
-  fc.record({
-    k: fc.constant("leave" as const),
-    phone: fc.integer({ min: 1, max: 6 }),
-  }),
+  fc.record({ k: fc.constant("leave" as const), phone }),
   fc.record({ k: fc.constant("bot" as const) }),
+  fc.record({ k: fc.constant("possess" as const), phone }),
   fc.record({ k: fc.constant("back" as const), phone: anyPhone }),
   {
     weight: 3,
@@ -185,7 +187,7 @@ const act = fc.oneof(
       "7",
       '{"type":5}',
       '{"type":"START_GAME"}',
-      '{"type":"NOPE"}',
+      ...IGNORED,
     ),
   }),
 );
@@ -321,6 +323,30 @@ const cases = {
       { k: "garbage", phone: 0, text: '{"type":"NOPE"}' },
     ],
   },
+  // A player forges XState's own events: the voyage goes on for everyone.
+  forged: {
+    ...plain,
+    acts: [
+      ...voyage,
+      ...IGNORED.map((text): Act => ({ k: "garbage", phone: 2, text })),
+      { k: "ask", kind: "flog", phone: 1, target: 3, yes: false },
+      { k: "back", phone: 0 },
+      { k: "leave", phone: 4 },
+    ],
+  },
+  // A phone joins as the bot, in the lobby and during the voyage.
+  possessed: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(3),
+      { k: "bot" },
+      { k: "possess", phone: 5 },
+      start(0),
+      { k: "possess", phone: 5 },
+      { k: "ask", kind: "flog", phone: 5, target: 1, yes: true },
+    ],
+  },
   // After a restart, a seat still takes only its first secret.
   reboot: {
     ...plain,
@@ -330,6 +356,19 @@ const cases = {
       { k: "restart" },
       { k: "steal", phone: 3, seat: 1, secret: "bad" },
       { k: "join", phone: 1 },
+    ],
+  },
+  // Seat 1's phone is still gone when the host leaves, so seat 2 may start.
+  handedOver: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(5),
+      { k: "restart" },
+      { k: "join", phone: 0 },
+      { k: "join", phone: 2 },
+      { k: "leave", phone: 0 },
+      { k: "start", phone: 2 },
     ],
   },
   // The secrets were never stored, so the restarted seat takes the first
@@ -406,7 +445,10 @@ function model(h: History) {
   // The claims of the latest Cult Cabin Search, which every phone sees.
   let shown: Record<string, string> = {};
   const reach = new Set<State>();
-  const host = () => roster[0];
+  // The creator hosts. When the host leaves, the next human seat some phone
+  // holds hosts, around the table; with none held, the next seat (the host
+  // oracle's law).
+  let host = "";
   const idle = () => phase === "playing" && waiting === undefined;
   for (const raw of actsOf(h)) {
     // A Start the phone types by hand is a Start.
@@ -472,6 +514,7 @@ function model(h: History) {
           phase = "lobby";
           code = h.room.toUpperCase();
           enter(seatOf(0), "secret-0");
+          host = seatOf(0);
         }
         break;
       case "join": {
@@ -494,22 +537,40 @@ function model(h: History) {
       case "steal":
         if (sent) enter(seatOf(a.seat), a.secret === "bad" ? "bad" : undefined);
         break;
+      case "possess":
+        // No phone takes the first bot's seat, whether or not it sits.
+        if (phase === "empty")
+          step.refused.push([from, "errors.lobbyNotFound"]);
+        else if (phase === "playing" && !roster.includes("bot-1"))
+          step.refused.push([from, "errors.voyageAlreadyStarted"]);
+        else {
+          step.seat.push([from, "errors.seatTaken"]);
+          if (roster.includes("bot-1")) reach.add("possessed");
+        }
+        break;
       case "leave":
         // A player may leave the lobby, or the voyage between actions.
         if (seated && (phase === "lobby" || idle())) {
-          roster.splice(roster.indexOf(mine), 1);
+          const at = roster.indexOf(mine);
+          roster.splice(at, 1);
+          if (mine === host) {
+            const next = [...roster.slice(at), ...roster.slice(0, at)];
+            const held = [...holder.values()];
+            host = next.find((seat) => held.includes(seat)) ?? next[0];
+            if (host !== next[0]) reach.add("handedOver");
+          }
           if (roster.length === 0) phase = "empty";
         }
         break;
       case "bot":
-        if (phase === "lobby" && seated && mine === host())
+        if (phase === "lobby" && seated && mine === host)
           roster.push(`bot-${++bots}`);
         break;
       case "start":
         if (
           phase === "lobby" &&
           seated &&
-          mine === host() &&
+          mine === host &&
           roster.length >= 5
         ) {
           phase = "playing";
@@ -518,12 +579,12 @@ function model(h: History) {
           reach.add("started");
         } else if (seated) {
           reach.add(
-            phase === "lobby" && mine === host() ? "fewSeats" : "refusedStart",
+            phase === "lobby" && mine === host ? "fewSeats" : "refusedStart",
           );
         }
         break;
       case "back":
-        if (idle() && seated && mine === host()) {
+        if (idle() && seated && mine === host) {
           phase = "lobby";
           shown = {};
           used.clear();
@@ -564,7 +625,7 @@ function model(h: History) {
         break;
       }
       case "cancel":
-        if (waiting && seated && (mine === waiting.asker || mine === host()))
+        if (waiting && seated && (mine === waiting.asker || mine === host))
           waiting = undefined;
         break;
       case "claim": {
@@ -587,7 +648,10 @@ function model(h: History) {
         open.clear();
         break;
       case "garbage":
-        if (raw.k === "garbage" && raw.text !== '{"type":"NOPE"}') {
+        if (raw.k === "garbage" && IGNORED.includes(raw.text)) {
+          if (raw.text !== IGNORED[0] && phase === "playing" && seated)
+            reach.add("forged");
+        } else {
           step.invalid.push([from, INVALID]);
           step.broken = 1;
           reach.add("unreadable");
@@ -766,6 +830,15 @@ async function driver(h: History, observe: Observe) {
           if (await seated(a.seat))
             await join(a.phone, a.seat, a.secret === "bad" ? "bad" : undefined);
           break;
+        case "possess":
+          await send(a.phone, {
+            type: "JOIN_LOBBY",
+            playerId: "bot-1",
+            playerName: "Bot 1",
+            playerPhoto: null,
+            secret: `secret-${a.phone}`,
+          });
+          break;
         case "leave":
           await send(a.phone, { type: "LEAVE_LOBBY" });
           break;
@@ -866,7 +939,7 @@ async function driver(h: History, observe: Observe) {
           ? 0
           : a.k === "tab"
             ? TAB
-            : a.k === "join" || a.k === "steal"
+            : a.k === "join" || a.k === "steal" || a.k === "possess"
               ? a.phone
               : undefined;
       const heard = joiner === undefined ? [] : (inbox.get(joiner) ?? []);
@@ -925,8 +998,8 @@ const laws: [string, Field[], string, string, State, unknown][] = [
   [
     "server-seat",
     ["seat", "roster"],
-    "For every join to a seat that holds another secret, or with no secret, the joining phone alone gets errors.seatTaken or errors.seatSecretRequired with joinRejected, and the roster stays as it was.",
-    `party/identity.ts, admit; party/oracles/identity.oracle.test.ts, identity-join. ${decision}the phone is told why it was turned away.`,
+    "For every join to a seat that holds another secret, to a bot's seat, or with no secret, the joining phone alone gets errors.seatTaken or errors.seatSecretRequired with joinRejected, and the roster stays as it was.",
+    `party/identity.ts, admit; party/oracles/identity.oracle.test.ts, identity-join. ${decision}the phone is told why it was turned away. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: no phone holds a bot's seat.`,
     "seatTaken",
     [],
   ],

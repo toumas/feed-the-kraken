@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { completeIdentifyPage, withRoleRevealed } from "./helpers";
+import { type BrowserContext, expect, type Page, test } from "./test";
 
 const evidenceDirectory =
   process.env.KRAKEN_EVIDENCE_DIR ?? "/private/tmp/kraken-eleven-evidence";

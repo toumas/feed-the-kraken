@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage, withRoleRevealed } from "./helpers";
+import { expect, test } from "./test";
 
 test.describe("Captain Cabin Search Flow (Consecutive)", () => {
   test("Two different players perform Cabin Search sequentially", async ({

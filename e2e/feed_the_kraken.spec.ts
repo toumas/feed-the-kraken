@@ -1,9 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
 import {
   checkRoleVisible,
   completeIdentifyPage,
   identifyRole,
 } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test("Feed the Kraken Flow: Host feeds Player 1", async ({ browser }) => {
   // 1. Host creates lobby

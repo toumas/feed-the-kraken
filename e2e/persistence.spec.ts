@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("Profile persistence across reloads", async ({ page }) => {
   // 1. Navigate to home

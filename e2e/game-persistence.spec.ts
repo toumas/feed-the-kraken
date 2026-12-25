@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage, withRoleRevealed } from "./helpers";
+import { expect, test } from "./test";
 
 test("Game persistence across reloads", async ({ page }) => {
   // 1. Host creates a lobby

@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 test("Navigation Protection: Prompt on Refresh", async ({ page }) => {
   // 1. Setup user

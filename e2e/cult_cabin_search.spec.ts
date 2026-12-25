@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 test.describe("Cult Cabin Search Flow", () => {
   test.setTimeout(120000); // Longer timeout for 4 players and cabin search

@@ -442,6 +442,7 @@ for (const [law, statement, authority] of [
   oracleProperty<History, Walked[]>({
     id: name,
     owns: [
+      "party/machine/gameMachine.ts#gameMachine",
       "party/machine/gameMachine.ts#canAsk",
       "party/machine/gameMachine.ts#askCabinSearch",
       "party/machine/gameMachine.ts#completeCabinSearch",

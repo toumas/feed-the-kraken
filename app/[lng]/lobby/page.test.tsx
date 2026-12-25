@@ -15,7 +15,8 @@ vi.mock("next/navigation", () => ({
 // Mock i18n
 vi.mock("../../i18n/client", () => ({
   useT: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: { name?: string }) =>
+      params?.name ? `${key}(${params.name})` : key,
   }),
 }));
 
@@ -96,6 +97,20 @@ describe("LobbyPage", () => {
       expect(mockLeaveLobby).toHaveBeenCalled();
       expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
     });
+  });
+
+  it("says who cancelled the role selection, by their full name", () => {
+    mockLobby = {
+      status: "WAITING",
+      roleSelectionStatus: {
+        state: "CANCELLED",
+        cancellationReason: "actions.cancelledByPlayer|name:Cap: Joe",
+      },
+    };
+    render(<LobbyPage />);
+    expect(screen.getByTestId("inline-error")).toHaveTextContent(
+      "actions.cancelledByPlayer(Cap: Joe)",
+    );
   });
 
   describe("Game Started Redirect", () => {

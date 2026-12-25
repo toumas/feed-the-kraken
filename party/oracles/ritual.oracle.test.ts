@@ -447,10 +447,8 @@ function driver(
 
 // --- Histories by hand ------------------------------------------------------
 
-const all = (kind: Kind, but?: number) =>
-  Array.from({ length: SEATS }, (_, who) => ({ who, kind })).filter(
-    ({ who }) => who !== but,
-  );
+const all = (kind: Kind) =>
+  Array.from({ length: SEATS }, (_, who) => ({ who, kind }));
 const ritual = (answers: Step[] = [], starter = 1): Step[] => [
   { who: starter, kind: "start" },
   ...all("yes"),
@@ -495,7 +493,16 @@ const cases: Record<string, History> = {
     { who: 0, kind: "start" },
   ]),
   // Everyone answered but the Cult Leader, as the phones do.
-  "leader silent": game(ritual(all("right", 2)), 2),
+  "leader silent": game(
+    ritual([
+      { who: 0, kind: "right" },
+      { who: 1, kind: "wrong" },
+      { who: 3, kind: "right" },
+      { who: 4, kind: "junk" },
+      { who: 5, kind: "right" },
+    ]),
+    2,
+  ),
   "leader gone": game(
     [
       { who: 2, kind: "deny" },

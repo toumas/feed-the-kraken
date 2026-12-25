@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 test("Team Composition component appears in game", async ({ page }) => {
   await page.addInitScript(() => {

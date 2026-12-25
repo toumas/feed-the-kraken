@@ -1,3 +1,4 @@
+import { isBot } from "./machine/constants";
 import type { GameEvent } from "./machine/types";
 
 /** Which seat each connection holds, and the secret that claims each seat. */
@@ -11,8 +12,14 @@ export type Admission =
   | { kind: "reject"; error: string }
   | { kind: "drop" };
 
-// Only the server reports a connection going; a return is a JOIN_LOBBY.
-const SERVER_ONLY = new Set(["PLAYER_DISCONNECTED", "RESUME_QUIZ"]);
+/**
+ * What no phone may send. Only the server reports a connection going (a
+ * return is a JOIN_LOBBY) and resumes a quiz. XState's own events would stop
+ * the game for everyone or end a quiz early, and it throws on the wildcard.
+ */
+const isServerOnly = (type: string) =>
+  ["PLAYER_DISCONNECTED", "RESUME_QUIZ", "*"].includes(type) ||
+  type.startsWith("xstate.");
 
 export function createIdentity(secrets: Record<string, string> = {}): Identity {
   return { seats: new Map(), secrets: new Map(Object.entries(secrets)) };
@@ -24,7 +31,7 @@ export function createIdentity(secrets: Record<string, string> = {}): Identity {
  * secret binds the connection to a seat, and that seat is the sender of
  * everything the connection sends afterwards. A join that moves the
  * connection off another seat names that seat in offline when no other tab
- * holds it.
+ * holds it. No secret opens a bot's seat.
  */
 export function admit(
   identity: Identity,
@@ -34,15 +41,14 @@ export function admit(
   if (typeof message !== "object" || message === null) return { kind: "drop" };
   const { secret, ...fields } = message as Record<string, unknown>;
   const type = fields.type;
-  if (typeof type !== "string" || SERVER_ONLY.has(type))
-    return { kind: "drop" };
+  if (typeof type !== "string" || isServerOnly(type)) return { kind: "drop" };
 
   if (type === "CREATE_LOBBY" || type === "JOIN_LOBBY") {
     const seat = fields.playerId;
     if (typeof seat !== "string" || typeof secret !== "string" || !secret)
       return { kind: "reject", error: "errors.seatSecretRequired" };
     const known = identity.secrets.get(seat);
-    if (known !== undefined && known !== secret)
+    if (isBot(seat) || (known !== undefined && known !== secret))
       return { kind: "reject", error: "errors.seatTaken" };
     identity.secrets.set(seat, secret);
     // A tab that joins as another seat leaves the one it held.

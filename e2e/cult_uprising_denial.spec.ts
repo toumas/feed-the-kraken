@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
 import { completeIdentifyPage, identifyRole } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test.describe("Cult Uprising Denial - Parallel E2E", () => {
   test.setTimeout(300000); // 5 minutes timeout

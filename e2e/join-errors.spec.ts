@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
 import { completeIdentifyPage } from "./helpers";
+import { expect, test } from "./test";
 
 const evidenceDirectory =
   process.env.KRAKEN_EVIDENCE_DIR ?? "/private/tmp/kraken-admission-evidence";

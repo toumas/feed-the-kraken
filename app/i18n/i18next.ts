@@ -18,6 +18,8 @@ i18next
     fallbackNS: defaultNS,
     defaultNS,
     initAsync: false,
+    // React escapes what it draws; escaping here too would show O&#39;Brien.
+    interpolation: { escapeValue: false },
     detection: {
       order: ["path", "htmlTag", "cookie", "navigator"],
     },

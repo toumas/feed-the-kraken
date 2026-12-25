@@ -455,6 +455,7 @@ for (const [law, at, statement, authority, history] of laws) {
   oracleProperty<History, [string, unknown][], Plan>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#gameMachine",
       "party/machine/gameMachine.ts#answerCabinQuiz",
       "party/machine/gameMachine.ts#finishCabinSearch",
       "party/machine/gameMachine.ts#scoreQuiz",
@@ -498,6 +499,7 @@ for (const [law, at, statement, authority, history] of laws) {
 oracleProperty<History, [string, unknown][], Plan>({
   id: "search-error",
   owns: [
+    "party/machine/gameMachine.ts#gameMachine",
     "party/machine/gameMachine.ts#answerCabinQuiz",
     "party/machine/gameMachine.ts#finishCabinSearch",
     "party/machine/gameMachine.ts#scoreQuiz",
