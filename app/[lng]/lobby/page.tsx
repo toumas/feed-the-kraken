@@ -10,6 +10,7 @@ import { useGame } from "../../context/GameContext";
 import { useLocalizedRouter } from "../../hooks/useLocalizedRouter";
 import { useT } from "../../i18n/client";
 import { anonymizeGameState } from "../../utils/anonymize-game-state";
+import { messageText } from "../../utils/message-text";
 
 export default function LobbyPage() {
   const router = useLocalizedRouter();
@@ -129,7 +130,7 @@ export default function LobbyPage() {
         {cancellationMessage && (
           <div className="mb-4">
             <InlineError
-              message={cancellationMessage}
+              message={messageText(cancellationMessage, t)}
               onDismiss={() => setCancellationMessage(null)}
             />
           </div>

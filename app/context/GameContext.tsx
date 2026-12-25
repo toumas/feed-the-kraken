@@ -21,6 +21,7 @@ import {
   type RoleCounts,
 } from "../types";
 import type { AnonymizedGameState } from "../utils/anonymize-game-state";
+import { messageText } from "../utils/message-text";
 import { rehydrateGameState } from "../utils/rehydrate-game-state";
 import {
   getDefaultRoleCountsForPlayerCount,
@@ -690,14 +691,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             setMyRole(null);
             wasInLobbyRef.current = false;
           }
-          // Parse potential parameters: "key|param1:val1|param2:val2"
-          const [key, ...paramStrings] = data.message.split("|");
-          const params: Record<string, string> = {};
-          paramStrings.forEach((p: string) => {
-            const [k, v] = p.split(":");
-            if (k && v) params[k] = v;
-          });
-          setError(currentT(key, params));
+          setError(messageText(data.message, currentT));
           break;
         }
 
