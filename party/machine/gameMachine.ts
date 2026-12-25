@@ -815,7 +815,8 @@ function startGunsDistribution(
 
 /**
  * Saves an allocation only from the Cult Leader, in whole counts of zero or
- * more, at most three in total, to seats still in the game.
+ * more, at most three in total, to seats still in the game. It comes from a
+ * phone as it was sent, so it may be missing or no map of counts at all.
  */
 function submitGunsDistribution(
   { players }: GameContext,
@@ -826,9 +827,13 @@ function submitGunsDistribution(
 ): GunsStashStatus {
   const inGame = (id: string) =>
     players.some((p) => p.id === id && !p.isEliminated);
+  if (
+    assignments[playerId] !== "CULT_LEADER" ||
+    distribution?.constructor !== Object
+  )
+    return status;
   const counts = Object.entries(distribution);
   const legal =
-    assignments[playerId] === "CULT_LEADER" &&
     counts.every(([id, n]) => inGame(id) && Number.isInteger(n) && n >= 0) &&
     counts.reduce((sum, [, n]) => sum + n, 0) <= 3;
   return legal ? { ...status, distribution } : status;

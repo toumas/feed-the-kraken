@@ -61,7 +61,8 @@
  * The model reads only the plan: six seats on a manual deal with the Cult
  * Leader on any seat, up to two seats eliminated before the stash, Ready
  * taps from any seat, allocations from any seat with counts from -1 to 3,
- * a fraction, an eliminated seat and a seat that does not exist, right and
+ * a fraction, an eliminated seat and a seat that does not exist, messages
+ * whose allocation is missing or is no map of seats to counts, right and
  * wrong answers, a player who drops out during the Ready check and may come
  * back, and a cancel in either phase. Math.random follows draws in
  * the history, so the questions and the top-up vary; the top-up is checked
@@ -101,8 +102,13 @@ const deck: Role[] = [
 ];
 const counts = [-1, 0, 1, 2, 3, 1.5] as const;
 
+// What a phone may send that is no allocation: not a map from seats to
+// counts. The first is a message without its distribution.
+const MANGLED: unknown[] = [undefined, null, 5, true, "p0", []];
+
 type Move =
   | { kind: "allocate"; seat: number; guns: Array<[number, number]> }
+  | { kind: "mangled"; seat: number; value: number }
   | { kind: "answer"; seat: number; right: boolean };
 type History = {
   leader: number;
@@ -138,6 +144,11 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
           ),
           { maxLength: 3 },
         ),
+      }),
+      fc.record({
+        kind: fc.constant("mangled" as const),
+        seat,
+        value: fc.integer({ min: 0, max: MANGLED.length - 1 }),
       }),
       fc.record({
         kind: fc.constant("answer" as const),
@@ -324,7 +335,8 @@ function predict(h: History): Expected {
         );
       if (legal) saved = d;
       e.saved.push(saved);
-    } else if (active.includes(id(m.seat))) answers.set(id(m.seat), m.right);
+    } else if (m.kind === "mangled") e.saved.push(saved);
+    else if (active.includes(id(m.seat))) answers.set(id(m.seat), m.right);
     views(null);
   }
   // Once the allocation has begun, a cancel changes nothing.
@@ -414,6 +426,14 @@ const cases: Record<string, History> = {
   ghost: { ...base, moves: [by(2, [[SEATS, 2]])] },
   eliminatedTarget: { ...base, out: [5], moves: [by(2, [[5, 3]])] },
   leaderOut: { ...base, out: [2], moves: [by(2, [[0, 3]])] },
+  // Each leaves the saved allocation, and the stash still runs to its end.
+  mangled: {
+    ...base,
+    moves: [
+      by(2, [[4, 2]]),
+      ...MANGLED.map((_, value): Move => ({ kind: "mangled", seat: 2, value })),
+    ],
+  },
   rightAnswer: {
     ...base,
     moves: [
@@ -484,6 +504,10 @@ function reached(h: History) {
       if (said.has(p) && said.get(p) !== m.right) r.add("changedAnswer");
       if (m.right && active.includes(p)) r.add("rightAnswer");
       said.set(p, m.right);
+      continue;
+    }
+    if (m.kind === "mangled") {
+      if (id(m.seat) === leader) r.add("mangled");
       continue;
     }
     const d = allocation(m.guns);
@@ -667,11 +691,13 @@ function play(
         }
         for (const m of h.moves) {
           const playerId = id(m.seat);
-          if (m.kind === "allocate") {
+          if (m.kind !== "answer") {
             actor.send({
               type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
               playerId,
-              distribution: allocation(m.guns),
+              distribution: (m.kind === "allocate"
+                ? allocation(m.guns)
+                : MANGLED[m.value]) as Record<string, number>,
             });
             observe("saved", stash()?.distribution);
           } else {
