@@ -9,7 +9,7 @@
  * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION", playerId: sailor, distribution: { p1: 1 } }) // → saved allocation unchanged
  * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION", playerId: leader, distribution: { p1: 5 } }) // → saved allocation unchanged
  * clock.increment(31_000) // → exactly 3 guns, the Cult Leader's kept, all to seats still in the game
- * // → no guns when the Cult Leader was eliminated
+ * // → no guns when the Cult Leader was eliminated or left
  * actor.send({ type: "SUBMIT_CULT_GUNS_STASH_ACTION", playerId: p, answer: rightOption }) // → p marked correct
  * actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: "p3" }) // → during the Ready check: every phone told p3 cancelled
  * actor.send({ type: "CANCEL_CULT_GUNS_STASH", playerId: "p3" }) // → during the allocation: nothing changes
@@ -27,36 +27,37 @@
  * allocation changes only on a legal allocation from the Cult Leader. When
  * the timer ends, the saved allocation is kept and topped up to three.
  *
- * For every seat and every moment, that seat's view of the stash holds its
- * own quiz question, answer and result and no other seat's; the rest of the
- * stash is the same for every seat (party/visibility.ts: a role appears in a
- * view only when the rules let that player know it). For every stash, an
- * allocation is saved only when the Cult Leader, still in the game, sends
- * whole counts of at least zero, at most three in total, to seats still in
- * the game; anything else leaves the saved one ("Distribute 3 guns total.",
- * and only the Cult Leader's screen offers it). When the timer ends with the Cult Leader in
- * the game, exactly three guns go out, each saved gun where it was saved and
- * the rest to any seats still in the game; with the Cult Leader eliminated,
- * nobody gets a gun (cult_guns_stash.test.ts:323, gameMachine's stated
- * requirement). The result marks correct exactly the seats whose last answer
- * is the right option of their own question (the results screen's card);
- * an eliminated player's answer is never kept (Decision by Tuomas Ukkola,
- * GitHub tuk-solita, 2026-12-18: nothing an eliminated player sends changes
- * the game).
- * The allocation starts as soon as every seat still in the game is ready,
- * online or not, and not before: an offline player holds it until they come
- * back and tap Ready (Decision by Tuomas Ukkola, GitHub tuk-solita,
- * 2026-12-18: every ready check waits for offline players), and a completed
- * stash cannot start again until Back to Lobby, while a cancelled one can
- * (cult_guns_stash.test.ts:445). Any player can cancel during the Ready
- * check; once the allocation has begun, a cancel changes nothing and the
- * stash runs to its end (Decision by Tuomas Ukkola, GitHub tuk-solita,
- * 2026-12-18: only the ready check can be cancelled; the screens offer
- * Cancel only there). A cancel from an eliminated player never changes
- * anything (Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-18: an
- * eliminated player is out of the game). Every phone's countdown ends 30 seconds after the
- * allocation begins, and after a cancel every phone is told who cancelled
- * (types.ts endTime, the cancel dialog).
+ * For every seat and every moment, that seat's view of the stash holds its own
+ * quiz question, answer and result and no other seat's; the rest of the stash
+ * is the same for every seat (party/visibility.ts: a role appears in a view
+ * only when the rules let that player know it). For every stash, an allocation
+ * is saved only when the Cult Leader, still in the game, sends whole counts of
+ * at least zero, at most three in total, to seats still in the game; anything
+ * else leaves the saved one ("Distribute 3 guns total.", and only the Cult
+ * Leader's screen offers it). When the timer ends with the Cult Leader in the
+ * game, exactly three guns go out, each saved gun where it was saved and the
+ * rest to any seats still in the game; with the Cult Leader eliminated or gone
+ * from the voyage, nobody gets a gun (cult_guns_stash.test.ts:323,
+ * gameMachine's stated requirement; Decision by Tuomas Ukkola, GitHub
+ * toumas, 2026-12-24: a leader who left counts as an eliminated one). The
+ * result marks correct exactly the seats whose last answer is the right option
+ * of their own question (the results screen's card); an eliminated player's
+ * answer is never kept (Decision by Tuomas Ukkola, GitHub tuk-solita,
+ * 2026-12-18: nothing an eliminated player sends changes the game). The
+ * allocation starts as soon as every seat still in the game is ready, online
+ * or not, and not before: an offline player holds it until they come back and
+ * tap Ready (Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-18: every
+ * ready check waits for offline players), and a completed stash cannot start
+ * again until Back to Lobby, while a cancelled one can
+ * (cult_guns_stash.test.ts:445). Any player can cancel during the Ready check;
+ * once the allocation has begun, a cancel changes nothing and the stash runs
+ * to its end (Decision by Tuomas Ukkola, GitHub tuk-solita, 2026-12-18: only
+ * the ready check can be cancelled; the screens offer Cancel only there). A
+ * cancel from an eliminated player never changes anything (Decision by Tuomas
+ * Ukkola, GitHub tuk-solita, 2026-12-18: an eliminated player is out of the
+ * game). Every phone's countdown ends 30 seconds after the allocation begins,
+ * and after a cancel every phone is told who cancelled (types.ts endTime, the
+ * cancel dialog).
  *
  * The model reads only the plan: six seats on a manual deal with the Cult
  * Leader on any seat, up to two seats eliminated before the stash, Ready
@@ -113,6 +114,8 @@ type Move =
 type History = {
   leader: number;
   out: number[];
+  // An eliminated Cult Leader left the voyage instead.
+  left: boolean;
   starter: number;
   readies: number[];
   fill: boolean;
@@ -128,6 +131,7 @@ const seat = fc.integer({ min: 0, max: SEATS - 1 });
 const arbitrary: fc.Arbitrary<History> = fc.record({
   leader: seat,
   out: fc.uniqueArray(seat, { maxLength: 2 }),
+  left: fc.boolean(),
   starter: seat,
   readies: fc.array(seat, { maxLength: 8 }),
   fill: fc.boolean(),
@@ -195,6 +199,8 @@ function plan(h: History) {
   return {
     leader,
     leaderOut: h.out.includes(h.leader),
+    // Back to Lobby deals the six roles again, so then nobody has left.
+    left: h.left && h.out.includes(h.leader) && !h.lobby,
     active,
     starter,
     gone: gone && { by: id(gone.seat), returns: gone.returns },
@@ -376,6 +382,7 @@ function broken(
 const base: History = {
   leader: 2,
   out: [],
+  left: false,
   starter: 0,
   readies: [],
   fill: true,
@@ -426,6 +433,12 @@ const cases: Record<string, History> = {
   ghost: { ...base, moves: [by(2, [[SEATS, 2]])] },
   eliminatedTarget: { ...base, out: [5], moves: [by(2, [[5, 3]])] },
   leaderOut: { ...base, out: [2], moves: [by(2, [[0, 3]])] },
+  leaderLeft: {
+    ...base,
+    out: [2],
+    left: true,
+    moves: [by(2, [[0, 3]])],
+  },
   // Each leaves the saved allocation, and the stash still runs to its end.
   mangled: {
     ...base,
@@ -480,7 +493,7 @@ const cases: Record<string, History> = {
 };
 
 function reached(h: History) {
-  const { leader, leaderOut, active, cancel } = plan(h);
+  const { leader, leaderOut, left, active, cancel } = plan(h);
   const r = new Set<string>();
   const e = predict(h);
   const started = e.phase.some(([state]) => state === "DISTRIBUTION");
@@ -494,7 +507,7 @@ function reached(h: History) {
   if (!started) return r;
   if (cancel) r.add("cancelAllocation");
   r.add(h.lobby ? "lobby" : "again");
-  if (leaderOut) r.add("leaderOut");
+  if (leaderOut) r.add(left ? "leaderLeft" : "leaderOut");
   const last = e.result[0]?.saved ?? {};
   if (!leaderOut && total(last) < 3) r.add("partial");
   const said = new Map<string, boolean>();
@@ -544,7 +557,7 @@ function play(
   h: History,
   observe: (checkpoint: string, value: unknown) => void,
 ) {
-  const { active, starter, gone, online, cancel } = plan(h);
+  const { active, starter, left, gone, online, cancel } = plan(h);
   // The wall clock moves a millisecond on every read, so a countdown that
   // reads the clock twice is caught on every run, not by chance.
   let tick = 1_766_000_000_000;
@@ -569,7 +582,10 @@ function play(
           () => h.draws[draw++ % h.draws.length] / 100,
         );
         for (const s of h.out)
-          actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(s) });
+          actor.send({
+            type: left && s === h.leader ? "LEAVE_LOBBY" : "DENIAL_OF_COMMAND",
+            playerId: id(s),
+          });
         const stash = () => actor.getSnapshot().context.gunsStashStatus;
         const phase = () => {
           const snap = actor.getSnapshot();
@@ -754,8 +770,9 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "result",
-    "For every guns stash whose timer ends with the Cult Leader in the game, exactly 3 guns are given, every saved gun where it was saved and the rest to seats still in the game; with the Cult Leader eliminated, nobody gets a gun.",
-    'party/cult_guns_stash.test.ts:323 "should have exactly 3 guns distributed after completion"; gameMachine.ts completeGunsStash: "Requirement: If Cult Leader is eliminated, no guns are distributed."',
+    "For every guns stash whose timer ends with the Cult Leader in the game, exactly 3 guns are given, every saved gun where it was saved and the rest to seats still in the game; with the Cult Leader eliminated or gone from the voyage, nobody gets a gun.",
+    "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: a Cult Leader who left the voyage counts as an eliminated one. " +
+      'party/cult_guns_stash.test.ts:323 "should have exactly 3 guns distributed after completion"; gameMachine.ts completeGunsStash: "Requirement: If Cult Leader is eliminated, no guns are distributed."',
     "partial",
     { p3: 5 },
   ],
@@ -801,7 +818,7 @@ for (const [field, statement, authority, constructed, wrong] of [
       statement,
       authority,
       limits:
-        "Six seats on a manual deal, at most two eliminated before the stash, at most one seat going offline during the Ready check and none once the allocation has begun. GameServer's sockets are not driven.",
+        "Six seats on a manual deal, at most two eliminated before the stash, the Cult Leader perhaps leaving instead when no Back to Lobby follows, at most one seat going offline during the Ready check and none once the allocation has begun. GameServer's sockets are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (h) => reached(h),

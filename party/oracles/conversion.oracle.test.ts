@@ -18,6 +18,9 @@
  * sends changes the game.
  * For every completed ritual with a living leader, the choice wins or the
  * timer picks an eligible target (party/conversion.test.ts, timer cases).
+ * With the leader eliminated or gone from the voyage it converts nobody, and
+ * still counts. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24:
+ * a leader who left counts as an eliminated one.
  * For every valid sequence no event throws. The eligibility helper also
  * accepts missing role maps or conversion history (app/types.ts, LobbyState).
  * Only totality is checked when those records are incomplete.
@@ -46,6 +49,8 @@ const arbitrary = fc.record({
   leader: fc.integer({ min: 0, max: 8 }),
   initiator: fc.integer({ min: 0, max: 10 }).filter((seat) => seat !== 9),
   dead: fc.boolean(),
+  // A leader who is gone left the voyage instead of being eliminated.
+  left: fc.boolean(),
   // Before the second round every eligible seat is eliminated.
   empty: fc.boolean(),
   first: fc.integer({ min: 1, max: 8 }),
@@ -53,7 +58,13 @@ const arbitrary = fc.record({
   draw: fc.integer({ min: 0, max: 99 }),
 });
 type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;
-const at = { leader: 0, initiator: 0, dead: false, empty: false };
+const at = {
+  leader: 0,
+  initiator: 0,
+  dead: false,
+  left: false,
+  empty: false,
+};
 const cases: Record<string, History> = {
   valid: { ...at, first: 1, picks: [[0, 2]], draw: 0 },
   sameTarget: {
@@ -100,6 +111,7 @@ const cases: Record<string, History> = {
   // The leader sits elsewhere and another seat starts the ritual, so a pick
   // from seat 0 or from the initiator is not the leader's.
   moved: {
+    ...at,
     leader: 4,
     initiator: 2,
     dead: false,
@@ -113,6 +125,7 @@ const cases: Record<string, History> = {
     draw: 0,
   },
   swapped: {
+    ...at,
     leader: 1,
     initiator: 0,
     dead: false,
@@ -131,7 +144,19 @@ const cases: Record<string, History> = {
     ],
     draw: 0,
   },
+  // The leader left the voyage: the ritual runs and converts nobody.
+  left: {
+    ...at,
+    leader: 0,
+    initiator: 3,
+    dead: true,
+    left: true,
+    first: 1,
+    picks: [[0, 2]],
+    draw: 0,
+  },
   dead: {
+    ...at,
     leader: 2,
     initiator: 2,
     dead: true,
@@ -176,8 +201,8 @@ function targets({ leader, dead, empty, ...rest }: History) {
 }
 // Seats 9 and 10 are eliminated and protected respectively. Retain the
 // last authorized pick even when subsequent events name ineligible targets.
-// With an eliminated leader, or nobody eligible, nobody is converted, and an
-// eliminated leader's picks change nothing.
+// With the leader eliminated or gone from the voyage, or nobody eligible,
+// nobody is converted, and such a leader's picks change nothing.
 function predict(history: History) {
   const { leader, picks, dead } = history;
   const eligible = new Set(targets(history));
@@ -213,9 +238,9 @@ for (const [field, statement, authority] of [
   ],
   [
     "result",
-    "For every completion honor the choice or use an eligible fallback and show it as the choice, convert nobody but use up a conversion once the leader is eliminated or when no one is eligible, and with no answers list nobody as correct.",
+    "For every completion honor the choice or use an eligible fallback and show it as the choice, convert nobody but use up a conversion once the leader is eliminated or has left the voyage or when no one is eligible, and with no answers list nobody as correct.",
     "party/conversion.test.ts:269-345 and party/cult_uprising_denial.test.ts:43. " +
-      `${decision.replace("2026-12-12", "2026-12-17")}A ritual starts under the limit even with no one to convert, and still counts, as does one whose leader is eliminated.`,
+      `${decision.replace("2026-12-12", "2026-12-17")}A ritual starts under the limit even with no one to convert, and still counts, as does one whose leader is eliminated. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: a leader who left the voyage counts as an eliminated one.`,
   ],
   [
     "error",
@@ -235,14 +260,14 @@ for (const [field, statement, authority] of [
       statement,
       authority,
       limits:
-        "Two rounds, eleven seats; the leader may be eliminated before the second. Choices are checked only while the leader lives. Partial lobby records checked only for errors.",
+        "Two rounds, eleven seats; the leader may be eliminated or leave before the second. Choices are checked only while the leader lives. Partial lobby records checked only for errors.",
     },
     histories: histories(arbitrary, cases),
     reached: (history, _, { choices }) => {
       const { leader, initiator, dead, picks } = history;
       const { cultist, converted } = layout(history);
       const reached = new Set<string>();
-      if (dead) reached.add("dead");
+      if (dead) reached.add(history.left ? "left" : "dead");
       else if (history.empty) reached.add("empty");
       else if (!choices.at(-1)) reached.add("fallback");
       if (leader !== 0) reached.add("moved");
@@ -340,7 +365,10 @@ for (const [field, statement, authority] of [
           clock.increment(31000);
           observe("first", context().convertedPlayerIds);
           if (dead) {
-            actor.send({ type: "DENIAL_OF_COMMAND", playerId: id(leader) });
+            actor.send({
+              type: history.left ? "LEAVE_LOBBY" : "DENIAL_OF_COMMAND",
+              playerId: id(leader),
+            });
             begin(initiator === leader ? 10 : initiator, [9, leader]);
           } else if (history.empty) {
             const out = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(

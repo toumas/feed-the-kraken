@@ -456,6 +456,13 @@ function setOnline(players: Player[], playerId: string, isOnline: boolean) {
   return players.map((p) => (p.id === playerId ? { ...p, isOnline } : p));
 }
 
+/**
+ * Whether the Cult Leader still plays. Without one, eliminated or gone from
+ * the voyage, a ritual converts nobody and a stash hands out no guns.
+ */
+const hasCultLeader = (players: Player[], assignments: Record<string, Role>) =>
+  players.some((p) => assignments[p.id] === "CULT_LEADER" && !p.isEliminated);
+
 /** Only the Cult Leader can choose, and only an eligible target. */
 function pickConversionTarget(
   context: GameContext,
@@ -472,8 +479,8 @@ function pickConversionTarget(
 
 /**
  * Converts the leader's choice, or a random eligible target when the choice
- * is missing or no longer eligible. With an eliminated leader or nobody
- * eligible, the ritual converts nobody but still uses up a conversion.
+ * is missing or no longer eligible. With no Cult Leader or nobody eligible,
+ * the ritual converts nobody but still uses up a conversion.
  */
 function completeConversion(
   context: GameContext,
@@ -482,14 +489,11 @@ function completeConversion(
   round: ConversionRound,
   correctAnswers: string[],
 ): Partial<GameContext> {
-  const leaderEliminated = context.players.some(
-    (p) => assignments[p.id] === "CULT_LEADER" && p.isEliminated,
-  );
-  const eligible = leaderEliminated
-    ? []
-    : context.players.filter((player) =>
+  const eligible = hasCultLeader(context.players, assignments)
+    ? context.players.filter((player) =>
         isEligibleConversionTarget(context, player),
-      );
+      )
+    : [];
   const target =
     eligible.find((player) => player.id === round.leaderChoice) ??
     eligible[Math.floor(Math.random() * eligible.length)];
@@ -852,19 +856,17 @@ function submitGunsStashAnswer(
 
 /**
  * Scores the quiz and hands out three guns: the Cult Leader's saved ones,
- * and the rest at random to seats still in the game. With the Cult Leader
- * eliminated, nobody gets a gun.
+ * and the rest at random to seats still in the game. With no Cult Leader,
+ * nobody gets a gun.
  */
 function completeGunsStash(
   { players }: GameContext,
   assignments: Record<string, Role>,
   status: GunsStashStatus,
 ): Partial<GameContext> {
-  const leaderOut = players.some(
-    (p) => p.isEliminated && assignments[p.id] === "CULT_LEADER",
-  );
-  const distribution = leaderOut ? {} : { ...status.distribution };
-  if (!leaderOut) {
+  const led = hasCultLeader(players, assignments);
+  const distribution = led ? { ...status.distribution } : {};
+  if (led) {
     const inGame = players.filter((p) => !p.isEliminated).map((p) => p.id);
     const given = Object.values(distribution).reduce((a, n) => a + n, 0);
     for (let gun = given; gun < 3; gun++) {
