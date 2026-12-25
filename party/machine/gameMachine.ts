@@ -493,8 +493,8 @@ function completeConversion(
   const target =
     eligible.find((player) => player.id === round.leaderChoice) ??
     eligible[Math.floor(Math.random() * eligible.length)];
-  // A ritual that converts nobody still counts, so the public count never
-  // shows that the leader is gone or the targets have run out.
+  // A ritual that converts nobody still counts and scores its quiz, so no
+  // phone shows that the leader is gone or the targets have run out.
   if (!target)
     return {
       conversionCount: context.conversionCount + 1,
@@ -503,7 +503,7 @@ function completeConversion(
         state: "COMPLETED",
         round: {
           ...round,
-          result: { convertedPlayerId: null, correctAnswers: [] },
+          result: { convertedPlayerId: null, correctAnswers },
         },
       },
     };
