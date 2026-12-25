@@ -48,7 +48,7 @@
  * reads (its state and cancel note), and predicts the phase, the table (each
  * player, whether they host, whether they are out), whether the deal is
  * kept (the roles, the Captain, the deal Reset restores), every status, what
- * is used up, and whether the Cult won. The driver starts six seats by hand;
+ * is used up, whether the Cult won, and an empty room's code and counts. The driver starts six seats by hand;
  * unless the history stays in the picks, it deals them with the Cult Leader
  * on the history's seat. Each step is sent from its sender's seat: a cancel
  * calls the picks off, a feed is the request and the target's yes, a quiz
@@ -57,7 +57,7 @@
  * Limits: the Cult's searches and stash are left while they gather players,
  * not during their quiz; a voyage is not started again from the lobby. Who
  * may Reset and what it restores are the deal and identity oracles'; the
- * role counts a leave changes are the deal oracle's.
+ * role counts of the players who stay are the deal oracle's.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -101,6 +101,7 @@ type Kind =
   | "reset"
   | "leave"
   | "stray"
+  | "counts"
   | "create";
 type Step = { kind: Kind; by: number; target: number };
 type History = { leader: number; picking: boolean; steps: Step[] };
@@ -118,6 +119,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
         { arbitrary: fc.constant<Kind>("reset"), weight: 1 },
         { arbitrary: fc.constant<Kind>("leave"), weight: 4 },
         { arbitrary: fc.constant<Kind>("stray"), weight: 1 },
+        { arbitrary: fc.constant<Kind>("counts"), weight: 1 },
         { arbitrary: fc.constant<Kind>("create"), weight: 1 },
       ),
       by: seat0,
@@ -211,6 +213,9 @@ const host = (s: State) => s.table[0];
 function legal(s: State, { kind, by, target }: Omit<Move, "at">) {
   if (kind === "create") return s.phase === "empty" || s.phase === "over";
   if (kind === "leave") return true;
+  // Counts edited in the lobby, more than the table seats, so that some are
+  // left when the last player leaves.
+  if (kind === "counts") return s.phase === "lobby" && by === host(s);
   if (!s.table.includes(by)) return false;
   if (s.phase === "over") return true;
   switch (kind) {
@@ -273,6 +278,7 @@ function leave(s: State, by: string): State {
 function step(s: State, m: Omit<Move, "at">): State {
   const { kind, by, target } = m;
   if (kind === "leave") return leave(s, by);
+  if (kind === "counts") return s;
   if (kind === "create")
     return s.phase === "empty"
       ? { ...fresh(s, "lobby"), table: [STRANGER], status: none() }
@@ -325,6 +331,11 @@ function step(s: State, m: Omit<Move, "at">): State {
 
 function record(s: State) {
   return {
+    // An empty room shows no code and the counts of a table without players.
+    room:
+      s.phase === "empty"
+        ? ["", { SAILOR: 0, PIRATE: 0, CULT_LEADER: 1, CULTIST: 0 }]
+        : null,
     phase: s.phase === "waiting" ? s.wait : s.phase,
     table: s.table.map((p) => [p, p === host(s), s.out.includes(p)]),
     // The roles, the Captain and the deal Reset restores.
@@ -422,6 +433,7 @@ function driver(
       const s = actor.getSnapshot();
       const c = s.context;
       return {
+        room: s.matches({ lobby: "empty" }) ? [c.code, c.roleCounts] : null,
         phase:
           PHASES.find(([, v]) => s.matches(v as never))?.[0] ??
           JSON.stringify(s.value),
@@ -497,6 +509,12 @@ function driver(
         actor.send({ type: "START_CULT_CABIN_SEARCH", initiatorId: by });
       else if (kind === "guns")
         actor.send({ type: "START_CULT_GUNS_STASH", initiatorId: by });
+      else if (kind === "counts")
+        actor.send({
+          type: "SET_ROLE_COUNTS",
+          playerId: by,
+          counts: { SAILOR: 9, PIRATE: 9, CULT_LEADER: 1, CULTIST: 9 },
+        });
       else if (kind === "lobby")
         actor.send({ type: "BACK_TO_LOBBY", playerId: by });
       else if (kind === "reset")
@@ -566,9 +584,9 @@ const cases: Record<string, History> = {
   ]),
   "emptied finish": game([s("feed", 0, 2), ...everyoneLeaves, s("create")], 2),
   // The picks called off, then the lobby left: a new lobby shows no old
-  // cancel note.
+  // cancel note, and the empty room no old counts.
   "emptied lobby": game(
-    [s("cancel", 2), ...everyoneLeaves, s("create")],
+    [s("cancel", 2), s("counts"), ...everyoneLeaves, s("create")],
     1,
     true,
   ),
@@ -614,7 +632,7 @@ function reached({ leader, picking, moves }: Plan) {
 // --- Laws -------------------------------------------------------------------
 
 const LIMITS =
-  "Six seats, dealt by hand or still picking. The Cult's searches and stash are left while they gather players, not during their quiz; a voyage is not started again from the lobby. Reset's own rules are the deal and identity oracles'; role counts are the deal oracle's.";
+  "Six seats, dealt by hand or still picking. The Cult's searches and stash are left while they gather players, not during their quiz; a voyage is not started again from the lobby. Reset's own rules are the deal and identity oracles'; the role counts of players who stay are the deal oracle's.";
 
 const laws = [
   [
@@ -651,6 +669,7 @@ for (const [law, at, statement, authority, history] of laws) {
   oracleProperty<History, [string, unknown][], Plan>({
     id: law,
     owns: [
+      "party/machine/gameMachine.ts#initialContext",
       "party/machine/gameMachine.ts#endVoyage",
       "party/machine/gameMachine.ts#cultWon",
       "party/machine/gameMachine.ts#unseat",
@@ -695,6 +714,7 @@ for (const [law, at, statement, authority, history] of laws) {
 oracleProperty<History, [string, unknown][], Plan>({
   id: "endgame-error",
   owns: [
+    "party/machine/gameMachine.ts#initialContext",
     "party/machine/gameMachine.ts#endVoyage",
     "party/machine/gameMachine.ts#cultWon",
     "party/machine/gameMachine.ts#unseat",

@@ -1,24 +1,11 @@
-import {
-  differs,
-  type GeneratedHistories,
-  type Observation,
-  pass,
-} from "@tanstack/oracles";
-import type { Arbitrary } from "fast-check";
 import { vi } from "vitest";
 import { createActor, SimulatedClock } from "xstate";
 import type { RoleCounts } from "../../app/types";
 import { gameMachine } from "../machine/gameMachine";
+import { id, join } from "./parts";
 
-export const decision =
-  "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-12: ";
-export const id = (i: number) => `p${i}`;
-export const join = (playerId: string) => ({
-  type: "JOIN_LOBBY" as const,
-  playerId,
-  playerName: playerId,
-  playerPhoto: null,
-});
+export * from "./parts";
+
 type Actor = ReturnType<typeof createActor<typeof gameMachine>>;
 export type Observe = (checkpoint: string, value: unknown) => void;
 
@@ -60,75 +47,4 @@ export function voyage(
     actor.stop();
     random.mockRestore();
   }
-}
-
-export function histories<H>(
-  arbitrary: Arbitrary<H>,
-  cases: Record<string, H>,
-): GeneratedHistories<H> {
-  return {
-    arbitrary,
-    runs: 100,
-    fixedSeeds: [1212],
-    bases: 1,
-    states: Object.keys(cases),
-    constructed: Object.entries(cases).map(([name, value]) => ({
-      name,
-      enters: [name],
-      build: () => value,
-    })),
-  };
-}
-
-// Corrupt one public observation on a known clean history. The same check
-// that evaluates real traces must reject the wrong answer under this law.
-export function calibration(
-  law: string,
-  constructed: string,
-  checkpoint: string,
-  wrong: unknown,
-) {
-  return [
-    {
-      name: `incorrect ${checkpoint}`,
-      law,
-      history: { constructed },
-      corrupt: (trace: readonly Observation[]) =>
-        trace.map((item) =>
-          item.checkpoint === checkpoint ? { checkpoint, value: wrong } : item,
-        ),
-    },
-  ];
-}
-export function check(
-  law: string,
-  trace: readonly Observation[],
-  checkpoint: string,
-  expected: unknown,
-) {
-  const errors = trace.filter((x) => x.checkpoint === "error");
-  return (
-    differs("error", law, errors, []) ??
-    differs(
-      checkpoint,
-      law,
-      trace.filter((x) => x.checkpoint === checkpoint).map((x) => x.value),
-      expected,
-    ) ??
-    pass
-  );
-}
-
-export function actorFailure(law: string, constructed: string) {
-  return [
-    {
-      name: "actor failure",
-      law,
-      history: { constructed },
-      corrupt: (trace: readonly Observation[]) => [
-        ...trace,
-        { checkpoint: "error", value: "failure" },
-      ],
-    },
-  ];
 }

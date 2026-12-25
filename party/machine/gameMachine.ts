@@ -202,18 +202,13 @@ function seat(context: GameContext, players: Player[]) {
 }
 
 /**
- * A player leaves. The first remaining seat hosts when the host leaves. An
- * emptied lobby keeps its counts: nobody holds a seat to see them, and
- * CREATE_LOBBY sets the table's again.
+ * A player leaves others behind. The first seat always hosts, so the next one
+ * takes over when the host leaves. The last player's leave empties the room
+ * instead.
  */
 function unseat(context: GameContext, playerId: string) {
   const players = context.players.filter((p) => p.id !== playerId);
-  if (
-    players.length > 0 &&
-    context.players.find((p) => p.id === playerId)?.isHost
-  ) {
-    players[0] = { ...players[0], isHost: true };
-  }
+  players[0] = { ...players[0], isHost: true };
   return seat(context, players);
 }
 
@@ -311,6 +306,15 @@ const VOYAGE_START = {
   offWithTongueStatus: undefined,
 } satisfies Partial<GameContext>;
 
+/** Outside a voyage: nothing of one, no deal and no picks. */
+const NO_VOYAGE = {
+  ...VOYAGE_START,
+  assignments: undefined,
+  originalRoles: undefined,
+  captainId: undefined,
+  roleSelectionStatus: undefined,
+} satisfies Partial<GameContext>;
+
 const freshSeat = (player: Player): Player => ({ ...player, ...FRESH_SEAT });
 
 /**
@@ -375,11 +379,7 @@ function resetVoyage(context: GameContext) {
  */
 function endVoyage(context: GameContext) {
   return {
-    ...VOYAGE_START,
-    assignments: undefined,
-    originalRoles: undefined,
-    captainId: undefined,
-    roleSelectionStatus: undefined,
+    ...NO_VOYAGE,
     players: context.players.map(freshSeat),
   };
 }
@@ -431,25 +431,14 @@ function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
 // Initial Context
 // =============================================================================
 
+/** An empty room, new or left by everyone: it keeps nothing it was used for. */
 const initialContext: GameContext = {
+  ...NO_VOYAGE,
   code: "",
   players: [],
   roleDistributionMode: "automatic",
-  roleCounts: {
-    SAILOR: 0,
-    PIRATE: 0,
-    CULT_LEADER: 1,
-    CULTIST: 0,
-  },
+  roleCounts: getDefaultRoleCountsForPlayerCount(0),
   roleCountsCustomized: false,
-  isFloggingUsed: false,
-  isGunsStashUsed: false,
-  isCultCabinSearchUsed: false,
-  isOffWithTongueUsed: false,
-  conversionCount: 0,
-  feedTheKrakenCount: 0,
-  cabinSearchCount: 0,
-  convertedPlayerIds: [],
 };
 
 // =============================================================================
@@ -1144,6 +1133,8 @@ export const gameMachine = setup({
       };
     }),
 
+    emptyRoom: assign(initialContext),
+
     addPlayer: assign(({ context, event }) => {
       if (event.type !== "JOIN_LOBBY") return {};
       if (context.players.some((p) => p.id === event.playerId))
@@ -1574,7 +1565,7 @@ export const gameMachine = setup({
               {
                 guard: "lastPlayerLeaving",
                 target: "empty",
-                actions: ["removePlayer", "backToLobby"],
+                actions: "emptyRoom",
               },
               {
                 actions: "removePlayer",
@@ -1640,7 +1631,7 @@ export const gameMachine = setup({
           {
             guard: "lastPlayerLeaving",
             target: "#game.lobby.empty",
-            actions: ["removePlayer", "backToLobby"],
+            actions: "emptyRoom",
           },
           { guard: "atTable", target: ".idle", actions: "walkOut" },
         ],
@@ -1674,7 +1665,7 @@ export const gameMachine = setup({
               {
                 guard: "lastPlayerLeaving",
                 target: "#game.lobby.empty",
-                actions: ["removePlayer", "backToLobby"],
+                actions: "emptyRoom",
               },
               {
                 guard: "atTable",
@@ -1981,7 +1972,7 @@ export const gameMachine = setup({
               {
                 guard: "lastPlayerLeaving",
                 target: "#game.lobby.empty",
-                actions: ["removePlayer", "backToLobby"],
+                actions: "emptyRoom",
               },
               { actions: "removePlayer" },
             ],
