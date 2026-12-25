@@ -35,7 +35,9 @@
  * numbers replaces the counts, nobody else's does, and the host's reset
  * brings back the table. For every START_GAME, the voyage starts exactly when
  * the host sends it, the lobby has at least five seats, and the counts add up
- * to them. For every lobby and voyage, every seat is a different player, a
+ * to them, and it deals as the host last chose, manually or automatically.
+ * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: a message that names
+ * no distribution mode leaves the mode as it was. For every lobby and voyage, every seat is a different player, a
  * bot is named Bot n after its ID bot-n, the first seat hosts (the next one
  * when the host leaves), each seat is dealt one role, the roles are the
  * counts shown, and the Captain is a seat. For every lobby of five or more,
@@ -153,6 +155,8 @@ const amount = fc.oneof(
   { weight: 8, arbitrary: fc.integer({ min: 0, max: 6 }) },
   { weight: 1, arbitrary: fc.constantFrom(-1, 1.5) },
 );
+// What a faulty phone may send for the mode: nothing, or no mode at all.
+const NOT_MODES = [undefined, null, "", "Manual", "toString", 0, true];
 const seat = fc.nat(30);
 const act = fc.oneof(
   { weight: 4, arbitrary: fc.record({ k: fc.constant("join" as const) }) },
@@ -182,7 +186,14 @@ const act = fc.oneof(
     }),
   },
   fc.record({ k: fc.constant("reset" as const), by }),
-  fc.record({ k: fc.constant("mode" as const), by, manual: fc.boolean() }),
+  fc.record({
+    k: fc.constant("mode" as const),
+    by,
+    mode: fc.oneof(
+      { weight: 3, arbitrary: fc.constantFrom("manual", "automatic") },
+      { weight: 1, arbitrary: fc.constantFrom(...NOT_MODES) },
+    ),
+  }),
   { weight: 3, arbitrary: fc.record({ k: fc.constant("start" as const), by }) },
   // In a voyage: a flogging the target accepts, a denial of command, the
   // host's RESET_GAME and Back to Lobby.
@@ -282,6 +293,8 @@ function model({ size, acts }: History): Expected {
   let joined = size;
   let edited: RoleCounts | null = null;
   let manual = false;
+  // The host sent something that is no mode.
+  let noMode = false;
   let phase: Phase = "lobby";
   let starts = 0;
   let resets = 0;
@@ -390,8 +403,10 @@ function model({ size, acts }: History): Expected {
         break;
       case "mode":
         if (!lobby) break;
-        if (sender(seats, a.by) === 0) manual = a.manual;
-        else reach.add("refused");
+        if (sender(seats, a.by) !== 0) reach.add("refused");
+        else if (a.mode === "manual" || a.mode === "automatic")
+          manual = a.mode === "manual";
+        else noMode = true;
         break;
       case "start": {
         if (!lobby) break;
@@ -401,6 +416,7 @@ function model({ size, acts }: History): Expected {
         else if (n < 5 || !c || total(c) !== n) reach.add("blocked");
         else {
           phase = manual ? "selection" : "playing";
+          if (noMode) reach.add(manual ? "noModeManual" : "noMode");
           if (manual) reach.add("manual");
           else {
             starts++;
@@ -687,7 +703,7 @@ function driver(h: History, observe: Observe) {
             send({
               type: "SET_ROLE_DISTRIBUTION_MODE",
               playerId: from,
-              mode: a.manual ? "manual" : "automatic",
+              mode: a.mode as "manual",
             });
           break;
         case "start":
@@ -958,6 +974,8 @@ const STATES = [
   "reset",
   "refused",
   "loneKick",
+  "noMode",
+  "noModeManual",
   "blocked",
   "dealt",
   "fresh",
@@ -997,7 +1015,7 @@ const cases: Record<State, History> = {
     seed: 17,
     size: 6,
     acts: [
-      s("mode", { ...host, manual: true }),
+      s("mode", { ...host, mode: "manual" }),
       s("start", host),
       s("confirm"),
       s("restart", host),
@@ -1054,7 +1072,7 @@ const cases: Record<State, History> = {
       s("bot", { by: "guest" }),
       set("host", true, [0, 2, 1, 0]),
       s("reset", { by: "guest" }),
-      s("mode", { by: "guest", manual: true }),
+      s("mode", { by: "guest", mode: "manual" }),
       s("start", { by: "guest" }),
     ],
   },
@@ -1112,8 +1130,8 @@ const cases: Record<State, History> = {
     size: 6,
     // A guest's mode changes nothing: the host's manual start stands.
     acts: [
-      s("mode", { ...host, manual: true }),
-      s("mode", { by: "guest", manual: false }),
+      s("mode", { ...host, mode: "manual" }),
+      s("mode", { by: "guest", mode: "automatic" }),
       s("start", host),
     ],
   },
@@ -1138,6 +1156,21 @@ const cases: Record<State, History> = {
       s("bot", host),
       s("kick", { ...host, seat: 2 }),
       s("bot", host),
+      s("start", host),
+    ],
+  },
+  // Something that is no mode leaves the mode, so Start still works.
+  noMode: {
+    seed: 12,
+    size: 5,
+    acts: [s("mode", { ...host, mode: null }), s("start", host)],
+  },
+  noModeManual: {
+    seed: 13,
+    size: 6,
+    acts: [
+      s("mode", { ...host, mode: "manual" }),
+      s("mode", { ...host, mode: "Manual" }),
       s("start", host),
     ],
   },
@@ -1182,8 +1215,8 @@ const laws: [string, string, string, State, string, unknown][] = [
   ],
   [
     "deal-gate",
-    "For every START_GAME, the voyage starts exactly when the host sends it, the lobby has at least five seats, and the counts add up to the seats; the host's Back to Lobby returns to the lobby, and the last seat to leave empties it.",
-    `${decided}party/machine/gameMachine.test.ts, "should reject invalid role-count values and block invalid totals"; app/components/LobbyView.tsx, canStart.`,
+    "For every START_GAME, the voyage starts exactly when the host sends it, the lobby has at least five seats, and the counts add up to the seats, dealing as the host last chose, manual or automatic, whatever else was sent as the mode; the host's Back to Lobby returns to the lobby, and the last seat to leave empties it.",
+    `${decided}party/machine/gameMachine.test.ts, "should reject invalid role-count values and block invalid totals"; app/components/LobbyView.tsx, canStart. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: a message that names no distribution mode leaves the mode as it was.`,
     "blocked",
     "lobby",
     {
@@ -1238,6 +1271,7 @@ for (const [law, statement, authority, wrongFor, at, wrong] of laws) {
       "party/machine/gameMachine.ts#seatBot",
       "party/machine/gameMachine.ts#tableRoleCounts",
       "party/machine/gameMachine.ts#canSetRoleCounts",
+      "party/machine/gameMachine.ts#canSetMode",
       "party/machine/gameMachine.ts#canKickPlayer",
       "party/machine/gameMachine.ts#canStart",
       "party/machine/gameMachine.ts#dealRoles",

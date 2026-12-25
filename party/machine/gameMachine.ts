@@ -43,6 +43,7 @@ import type {
   RoleCounts,
   RoleSelectionStatus,
   SetRoleCountsEvent,
+  SetRoleDistributionModeEvent,
   UpdateProfileEvent,
 } from "./types";
 
@@ -245,6 +246,12 @@ const tableRoleCounts = (context: GameContext) => ({
   roleCounts: getDefaultRoleCountsForPlayerCount(context.players.length),
   roleCountsCustomized: false,
 });
+
+/** Only the host sets the mode, and Start knows only these two. */
+const canSetMode = (
+  context: GameContext,
+  { playerId, mode }: SetRoleDistributionModeEvent,
+) => isHostId(context, playerId) && (mode === "manual" || mode === "automatic");
 
 /**
  * Only the host starts, with enough seats and counts that fit them. Stored
@@ -1044,6 +1051,8 @@ export const gameMachine = setup({
       context.players.some((player) => player.id === event.playerId),
     canSetRoleCounts: ({ context, event }) =>
       canSetRoleCounts(context, event as SetRoleCountsEvent),
+    canSetMode: ({ context, event }) =>
+      canSetMode(context, event as SetRoleDistributionModeEvent),
     isManualMode: ({ context }) => context.roleDistributionMode === "manual",
     isAutomaticMode: ({ context }) =>
       context.roleDistributionMode === "automatic",
@@ -1584,7 +1593,7 @@ export const gameMachine = setup({
               actions: "addBot",
             },
             SET_ROLE_DISTRIBUTION_MODE: {
-              guard: "isHost",
+              guard: "canSetMode",
               actions: "setRoleDistributionMode",
             },
             SET_ROLE_COUNTS: {
