@@ -1,4 +1,7 @@
+import type { VoyageResult } from "../party/machine/types";
+
 // --- Types ---
+export type { VoyageResult };
 export type ViewState = "HOME" | "JOIN" | "LOBBY" | "GAME" | "PROFILE_SETUP";
 
 export type Player = {
@@ -17,6 +20,7 @@ export type LobbyState = {
   code: string;
   players: Player[];
   status: "WAITING" | "PLAYING";
+  results?: VoyageResult[]; // What the voyage has produced to read, oldest first
   roleDistributionMode?: "automatic" | "manual"; // Defaults to "automatic"
   roleCounts?: RoleCounts;
   roleCountsCustomized?: boolean;
@@ -133,6 +137,7 @@ export type MessagePayload =
       playerId: string;
       playerName: string;
       playerPhoto: string | null;
+      returning?: boolean; // The phone reconnects by itself
     }
   | {
       type: "UPDATE_PROFILE";

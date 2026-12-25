@@ -51,8 +51,9 @@
  * is used up, whether the Cult won, and an empty room's code and counts. The driver starts six seats by hand;
  * unless the history stays in the picks, it deals them with the Cult Leader
  * on the history's seat. Each step is sent from its sender's seat: a cancel
- * calls the picks off, a feed is the request and the target's yes, a quiz
- * is every player in the game saying yes.
+ * calls the picks off, a feed is the request and the target's yes, a yes is
+ * the asked player agreeing to the open request, a quiz is every player in
+ * the game saying yes.
  *
  * Limits: the Cult's searches and stash are left while they gather players,
  * not during their quiz; a voyage is not started again from the lobby. Who
@@ -95,6 +96,7 @@ type Kind =
   | Wait
   | "feed"
   | "deny"
+  | "yes"
   | "no"
   | "cancel"
   | "lobby"
@@ -115,6 +117,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
         { arbitrary: fc.constant<Kind>("feed"), weight: 3 },
         { arbitrary: fc.constantFrom<Kind>(...WAITS), weight: 4 },
         { arbitrary: fc.constantFrom<Kind>("deny", "no", "cancel"), weight: 2 },
+        { arbitrary: fc.constant<Kind>("yes"), weight: 2 },
         { arbitrary: fc.constant<Kind>("lobby"), weight: 2 },
         { arbitrary: fc.constant<Kind>("reset"), weight: 1 },
         { arbitrary: fc.constant<Kind>("leave"), weight: 4 },
@@ -155,8 +158,17 @@ type State = {
   feeds: number;
   leader: string;
   starter: string;
+  asked: string;
   status: Record<Key, string>;
+  // How often each request has been carried out.
+  done: Record<keyof typeof LIMIT, number>;
 };
+// How often a voyage allows each request that a yes carries out (removal and
+// captain-search oracles).
+const LIMIT = { search: 2, flog: 1, tongue: 1 };
+const undone = { search: 0, flog: 0, tongue: 0 };
+const isRequest = (kind: string | null): kind is keyof typeof LIMIT =>
+  kind !== null && kind in LIMIT;
 // A wait's status, and the state it shows while it waits.
 const OPENS: Record<Wait, [Key, string]> = {
   ritual: ["ritual", "PENDING"],
@@ -195,6 +207,8 @@ const begin = (leader: number, picking: boolean): State => ({
   feeds: 0,
   leader: id(leader),
   starter: "",
+  asked: "",
+  done: undone,
   status: { ...none(), picks: picking ? "SELECTING" : "COMPLETED" },
 });
 const dealt = (s: State) =>
@@ -221,6 +235,8 @@ function legal(s: State, { kind, by, target }: Omit<Move, "at">) {
   switch (kind) {
     case "no":
       return s.wait === "ritual" && by === s.starter;
+    case "yes":
+      return isRequest(s.wait);
     case "cancel":
       return s.phase === "picking";
     case "quiz":
@@ -239,7 +255,8 @@ function legal(s: State, { kind, by, target }: Omit<Move, "at">) {
         inGame(s, by) &&
         inGame(s, target) &&
         by !== target &&
-        (kind !== "feed" || s.feeds < 2)
+        (kind !== "feed" || s.feeds < 2) &&
+        (!isRequest(kind) || s.done[kind] < LIMIT[kind])
       );
   }
 }
@@ -252,6 +269,7 @@ const fresh = (s: State, phase: Phase): State => ({
   wait: null,
   out: [],
   feeds: 0,
+  done: undone,
 });
 
 function leave(s: State, by: string): State {
@@ -316,6 +334,17 @@ function step(s: State, m: Omit<Move, "at">): State {
         wait: null,
         status: { ...s.status, ritual: by_(by) },
       };
+    // The asked player agrees: it is done, and no longer waits.
+    case "yes": {
+      const what = s.wait as keyof typeof LIMIT;
+      return {
+        ...s,
+        phase: "idle",
+        wait: null,
+        done: { ...s.done, [what]: s.done[what] + 1 },
+        status: { ...s.status, [what]: "COMPLETED" },
+      };
+    }
     default: {
       const [key, shown] = OPENS[kind as Wait];
       return {
@@ -323,6 +352,7 @@ function step(s: State, m: Omit<Move, "at">): State {
         phase: "waiting",
         wait: kind as Wait,
         starter: kind === "ritual" ? by : s.starter,
+        asked: target,
         status: { ...s.status, [key]: shown },
       };
     }
@@ -343,7 +373,15 @@ function record(s: State) {
     status: s.status,
     // Rituals finished, feeds, searches; flogging, tongue, Cult search and
     // stash used: a cancel uses up none of them.
-    used: [0, s.feeds, 0, false, false, false, false],
+    used: [
+      0,
+      s.feeds,
+      s.done.search,
+      s.done.flog > 0,
+      s.done.tongue > 0,
+      false,
+      false,
+    ],
     won: s.phase === "over",
   };
 }
@@ -369,7 +407,12 @@ function resolve(h: History): Plan {
   let s = begin(h.leader, h.picking);
   for (const x of h.steps) {
     // A stray leave is a leave by a stranger who never held a seat.
-    const by = x.kind === "create" || x.kind === "stray" ? STRANGER : id(x.by);
+    const by =
+      x.kind === "create" || x.kind === "stray"
+        ? STRANGER
+        : x.kind === "yes"
+          ? s.asked
+          : id(x.by);
     const kind = x.kind === "stray" ? "leave" : x.kind;
     const move = { kind, by, target: id(x.target) };
     if (!legal(s, move)) continue;
@@ -487,6 +530,14 @@ function driver(
           playerId: by,
           targetPlayerId: target,
         } as never);
+      else if (kind === "yes")
+        // Only the answer to the open request counts.
+        for (const type of [
+          "CABIN_SEARCH_RESPONSE",
+          "FLOGGING_CONFIRMATION_RESPONSE",
+          "OFF_WITH_TONGUE_RESPONSE",
+        ])
+          actor.send({ type, playerId: by, confirmed: true } as never);
       else if (kind === "deny")
         actor.send({ type: "DENIAL_OF_COMMAND", playerId: by });
       else if (kind === "cancel")
@@ -572,6 +623,16 @@ const cases: Record<string, History> = {
   "left the search": game([s("search", 2, 3), s("leave", 5)]),
   "left the cabin": game([s("cabin", 2), s("leave", 1)]),
   "left the guns": game([s("guns", 2), s("leave", 4)]),
+  // What is done is not waiting, so a leave leaves it be.
+  "left after answers": game([
+    s("search", 2, 3),
+    s("yes"),
+    s("flog", 2, 4),
+    s("yes"),
+    s("tongue", 3, 2),
+    s("yes"),
+    s("leave", 5),
+  ]),
   "left the picks": game([s("leave", 3), s("leave", 3)], 1, true),
   "stray in the picks": game([s("stray", 0), s("leave", 3)], 1, true),
   "emptied voyage": game([s("deny", 3), ...everyoneLeaves, s("create")]),
@@ -610,6 +671,8 @@ function reached({ leader, picking, moves }: Plan) {
       out.add("over to lobby");
     if (m.at === "leave" && before.phase === "over") out.add("left over");
     if (m.at === "leave" && before.wait) out.add(`left the ${before.wait}`);
+    if (m.at === "leave" && Object.values(before.done).every((n) => n > 0))
+      out.add("left after answers");
     if (m.at === "leave" && before.phase === "picking")
       out.add(
         before.table.includes(m.by) ? "left the picks" : "stray in the picks",

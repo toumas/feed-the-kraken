@@ -1,7 +1,7 @@
 "use client";
 
 import { Skull } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import { GameHeader } from "../GameHeader";
@@ -21,26 +21,12 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
     cancelRemovalRequest,
   } = useGame();
   const { t } = useT("common");
-  const [isPending, setIsPending] = useState(false);
-
-  // Clear pending state if error occurs (e.g., denial)
-  useEffect(() => {
-    if (error && isPending) {
-      setIsPending(false);
-    }
-  }, [error, isPending]);
-
   // Handle result or not in game
   useEffect(() => {
     if (feedTheKrakenResult) {
       onDismiss();
     }
   }, [feedTheKrakenResult, onDismiss]);
-
-  // Sync pending state with context
-  useEffect(() => {
-    setIsPending(isFeedTheKrakenPending);
-  }, [isFeedTheKrakenPending]);
 
   if (!lobby) {
     return (
@@ -51,11 +37,7 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
   }
 
   const handlePlayerSelect = (targetId: string) => {
-    if (error) {
-      setError(null);
-    }
-    handleFeedTheKrakenRequest(targetId);
-    setIsPending(true);
+    if (handleFeedTheKrakenRequest(targetId)) setError(null);
   };
 
   return (
@@ -98,15 +80,17 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
           </div>
         </div>
 
-        {isPending && (
+        {isFeedTheKrakenPending && (
           <WaitingOverlay
             title={t("feedTheKraken.waitingConfirmation")}
             description={t("feedTheKraken.waitingConfirmationDesc")}
+            target={lobby.players.find(
+              (p) => p.id === lobby.feedTheKrakenStatus?.targetPlayerId,
+            )}
             spinner="border-red-500"
             cancelLabel={t("actions.cancelRequest")}
             onCancel={() => {
-              cancelRemovalRequest();
-              onDismiss();
+              if (cancelRemovalRequest()) onDismiss();
             }}
           />
         )}

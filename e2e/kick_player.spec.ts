@@ -51,6 +51,14 @@ test.describe("Kick Player Flow", () => {
     await expect(hostPage.getByText("TestPlayer")).toBeVisible();
     await expect(hostPage.getByText("Crew Manifest (2)")).toBeVisible();
 
+    // The browser must not ask the player whether to leave. Left alone,
+    // Playwright would say yes and nobody would notice.
+    const questions: string[] = [];
+    playerPage.on("dialog", async (dialog) => {
+      questions.push(dialog.type());
+      await dialog.accept();
+    });
+
     // 3. Host kicks the player
     // Find the kick button (X) next to TestPlayer's name
     const playerCard = hostPage
@@ -72,6 +80,7 @@ test.describe("Kick Player Flow", () => {
     await expect(
       playerPage.getByText("You were removed from the lobby by the host."),
     ).toBeVisible();
+    expect(questions).toEqual([]);
 
     // 6. Player rejoins the lobby
     await playerPage.getByRole("link", { name: "Join Crew" }).click();

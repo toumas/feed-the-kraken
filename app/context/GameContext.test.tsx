@@ -1,6 +1,6 @@
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import usePartySocket from "partysocket/react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameProvider, useGame } from "./GameContext";
 
@@ -70,7 +70,7 @@ describe("GameContext Navigation Protection", () => {
   });
 });
 
-describe("GameContext Cross-Dismissal", () => {
+describe("GameContext in a voyage", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -78,246 +78,70 @@ describe("GameContext Cross-Dismissal", () => {
     localStorage.clear();
   });
 
-  it("dismissOtherModals('conversion') dismisses all modals except conversion", () => {
-    let capturedState = {
-      isConversionDismissed: false,
-      isCabinSearchDismissed: false,
-      isGunsStashDismissed: false,
-    };
-
-    const TestComponent = () => {
-      const {
-        isConversionDismissed,
-        setIsConversionDismissed,
-        isCabinSearchDismissed,
-        setIsCabinSearchDismissed,
-        isGunsStashDismissed,
-        setIsGunsStashDismissed,
-        handleRespondConversion,
-      } = useGame();
-
-      const [hasSetup, setHasSetup] = useState(false);
-
-      // First, set all to false (modals visible)
-      useEffect(() => {
-        if (!hasSetup) {
-          setIsConversionDismissed(false);
-          setIsCabinSearchDismissed(false);
-          setIsGunsStashDismissed(false);
-          setHasSetup(true);
-        }
-      }, [
-        hasSetup,
-        setIsConversionDismissed,
-        setIsCabinSearchDismissed,
-        setIsGunsStashDismissed,
-      ]);
-
-      // Then trigger the handler that should dismiss others
-      useEffect(() => {
-        if (hasSetup) {
-          // Accept conversion should dismiss all EXCEPT conversion
-          handleRespondConversion(true);
-        }
-      }, [hasSetup, handleRespondConversion]);
-
-      capturedState = {
-        isConversionDismissed,
-        isCabinSearchDismissed,
-        isGunsStashDismissed,
-      };
-
+  // The voyage is at the ritual, with a flogging's result still to be read.
+  function arrive() {
+    localStorage.setItem("kraken_lobby_code", "TEST");
+    localStorage.setItem("kraken_player_id", "p1");
+    let game: ReturnType<typeof useGame> | undefined;
+    function Probe() {
+      game = useGame();
       return null;
-    };
-
-    render(
-      <GameProvider>
-        <TestComponent />
-      </GameProvider>,
-    );
-
-    // After accepting conversion, other modals should be dismissed but not conversion
-    expect(capturedState.isConversionDismissed).toBe(false); // NOT dismissed (preserved)
-    expect(capturedState.isCabinSearchDismissed).toBe(true); // dismissed
-    expect(capturedState.isGunsStashDismissed).toBe(true); // dismissed
-  });
-
-  it("dismissOtherModals('cabinSearch') dismisses all modals except cabin search", () => {
-    let capturedState = {
-      isConversionDismissed: false,
-      isCabinSearchDismissed: false,
-      isGunsStashDismissed: false,
-    };
-
-    const TestComponent = () => {
-      const {
-        isConversionDismissed,
-        setIsConversionDismissed,
-        isCabinSearchDismissed,
-        setIsCabinSearchDismissed,
-        isGunsStashDismissed,
-        setIsGunsStashDismissed,
-        claimCabinSearchRole,
-      } = useGame();
-
-      const [hasSetup, setHasSetup] = useState(false);
-
-      useEffect(() => {
-        if (!hasSetup) {
-          setIsConversionDismissed(false);
-          setIsCabinSearchDismissed(false);
-          setIsGunsStashDismissed(false);
-          setHasSetup(true);
-        }
-      }, [
-        hasSetup,
-        setIsConversionDismissed,
-        setIsCabinSearchDismissed,
-        setIsGunsStashDismissed,
-      ]);
-
-      useEffect(() => {
-        if (hasSetup) {
-          claimCabinSearchRole("CAPTAIN");
-        }
-      }, [hasSetup, claimCabinSearchRole]);
-
-      capturedState = {
-        isConversionDismissed,
-        isCabinSearchDismissed,
-        isGunsStashDismissed,
-      };
-
-      return null;
-    };
-
-    render(
-      <GameProvider>
-        <TestComponent />
-      </GameProvider>,
-    );
-
-    expect(capturedState.isConversionDismissed).toBe(true); // dismissed
-    expect(capturedState.isCabinSearchDismissed).toBe(false); // NOT dismissed (preserved)
-    expect(capturedState.isGunsStashDismissed).toBe(true); // dismissed
-  });
-
-  it("dismissOtherModals('gunsStash') dismisses all modals except guns stash", () => {
-    let capturedState = {
-      isConversionDismissed: false,
-      isCabinSearchDismissed: false,
-      isGunsStashDismissed: false,
-    };
-
-    const TestComponent = () => {
-      const {
-        isConversionDismissed,
-        setIsConversionDismissed,
-        isCabinSearchDismissed,
-        setIsCabinSearchDismissed,
-        isGunsStashDismissed,
-        setIsGunsStashDismissed,
-        confirmGunsStashReady,
-      } = useGame();
-
-      const [hasSetup, setHasSetup] = useState(false);
-
-      useEffect(() => {
-        if (!hasSetup) {
-          setIsConversionDismissed(false);
-          setIsCabinSearchDismissed(false);
-          setIsGunsStashDismissed(false);
-          setHasSetup(true);
-        }
-      }, [
-        hasSetup,
-        setIsConversionDismissed,
-        setIsCabinSearchDismissed,
-        setIsGunsStashDismissed,
-      ]);
-
-      useEffect(() => {
-        if (hasSetup) {
-          confirmGunsStashReady();
-        }
-      }, [hasSetup, confirmGunsStashReady]);
-
-      capturedState = {
-        isConversionDismissed,
-        isCabinSearchDismissed,
-        isGunsStashDismissed,
-      };
-
-      return null;
-    };
-
-    render(
-      <GameProvider>
-        <TestComponent />
-      </GameProvider>,
-    );
-
-    expect(capturedState.isConversionDismissed).toBe(true); // dismissed
-    expect(capturedState.isCabinSearchDismissed).toBe(true); // dismissed
-    expect(capturedState.isGunsStashDismissed).toBe(false); // NOT dismissed (preserved)
-  });
-
-  it("does not reset isGunsStashDismissed when loading with COMPLETED state (simulating refresh)", async () => {
-    // 1. Mock localStorage to have dismissal: true
-    localStorage.setItem("kraken_guns_stash_dismissed", "true");
-    localStorage.setItem("kraken_lobby_code", "REFRESH");
-
-    let capturedState = {
-      isGunsStashDismissed: false,
-    };
-
-    const TestComponent = () => {
-      const { isGunsStashDismissed } = useGame();
-
-      capturedState = {
-        isGunsStashDismissed,
-      };
-
-      return null;
-    };
-
-    render(
-      <GameProvider>
-        <TestComponent />
-      </GameProvider>,
-    );
-
-    // Initial state from localStorage
-    expect(capturedState.isGunsStashDismissed).toBe(true);
-
-    // 2. Simulate receiving the lobby state from server via socket
-    // We trigger a STATE_UPDATE message
-    const lobbyState = {
-      code: "REFRESH",
-      players: [{ id: "p1", name: "Player 1" }],
-      status: "PLAYING",
-      gunsStashStatus: { state: "COMPLETED" },
-    };
-
-    if (socketOnMessage) {
-      act(() => {
-        socketOnMessage?.({
-          data: JSON.stringify({
-            type: "STATE_UPDATE",
-            snapshot: {
-              context: lobbyState,
-              value: "playing",
-            },
-          }),
-        } as MessageEvent);
-      });
     }
-
-    // 3. Check if isGunsStashDismissed became false (BUG!)
-    // We use waitFor because effects run asynchronously after render
-    await waitFor(() => {
-      expect(capturedState.isGunsStashDismissed).toBe(true);
+    render(
+      <GameProvider>
+        <Probe />
+      </GameProvider>,
+    );
+    act(() => {
+      socketOnMessage?.({
+        data: JSON.stringify({
+          type: "STATE_UPDATE",
+          snapshot: {
+            value: { playing: { conversion: "pending" } },
+            context: {
+              code: "TEST",
+              players: [{ id: "p1", name: "Player 1" }],
+              kickedPlayerIds: [],
+              conversionStatus: { state: "PENDING", responses: {} },
+              results: [
+                {
+                  kind: "flogging",
+                  targetPlayerId: "p2",
+                  notRole: "PIRATE",
+                  at: 1,
+                },
+              ],
+            },
+          },
+        }),
+      } as MessageEvent);
     });
+    return () => game as ReturnType<typeof useGame>;
+  }
+
+  it("asks before a connected player with a seat leaves the site", () => {
+    vi.mocked(usePartySocket).mockReturnValueOnce({
+      readyState: 1,
+      send: vi.fn(),
+      close: vi.fn(),
+    } as unknown as ReturnType<typeof usePartySocket>);
+    arrive();
+    const question = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(question);
+    expect(question.defaultPrevented).toBe(true);
+  });
+
+  it("keeps an unread result open when its player accepts a ritual", () => {
+    const game = arrive();
+    act(() => void game().handleRespondConversion(true));
+    expect(game().floggingReveal?.targetPlayerId).toBe("p2");
+  });
+
+  it("keeps a closed result closed after a reload", () => {
+    const game = arrive();
+    act(() => game().floggingReveal?.close());
+    cleanup();
+    expect(arrive()().floggingReveal).toBeUndefined();
   });
 
   it("clears a rejected join and ignores subsequent disconnected-room messages", () => {

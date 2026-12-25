@@ -53,6 +53,7 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
     captainCabinSearchStatus,
     cabinSearchStatus,
     gunsStashStatus,
+    results,
     ...shared
   } = snapshot.context;
   const me = shared.players.some((p) => p.id === seat) ? seat : undefined;
@@ -104,6 +105,9 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
       ...shared,
       assignments: assignments && current,
       originalRoles: originalRoles && original,
+      results: results.filter(
+        (r) => r.kind !== "search" || r.searcherId === me,
+      ),
       convertedPlayerIds: leads
         ? convertedPlayerIds
         : convertedPlayerIds.filter((id) => id === me),

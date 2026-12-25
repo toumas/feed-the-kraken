@@ -5,6 +5,7 @@
  * It owns the lobby's count and seat actions in party/machine/gameMachine.ts
  * and the table and shuffle in app/utils/role-utils.ts and shuffle.ts.
  *
+ * ```ts
  * lobby of 8, counts untouched // → { SAILOR: 4, PIRATE: 3, CULT_LEADER: 1, CULTIST: 0 }
  * actor.send({ type: "START_GAME", playerId: host })
  *   // → every seat a different player with one role; the roles are the counts shown; the Captain is a seat
@@ -12,6 +13,7 @@
  *   // → nothing of an earlier voyage: no action used, no status, every seat in the game
  * edited counts with no Sailor, then a player leaves // → one Pirate fewer
  * five-seat lobbies // → 2 Sailors and 2 Pirates in 3 of 5, as the rulebook's bags give
+ * ```
  *
  * Why can three bots break the deal? The deal hands out roles by seat ID. If
  * two seats share an ID, they share one role, and the voyage can start with

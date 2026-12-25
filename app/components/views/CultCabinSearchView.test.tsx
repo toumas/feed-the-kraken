@@ -9,7 +9,7 @@ let mockLobby: object | null = null;
 let mockError: string | null = null;
 const mockSetError = vi.fn();
 const mockClaimCabinSearchRole = vi.fn();
-const mockCancelCabinSearch = vi.fn();
+const mockCancelCabinSearch = vi.fn(() => true);
 const mockSubmitCabinSearchAction = vi.fn();
 
 // Mock the useGame hook

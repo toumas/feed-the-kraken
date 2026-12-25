@@ -51,6 +51,7 @@ import type {
   Player,
   PlayerDisconnectedEvent,
   RespondConversionEvent,
+  Ritual,
   Role,
   RoleCounts,
   RoleSelectionStatus,
@@ -65,6 +66,7 @@ import type {
   SubmitCultGunsStashActionEvent,
   SubmitCultGunsStashDistributionEvent,
   UpdateProfileEvent,
+  VoyageResult,
 } from "./types";
 
 // =============================================================================
@@ -311,6 +313,37 @@ function canKickPlayer(
   return isHostId(context, playerId) && target !== undefined && !target.isHost;
 }
 
+/**
+ * JOIN_LOBBY: a new seat, or the player's own again, whose profile only
+ * UPDATE_PROFILE changes. Joining makes up for having been removed.
+ */
+function addPlayer(
+  context: GameContext,
+  { playerId, playerName, playerPhoto }: JoinLobbyEvent,
+) {
+  const { players, kickedPlayerIds } = context;
+  if (players.some((p) => p.id === playerId))
+    return { players: setOnline(players, playerId, true) };
+  return {
+    ...seat(context, [
+      ...players,
+      createPlayer(playerId, playerName, playerPhoto, false),
+    ]),
+    kickedPlayerIds: kickedPlayerIds.filter((id) => id !== playerId),
+  };
+}
+
+/** KICK_PLAYER: the seat goes, and the game remembers whose it was. */
+function kickPlayer(context: GameContext, targetPlayerId: string) {
+  return {
+    ...seat(
+      context,
+      context.players.filter((p) => p.id !== targetPlayerId),
+    ),
+    kickedPlayerIds: [...context.kickedPlayerIds, targetPlayerId],
+  };
+}
+
 /** A player's own new name and photo; nobody else's seat changes. */
 function setProfile(
   context: GameContext,
@@ -342,12 +375,35 @@ const VOYAGE_START = {
   offWithTongueStatus: undefined,
 } satisfies Partial<GameContext>;
 
+/**
+ * Adds a result that came just now, for every phone to show until closed. No
+ * two of a voyage's results have come at the same time.
+ */
+const withResult = (
+  results: VoyageResult[],
+  result: VoyageResult extends infer R
+    ? R extends VoyageResult
+      ? Omit<R, "at">
+      : never
+    : never,
+) => [
+  ...results,
+  {
+    ...result,
+    at: Math.max(Date.now(), (results.at(-1)?.at ?? 0) + 1),
+  } as VoyageResult,
+];
+
+const withoutRituals = (results: VoyageResult[]) =>
+  results.filter((r) => r.kind !== "ritual");
+
 /** Outside a voyage: nothing of one, no deal and no picks. */
 const NO_VOYAGE = {
   ...VOYAGE_START,
   assignments: undefined,
   originalRoles: undefined,
   captainId: undefined,
+  results: [],
   roleSelectionStatus: undefined,
 } satisfies Partial<GameContext>;
 
@@ -367,6 +423,7 @@ function beginVoyage(context: GameContext, assignments: Assignments) {
     captainId:
       context.players[Math.floor(Math.random() * context.players.length)].id,
     originalRoles: { ...assignments },
+    results: withResult([], { kind: "captain" }),
     roleSelectionStatus: undefined,
   };
 }
@@ -398,13 +455,14 @@ function dealSelectedRoles(context: GameContext) {
 }
 
 /**
- * RESET_GAME: the voyage's dealt roles and Captain, every seat back in the
- * game as dealt, and nothing else of the voyage kept.
+ * RESET_GAME: the voyage's dealt roles and Captain with the announcement,
+ * every seat back in the game as dealt, and nothing else of the voyage kept.
  */
 function resetVoyage(context: GameContext) {
   return {
     ...VOYAGE_START,
     assignments: { ...context.originalRoles },
+    results: context.results.filter((r) => r.kind === "captain"),
     players: context.players.map(freshSeat),
   };
 }
@@ -472,6 +530,7 @@ const initialContext: GameContext = {
   ...NO_VOYAGE,
   code: "",
   players: [],
+  kickedPlayerIds: [],
   roleDistributionMode: "automatic",
   roleCounts: getDefaultRoleCountsForPlayerCount(0),
   roleCountsCustomized: false,
@@ -711,19 +770,23 @@ function completeCabinSearch(
     assignments = {},
     originalRoles = {},
     cabinSearchCount,
+    results,
   }: GameContext,
   status: CaptainCabinSearchStatus,
 ): Partial<GameContext> {
-  const target = status.targetPlayerId;
+  const { searcherId, targetPlayerId: target } = status;
+  const result = {
+    role: assignments[target],
+    originalRole: originalRoles[target],
+  };
   return {
-    captainCabinSearchStatus: {
-      ...status,
-      state: "COMPLETED",
-      result: {
-        role: assignments[target],
-        originalRole: originalRoles[target],
-      },
-    },
+    captainCabinSearchStatus: { ...status, state: "COMPLETED", result },
+    results: withResult(results, {
+      kind: "search",
+      searcherId,
+      targetPlayerId: target,
+      ...result,
+    }),
     cabinSearchCount: cabinSearchCount + 1,
     players: players.map((p) =>
       p.id === target ? { ...p, isUnconvertible: true } : p,
@@ -745,7 +808,7 @@ function askForRemoval({ playerId, targetPlayerId }: RemovalRequest) {
  * Cult Leader counts as a Cultist), and makes the target unconvertible.
  */
 function executeFlogging(
-  players: Player[],
+  { players, results }: GameContext,
   status: FloggingStatus,
   assignments: Assignments,
 ): Partial<GameContext> {
@@ -761,6 +824,11 @@ function executeFlogging(
   return {
     isFloggingUsed: true,
     floggingStatus: { ...status, state: "COMPLETED", result: { notRole } },
+    results: withResult(results, {
+      kind: "flogging",
+      targetPlayerId: targetId,
+      notRole,
+    }),
     players: players.map((p) =>
       p.id === targetId ? { ...p, notRole, isUnconvertible: true } : p,
     ),
@@ -797,22 +865,20 @@ function cultWon({ feedTheKrakenStatus }: GameContext) {
 
 /** Eliminates the target. The Cult wins when the target is the Cult Leader. */
 function executeFeedTheKraken(
-  { players, feedTheKrakenCount }: GameContext,
+  { players, feedTheKrakenCount, results }: GameContext,
   status: FeedTheKrakenStatus,
   assignments: Assignments,
 ): Partial<GameContext> {
-  const targetId = status.targetPlayerId;
+  const { targetPlayerId } = status;
+  const result = {
+    targetPlayerId,
+    cultVictory: assignments[targetPlayerId] === "CULT_LEADER",
+  };
   return {
-    feedTheKrakenStatus: {
-      ...status,
-      state: "COMPLETED",
-      result: {
-        targetPlayerId: targetId,
-        cultVictory: assignments[targetId] === "CULT_LEADER",
-      },
-    },
+    feedTheKrakenStatus: { ...status, state: "COMPLETED", result },
+    results: withResult(results, { kind: "feeding", ...result }),
     players: players.map((p) =>
-      p.id === targetId ? { ...p, isEliminated: true } : p,
+      p.id === targetPlayerId ? { ...p, isEliminated: true } : p,
     ),
     feedTheKrakenCount: feedTheKrakenCount + 1,
   };
@@ -1169,28 +1235,16 @@ export const gameMachine = setup({
 
     emptyRoom: assign(initialContext),
 
-    addPlayer: assign(({ context, event }) => {
-      const { playerId, playerName, playerPhoto } = event as JoinLobbyEvent;
-      if (context.players.some((p) => p.id === playerId))
-        // A rejoin keeps the seat's profile; UPDATE_PROFILE changes it.
-        return { players: setOnline(context.players, playerId, true) };
-      return seat(context, [
-        ...context.players,
-        createPlayer(playerId, playerName, playerPhoto, false),
-      ]);
-    }),
+    addPlayer: assign(({ context, event }) =>
+      addPlayer(context, event as JoinLobbyEvent),
+    ),
 
     removePlayer: assign(({ context, event }) =>
       unseat(context, (event as LeaveLobbyEvent).playerId),
     ),
 
     kickPlayer: assign(({ context, event }) =>
-      seat(
-        context,
-        context.players.filter(
-          (p) => p.id !== (event as KickPlayerEvent).targetPlayerId,
-        ),
-      ),
+      kickPlayer(context, (event as KickPlayerEvent).targetPlayerId),
     ),
 
     updateProfile: assign(({ context, event }) =>
@@ -1245,6 +1299,16 @@ export const gameMachine = setup({
         context.players,
         (event as CancelRoleSelectionEvent).playerId,
       ),
+    })),
+
+    // A new ritual puts away the results of the ones before it.
+    putAwayRituals: assign(({ context }) => ({
+      results: withoutRituals(context.results),
+    })),
+
+    // However a ritual ends, its outcome is on its own status.
+    recordRitual: assign(({ context }, ritual: Ritual) => ({
+      results: withResult(context.results, { kind: "ritual", ritual }),
     })),
 
     // Conversion actions
@@ -1416,7 +1480,7 @@ export const gameMachine = setup({
 
     executeFlogging: assign(({ context }) =>
       executeFlogging(
-        context.players,
+        context,
         context.floggingStatus as FloggingStatus,
         context.assignments as Assignments,
       ),
@@ -1668,6 +1732,8 @@ export const gameMachine = setup({
         },
 
         conversion: {
+          entry: "putAwayRituals",
+          exit: { type: "recordRitual", params: "conversion" },
           initial: "pending",
           states: {
             pending: {
@@ -1768,6 +1834,8 @@ export const gameMachine = setup({
         },
 
         cultCabinSearch: {
+          entry: "putAwayRituals",
+          exit: { type: "recordRitual", params: "cabinSearch" },
           initial: "setup",
           // Note: We intentionally do NOT clear cabinSearchStatus on COMPLETED
           // The client needs to display the results before the user navigates away
@@ -1816,6 +1884,8 @@ export const gameMachine = setup({
         },
 
         gunsStash: {
+          entry: "putAwayRituals",
+          exit: { type: "recordRitual", params: "gunsStash" },
           initial: "waiting",
           states: {
             // Any player still in the game can cancel during the Ready

@@ -48,7 +48,8 @@
  * first run drops and returns phones. After every step both runs record the
  * state and the context without isOnline, and the check requires them equal.
  * The badge law runs the real GameServer over an in-memory partyserver and
- * storage, with six phones and seats p0 to p5. Each phone connects through
+ * storage, with six phones and seats p0 to p5. A restart may find a game
+ * saved before 2026-12-25, with no results and no list of removed players. Each phone connects through
  * the worker's fetch with its own id in _pk, and the stand-in names the
  * connection and files it by name as partyserver does. A restart is a new
  * server on the same storage whose old phones are simply gone, as on
@@ -412,7 +413,7 @@ type Wire =
   | { kind: "close"; phone: number }
   | { kind: "reconnect"; phone: number; seat: number; late: boolean }
   | { kind: "host"; phone: number; act: "START_GAME" | "ADD_BOT" }
-  | { kind: "restart" };
+  | { kind: "restart"; old: boolean };
 
 const phone = fc.integer({ min: 0, max: PHONES - 1 });
 const wire: fc.Arbitrary<Wire> = fc.oneof(
@@ -438,7 +439,11 @@ const wire: fc.Arbitrary<Wire> = fc.oneof(
   },
   {
     weight: 1,
-    arbitrary: fc.record({ kind: fc.constant("restart" as const) }),
+    arbitrary: fc.record({
+      kind: fc.constant("restart" as const),
+      // The game was saved by the release before 2026-12-25.
+      old: fc.boolean(),
+    }),
   },
   {
     weight: 2,
@@ -463,7 +468,7 @@ const host = (p: number, act: "START_GAME" | "ADD_BOT"): Wire => ({
   phone: p,
   act,
 });
-const restart: Wire = { kind: "restart" };
+const restart: Wire = { kind: "restart", old: false };
 const reconnect = (p: number, late: boolean): Wire => ({
   kind: "reconnect",
   phone: p,
@@ -476,6 +481,7 @@ const wires: Record<string, Wire[]> = {
   returned: [close(2), join(2, 2)],
   switched: [join(3, 5), join(4, 1)],
   restarted: [restart, join(0, 0), join(5, 1)],
+  updated: [{ kind: "restart", old: true }, join(0, 0), join(5, 5)],
   bot: [host(0, "ADD_BOT"), restart, join(1, 1)],
   started: [host(0, "START_GAME"), close(3), join(3, 3), join(4, 5)],
   reconnected: [
@@ -541,6 +547,7 @@ function badges(steps: Wire[]) {
     }
     if (s.kind === "restart") {
       reached.add(roster.includes("bot") ? "bot" : "restarted");
+      if (s.old) reached.add("updated");
       held.clear();
       open.clear();
     }
@@ -572,6 +579,16 @@ function storage() {
       data.set(key, structuredClone(value));
     },
   };
+}
+
+/** Makes the saved game one of the release before 2026-12-25. */
+async function age({ get, put }: ReturnType<typeof storage>) {
+  const saved = (await get("gameSnapshot")) as {
+    context: Record<string, unknown>;
+  };
+  delete saved.context.results;
+  delete saved.context.kickedPlayerIds;
+  await put("gameSnapshot", saved);
 }
 
 async function serve(
@@ -682,6 +699,7 @@ async function serve(
       if (s.kind === "restart") {
         sockets.clear();
         phones.clear();
+        if (s.old) await age(ctx.storage);
         server = await boot();
       }
       observe("closes", closes);
@@ -712,6 +730,7 @@ oracleProperty<Wire[], unknown[]>({
     "party/snapshot.ts#markPlayersOffline",
     "party/machine/gameMachine.ts#setOnline",
     "party/machine/gameMachine.ts#createPlayer",
+    "party/machine/gameMachine.ts#gameMachine",
   ],
   law: {
     statement:

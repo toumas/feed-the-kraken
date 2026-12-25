@@ -126,9 +126,33 @@ export interface FeedTheKrakenStatus {
   };
 }
 
+export type Ritual = "conversion" | "cabinSearch" | "gunsStash";
+
+/**
+ * Something the voyage has produced for its players to read. A phone shows
+ * each until its player closes it, and tells them apart by when they came.
+ */
+export type VoyageResult = { at: number } & (
+  | { kind: "captain" }
+  | { kind: "ritual"; ritual: Ritual }
+  | {
+      kind: "search";
+      searcherId: string;
+      targetPlayerId: string;
+      role: Role;
+      originalRole: Role;
+    }
+  | { kind: "flogging"; targetPlayerId: string; notRole: Role }
+  | { kind: "feeding"; targetPlayerId: string; cultVictory: boolean }
+);
+
 export interface GameContext {
   code: string;
   players: Player[];
+  /** Whom the host removed and who has not joined again since. */
+  kickedPlayerIds: string[];
+  /** The voyage's results, the oldest first. */
+  results: VoyageResult[];
   roleDistributionMode: "automatic" | "manual";
   roleCounts: RoleCounts;
   roleCountsCustomized: boolean;
@@ -181,6 +205,8 @@ export type JoinLobbyEvent = {
   playerId: string;
   playerName: string;
   playerPhoto: string | null;
+  /** The phone reconnects by itself: nobody asked to join. */
+  returning?: boolean;
 };
 
 export type UpdateProfileEvent = {

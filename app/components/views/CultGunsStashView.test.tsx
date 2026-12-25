@@ -9,7 +9,7 @@ let mockLobby: any = null;
 let mockMyRole = "SAILOR";
 let mockMyPlayerId = "player1";
 const mockConfirmGunsStashReady = vi.fn();
-const mockSubmitGunsStashDistribution = vi.fn();
+const mockSubmitGunsStashDistribution = vi.fn(() => true);
 const mockSubmitGunsStashAction = vi.fn();
 const mockCancelGunsStash = vi.fn();
 

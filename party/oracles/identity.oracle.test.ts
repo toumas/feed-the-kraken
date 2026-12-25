@@ -5,11 +5,13 @@
  * target's refusal, and takes resets and bots only from the host. It owns
  * identity.ts, prompts.ts and the isHost and isPromptedPlayer guards.
  *
+ * ```ts
  * admit(identity, "c1", {type:"SUBMIT_CONVERSION_ACTION",playerId:"p0",...}) // → playerId of c1's seat
  * admit(identity, "c2", {type:"JOIN_LOBBY",playerId:"p0",secret:"wrong"}) // → errors.seatTaken when p0 holds another secret
  * actor.send({type:"FLOGGING_CONFIRMATION_RESPONSE",playerId:"p3",confirmed:true}) // → still pending when p2 was asked
  * denialNotice(context, {type:"FLOGGING_CONFIRMATION_RESPONSE",playerId:"p2",confirmed:false}) // → errors.floggingDenied to the asker
  * actor.send({type:"RESET_GAME",playerId:"p1"}) // → ignored unless p1 hosts
+ * ```
  *
  * Why is a player ID not enough? Every client receives every ID in the
  * roster, so an ID says who a message is about, never who sent it.

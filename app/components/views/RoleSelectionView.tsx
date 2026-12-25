@@ -48,9 +48,8 @@ export function RoleSelectionView() {
   const allConfirmed = confirmedCount === totalPlayers;
 
   const handleRoleSelect = (role: Role) => {
-    if (hasConfirmed) return;
+    if (hasConfirmed || !selectRole(role)) return;
 
-    selectRole(role);
     setPendingRole(role);
     setLocalError(null);
     setError(null);
@@ -58,8 +57,7 @@ export function RoleSelectionView() {
   };
 
   const handleConfirmRole = () => {
-    confirmRole();
-    setShowConfirmModal(false);
+    if (confirmRole()) setShowConfirmModal(false);
   };
 
   return (

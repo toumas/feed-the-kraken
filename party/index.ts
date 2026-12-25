@@ -118,19 +118,22 @@ export class GameServer extends Server<Env> {
 
       if (data.type === "JOIN_LOBBY") {
         const snapshot = this.gameActor.getSnapshot();
-        const missingLobby = snapshot.matches({ lobby: "empty" });
-        const newPlayerInGame =
-          snapshot.matches("playing") &&
-          !snapshot.context.players.some(
-            (player) => player.id === data.playerId,
-          );
-        if (missingLobby || newPlayerInGame) {
+        const { players, kickedPlayerIds } = snapshot.context;
+        const refusal = snapshot.matches({ lobby: "empty" })
+          ? "errors.lobbyNotFound"
+          : snapshot.matches("playing") &&
+              !players.some((player) => player.id === data.playerId)
+            ? "errors.voyageAlreadyStarted"
+            : // A phone that comes back by itself does not bring back a player
+              // the host removed; the player can, by joining again.
+              data.returning && kickedPlayerIds.includes(data.playerId)
+              ? "errors.youWereKicked"
+              : undefined;
+        if (refusal) {
           sender.send(
             JSON.stringify({
               type: "ERROR",
-              message: missingLobby
-                ? "errors.lobbyNotFound"
-                : "errors.voyageAlreadyStarted",
+              message: refusal,
               joinRejected: true,
             }),
           );
@@ -187,9 +190,9 @@ export class GameServer extends Server<Env> {
         this.gameActor.send(event);
       }
 
-      // Tell the phones a voyage began, so they show its results afresh. A
-      // Start that starts nothing stays quiet: the phones would reopen the
-      // results their players closed.
+      // Tell the phones a voyage began. A page loaded before 2026-12-25 shows
+      // its results afresh then, so a Start that starts nothing stays quiet:
+      // that page would reopen the results its player closed.
       const after = this.gameActor.getSnapshot();
       if (before.matches("lobby") && after.matches("playing"))
         this.broadcast(JSON.stringify(gameStarted(after)));

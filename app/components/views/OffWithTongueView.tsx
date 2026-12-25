@@ -37,10 +37,7 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
   }
 
   const handlePlayerSelect = (targetId: string) => {
-    if (error) {
-      setError(null);
-    }
-    handleOffWithTongueRequest(targetId);
+    if (handleOffWithTongueRequest(targetId)) setError(null);
   };
 
   return (
@@ -88,11 +85,13 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
           <WaitingOverlay
             title={t("offWithTongue.waitingConfirmation")}
             description={t("offWithTongue.waitingConfirmationDesc")}
+            target={lobby.players.find(
+              (p) => p.id === lobby.offWithTongueStatus?.targetPlayerId,
+            )}
             spinner="border-amber-500"
             cancelLabel={t("actions.cancelRequest")}
             onCancel={() => {
-              cancelRemovalRequest();
-              onDismiss();
+              if (cancelRemovalRequest()) onDismiss();
             }}
           />
         )}

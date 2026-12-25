@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DenialView } from "./DenialView";
 
 // Mock the useGame hook
-const mockHandleDenialOfCommand = vi.fn();
+const mockHandleDenialOfCommand = vi.fn(() => true);
 vi.mock("../../context/GameContext", () => ({
   useGame: () => ({
     handleDenialOfCommand: mockHandleDenialOfCommand,
@@ -60,6 +60,19 @@ describe("DenialView", () => {
 
     expect(mockHandleDenialOfCommand).toHaveBeenCalledTimes(1);
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open when the phone is disconnected and the tap is ignored", async () => {
+    const user = userEvent.setup();
+    const onDismiss = vi.fn();
+    mockHandleDenialOfCommand.mockReturnValueOnce(false);
+    render(<DenialView onDismiss={onDismiss} />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Yes, I Deny Command" }),
+    );
+
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 
   it("calls onDismiss when cancel is clicked", async () => {

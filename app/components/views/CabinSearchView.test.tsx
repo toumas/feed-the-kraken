@@ -120,9 +120,8 @@ describe("CabinSearchView", () => {
   const defaultContext: Partial<GameContextValue> = {
     lobby: defaultLobby as unknown as GameContextValue["lobby"],
     myPlayerId: "p1",
-    handleCabinSearch: vi.fn(),
-    cabinSearchResult: null,
-    clearCabinSearchResult: vi.fn(),
+    handleCabinSearch: vi.fn(() => true),
+    cabinSearchResult: undefined,
     error: null,
     setError: vi.fn(),
   };
@@ -137,7 +136,7 @@ describe("CabinSearchView", () => {
   });
 
   it("lets the searcher cancel the wait for an answer", () => {
-    const cancelRemovalRequest = vi.fn();
+    const cancelRemovalRequest = vi.fn(() => true);
     const onDismiss = vi.fn();
     mockUseGame.mockReturnValue({
       ...defaultContext,
@@ -202,9 +201,11 @@ describe("CabinSearchView", () => {
 
   describe("Confirmation Dialog", () => {
     const onDismiss = vi.fn();
+    const close = vi.fn();
 
     beforeEach(() => {
       onDismiss.mockClear();
+      close.mockClear();
     });
 
     it("prompts for confirmation if closing without revealing", () => {
@@ -215,6 +216,7 @@ describe("CabinSearchView", () => {
           role: "SAILOR",
           originalRole: null,
           isConverted: false,
+          close,
         },
       });
 
@@ -226,7 +228,7 @@ describe("CabinSearchView", () => {
       // Modal should be visible
       expect(screen.getByText("Confirm close?")).toBeDefined();
       expect(onDismiss).not.toHaveBeenCalled();
-      expect(defaultContext.clearCabinSearchResult).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
 
       // Click Cancel
       const cancelButtons = screen.getAllByText("actions.cancel");
@@ -240,7 +242,7 @@ describe("CabinSearchView", () => {
 
       fireEvent.click(screen.getByText("actions.confirm"));
       expect(onDismiss).toHaveBeenCalled();
-      expect(defaultContext.clearCabinSearchResult).toHaveBeenCalled();
+      expect(close).toHaveBeenCalled();
     });
 
     it("does not prompt if already revealed", () => {
@@ -251,6 +253,7 @@ describe("CabinSearchView", () => {
           role: "SAILOR",
           originalRole: null,
           isConverted: false,
+          close,
         },
       });
 
@@ -264,7 +267,7 @@ describe("CabinSearchView", () => {
 
       expect(screen.queryByText("Confirm close?")).toBeNull();
       expect(onDismiss).toHaveBeenCalled();
-      expect(defaultContext.clearCabinSearchResult).toHaveBeenCalled();
+      expect(close).toHaveBeenCalled();
     });
   });
 });

@@ -340,7 +340,10 @@ const cases: Record<Scene, History> = {
 const law = "eliminated-no-effect";
 oracleProperty<History, boolean[]>({
   id: law,
-  owns: ["party/machine/gameMachine.ts#isInGame"],
+  owns: [
+    "party/machine/gameMachine.ts#isInGame",
+    "party/machine/gameMachine.ts#gameMachine",
+  ],
   law: {
     statement:
       "For every play message from an eliminated player, nothing in the game changes: after every step, the voyage is the same as the voyage where the message was never sent.",

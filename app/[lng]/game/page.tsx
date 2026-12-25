@@ -68,7 +68,6 @@ export default function GamePage() {
     floggingConfirmationPrompt,
     handleFloggingConfirmationResponse,
     floggingReveal,
-    clearFloggingReveal,
 
     handleStartConversion,
     handleRespondConversion,
@@ -76,19 +75,13 @@ export default function GamePage() {
     handleBackToLobby,
 
     startCabinSearch, // For Cult Cabin Search (Server driven)
-    isConversionDismissed,
-    setIsConversionDismissed,
-    isCabinSearchDismissed,
-    setIsCabinSearchDismissed,
-
     startGunsStash,
-    isGunsStashDismissed,
-    setIsGunsStashDismissed,
+    captainAnnouncement,
+    ritualResult,
 
     handleFeedTheKrakenResponse,
     feedTheKrakenPrompt,
     feedTheKrakenResult,
-    clearFeedTheKrakenResult,
 
     offWithTonguePrompt,
     handleOffWithTongueResponse,
@@ -107,24 +100,6 @@ export default function GamePage() {
   const [showBackToLobbyConfirm, setShowBackToLobbyConfirm] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
 
-  const [isCaptainAnnouncementDismissed, setIsCaptainAnnouncementDismissed] =
-    useState(() => {
-      if (typeof window !== "undefined") {
-        return (
-          localStorage.getItem("kraken_captain_announcement_dismissed") ===
-          "true"
-        );
-      }
-      return false;
-    });
-
-  // Persist dismissal state
-  useEffect(() => {
-    if (typeof window !== "undefined" && isCaptainAnnouncementDismissed) {
-      localStorage.setItem("kraken_captain_announcement_dismissed", "true");
-    }
-  }, [isCaptainAnnouncementDismissed]);
-
   const isLeavingRef = useRef(false);
 
   useEffect(() => {
@@ -137,9 +112,9 @@ export default function GamePage() {
   }, [lobby, router]);
 
   const handleLeave = () => {
+    if (!leaveLobby()) return;
     isLeavingRef.current = true;
     router.replace("/");
-    leaveLobby();
   };
 
   const handleDismissLocalView = () => {
@@ -184,6 +159,9 @@ export default function GamePage() {
   const me = lobby.players.find((p) => p.id === myPlayerId);
   const isEliminated = me?.isEliminated;
 
+  // The ritual whose outcome, complete or interrupted, is still to be read.
+  const ended = ritualResult?.ritual;
+
   // Determine Active View
   let activeView = "DASHBOARD";
 
@@ -196,7 +174,7 @@ export default function GamePage() {
   else if (
     !isEliminated &&
     (lobby.conversionStatus?.state === "ACTIVE" ||
-      (lobby.conversionStatus?.state === "COMPLETED" && !isConversionDismissed))
+      (lobby.conversionStatus?.state === "COMPLETED" && ended === "conversion"))
   ) {
     activeView = "CONVERSION";
   }
@@ -206,7 +184,7 @@ export default function GamePage() {
     (lobby.cabinSearchStatus?.state === "SETUP" ||
       lobby.cabinSearchStatus?.state === "ACTIVE" ||
       (lobby.cabinSearchStatus?.state === "COMPLETED" &&
-        !isCabinSearchDismissed))
+        ended === "cabinSearch"))
   ) {
     activeView = "CULT_CABIN_SEARCH";
   }
@@ -215,7 +193,7 @@ export default function GamePage() {
     !isEliminated &&
     (lobby.gunsStashStatus?.state === "WAITING_FOR_PLAYERS" ||
       lobby.gunsStashStatus?.state === "DISTRIBUTION" ||
-      (lobby.gunsStashStatus?.state === "COMPLETED" && !isGunsStashDismissed))
+      (lobby.gunsStashStatus?.state === "COMPLETED" && ended === "gunsStash"))
   ) {
     activeView = "CULT_GUNS_STASH";
   }
@@ -251,6 +229,8 @@ export default function GamePage() {
     activeView = localView;
   }
 
+  const closeRitual = () => ritualResult?.close();
+
   return (
     <>
       <Activity mode={activeView === "ROLE_SELECTION" ? "visible" : "hidden"}>
@@ -258,19 +238,17 @@ export default function GamePage() {
       </Activity>
 
       <Activity mode={activeView === "CONVERSION" ? "visible" : "hidden"}>
-        <ConversionView onDismiss={() => setIsConversionDismissed(true)} />
+        <ConversionView onDismiss={closeRitual} />
       </Activity>
 
       <Activity
         mode={activeView === "CULT_CABIN_SEARCH" ? "visible" : "hidden"}
       >
-        <CultCabinSearchView
-          onDismiss={() => setIsCabinSearchDismissed(true)}
-        />
+        <CultCabinSearchView onDismiss={closeRitual} />
       </Activity>
 
       <Activity mode={activeView === "CULT_GUNS_STASH" ? "visible" : "hidden"}>
-        <CultGunsStashView onDismiss={() => setIsGunsStashDismissed(true)} />
+        <CultGunsStashView onDismiss={closeRitual} />
       </Activity>
 
       <Activity mode={activeView === "CABIN_SEARCH" ? "visible" : "hidden"}>
@@ -353,12 +331,12 @@ export default function GamePage() {
 
       {/* Cult Cabin Search Cancellation Modal */}
       {lobby.cabinSearchStatus?.state === "CANCELLED" &&
-        !isCabinSearchDismissed && (
+        ended === "cabinSearch" && (
           <CancellationModal.Root
             isOpen={true}
             onDismiss={() => {
               setError(null);
-              setIsCabinSearchDismissed(true);
+              closeRitual();
             }}
           >
             <CancellationModal.Header title={t("cabinSearch.title")} />
@@ -373,7 +351,7 @@ export default function GamePage() {
             <CancellationModal.Action
               onClick={() => {
                 setError(null);
-                setIsCabinSearchDismissed(true);
+                closeRitual();
               }}
             />
           </CancellationModal.Root>
@@ -381,11 +359,8 @@ export default function GamePage() {
 
       {/* Guns Stash Cancellation Modal */}
       {lobby.gunsStashStatus?.state === "CANCELLED" &&
-        !isGunsStashDismissed && (
-          <CancellationModal.Root
-            isOpen={true}
-            onDismiss={() => setIsGunsStashDismissed(true)}
-          >
+        ended === "gunsStash" && (
+          <CancellationModal.Root isOpen={true} onDismiss={closeRitual}>
             <CancellationModal.Header title={t("cultGunsStash.title")} />
             <CancellationModal.Body
               message={t("cultGunsStash.interrupted")}
@@ -395,9 +370,7 @@ export default function GamePage() {
                   : t("cultGunsStash.cancelled")
               }
             />
-            <CancellationModal.Action
-              onClick={() => setIsGunsStashDismissed(true)}
-            />
+            <CancellationModal.Action onClick={closeRitual} />
           </CancellationModal.Root>
         )}
 
@@ -494,10 +467,9 @@ export default function GamePage() {
                         {t("flogging.isDefinitely")}
                       </p>
                       <p
-                        className={`text-3xl font-bold ${getRoleColor(floggingReveal.revealedRole)}`}
+                        className={`text-3xl font-bold ${getRoleColor(floggingReveal.notRole)}`}
                       >
-                        {t("game.not")}{" "}
-                        {t(`roles.${floggingReveal.revealedRole}`)}
+                        {t("game.not")} {t(`roles.${floggingReveal.notRole}`)}
                       </p>
                     </div>
                   </div>
@@ -507,7 +479,7 @@ export default function GamePage() {
 
             <button
               type="button"
-              onClick={clearFloggingReveal}
+              onClick={floggingReveal.close}
               className="shrink-0 px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition-colors"
             >
               {t("actions.done")}
@@ -519,11 +491,8 @@ export default function GamePage() {
       {/* Conversion Status Modal */}
       {lobby.conversionStatus &&
         lobby.conversionStatus.state === "CANCELLED" &&
-        !isConversionDismissed && (
-          <CancellationModal.Root
-            isOpen={true}
-            onDismiss={() => setIsConversionDismissed(true)}
-          >
+        ended === "conversion" && (
+          <CancellationModal.Root isOpen={true} onDismiss={closeRitual}>
             <CancellationModal.Header title={t("conversion.title")} />
             <CancellationModal.Body
               message={t("conversion.interrupted")}
@@ -533,17 +502,14 @@ export default function GamePage() {
                   : t("conversion.failed")
               }
             />
-            <CancellationModal.Action
-              onClick={() => setIsConversionDismissed(true)}
-            />
+            <CancellationModal.Action onClick={closeRitual} />
           </CancellationModal.Root>
         )}
 
       {/* Conversion Pending Modal */}
       {!isEliminated &&
         lobby.conversionStatus &&
-        lobby.conversionStatus.state === "PENDING" &&
-        !isConversionDismissed && (
+        lobby.conversionStatus.state === "PENDING" && (
           <ReadyCheckModal.Root
             readyLabel={t("actions.accepted")}
             pendingLabel={t("actions.pending")}
@@ -676,7 +642,7 @@ export default function GamePage() {
             )}
             <button
               type="button"
-              onClick={clearFeedTheKrakenResult}
+              onClick={feedTheKrakenResult.close}
               className="px-8 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition-colors"
             >
               {t("actions.done")}
@@ -741,8 +707,7 @@ export default function GamePage() {
             <ConfirmationModal.Button
               variant="destructive"
               onClick={() => {
-                setShowResetConfirm(false);
-                handleResetGame();
+                if (handleResetGame()) setShowResetConfirm(false);
               }}
             >
               {t("game.resetGame")}
@@ -773,8 +738,7 @@ export default function GamePage() {
             <ConfirmationModal.Button
               variant="destructive"
               onClick={() => {
-                setShowBackToLobbyConfirm(false);
-                handleBackToLobby();
+                if (handleBackToLobby()) setShowBackToLobbyConfirm(false);
               }}
             >
               {t("actions.confirm")}
@@ -783,7 +747,7 @@ export default function GamePage() {
         </ConfirmationModal.Root>
       )}
       {/* Captain Announcement Modal */}
-      {firstCaptain && !isCaptainAnnouncementDismissed && (
+      {firstCaptain && captainAnnouncement && (
         <ConfirmationModal.Root isOpen={true}>
           <ConfirmationModal.Header
             title={t("captainAnnouncement.title")}
@@ -807,7 +771,7 @@ export default function GamePage() {
             <ConfirmationModal.Button
               variant="primary"
               className="w-full py-4 text-lg"
-              onClick={() => setIsCaptainAnnouncementDismissed(true)}
+              onClick={captainAnnouncement.close}
             >
               {t("captainAnnouncement.ok")}
             </ConfirmationModal.Button>

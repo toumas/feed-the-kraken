@@ -4,8 +4,10 @@
  * not are all cleared and everyone chooses again, and nobody is told which
  * role clashed. It owns picksDealt and confirmPick.
  *
+ * ```ts
  * actor.send({type:"CONFIRM_ROLE",playerId:"p4"}) // → dealt when the picks match the counts
  * actor.send({type:"CONFIRM_ROLE",playerId:"p4"}) // → every pick cleared, still selecting, unmatched
+ * ```
  *
  * Why not tell a player their role is taken? Picks are hidden, and a phone
  * face-up on the table saying "Cult Leader is taken" shows the table what

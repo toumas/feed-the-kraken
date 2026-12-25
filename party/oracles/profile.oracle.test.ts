@@ -223,7 +223,10 @@ function reached({ moves }: Plan) {
 
 oracleProperty<History, Seat[][], Plan>({
   id: "profile",
-  owns: ["party/machine/gameMachine.ts#setProfile"],
+  owns: [
+    "party/machine/gameMachine.ts#setProfile",
+    "party/machine/gameMachine.ts#gameMachine",
+  ],
   law: {
     statement:
       "For every profile change in the lobby, only the sender's own name and photo change, to the ones sent; a change from someone without a seat changes nothing; a rejoin keeps the seat's name and photo.",

@@ -208,31 +208,22 @@ const { mockedGameContext } = vi.hoisted(() => ({
     error: null as string | null,
     setError: vi.fn(),
     cabinSearchPrompt: null,
-    cabinSearchResult: null as GameContextValue["cabinSearchResult"],
+    cabinSearchResult: undefined as GameContextValue["cabinSearchResult"],
     handleCabinSearchResponse: vi.fn(),
     floggingConfirmationPrompt: null,
     handleFloggingConfirmationResponse: vi.fn(),
     floggingReveal: null,
-    clearFloggingReveal: vi.fn(),
     handleStartConversion: vi.fn(),
     handleRespondConversion: vi.fn(),
     handleResetGame: vi.fn(),
     handleBackToLobby: vi.fn(),
     startCabinSearch: vi.fn(),
-    isConversionDismissed: false,
-    setIsConversionDismissed: vi.fn(),
-    isCabinSearchDismissed: false,
-    setIsCabinSearchDismissed: vi.fn(),
+    captainAnnouncement: undefined as GameContextValue["captainAnnouncement"],
+    ritualResult: undefined as GameContextValue["ritualResult"],
     startGunsStash: vi.fn(),
-    isGunsStashDismissed: false,
-    setIsGunsStashDismissed: vi.fn(),
     handleFeedTheKrakenResponse: vi.fn(),
     feedTheKrakenPrompt: null,
-    feedTheKrakenResult: null as {
-      targetPlayerId: string;
-      cultVictory: boolean;
-    } | null,
-    clearFeedTheKrakenResult: vi.fn(),
+    feedTheKrakenResult: undefined as GameContextValue["feedTheKrakenResult"],
     offWithTonguePrompt: null,
     handleOffWithTongueResponse: vi.fn(),
   },
@@ -256,16 +247,15 @@ describe("GamePage", () => {
     mockedGameContext.myPlayerId = "p1";
     mockedGameContext.myRole = "SAILOR";
     mockedGameContext.error = null;
-    mockedGameContext.feedTheKrakenResult = null;
+    mockedGameContext.feedTheKrakenResult = undefined;
     mockedGameContext.cabinSearchPrompt = null;
-    mockedGameContext.cabinSearchResult = null;
+    mockedGameContext.cabinSearchResult = undefined;
     mockedGameContext.floggingConfirmationPrompt = null;
     mockedGameContext.floggingReveal = null;
     mockedGameContext.feedTheKrakenPrompt = null;
     mockedGameContext.offWithTonguePrompt = null;
-    mockedGameContext.isConversionDismissed = false;
-    mockedGameContext.isCabinSearchDismissed = false;
-    mockedGameContext.isGunsStashDismissed = false;
+    mockedGameContext.captainAnnouncement = undefined;
+    mockedGameContext.ritualResult = undefined;
 
     // Reset localStorage for new tests
     if (typeof localStorage !== "undefined") {
@@ -372,8 +362,13 @@ describe("GamePage", () => {
 
     it("restores an undismissed cabin-search result after reloading", () => {
       mockedGameContext.cabinSearchResult = {
+        kind: "search",
+        at: 1,
+        close: vi.fn(),
+        searcherId: "p1",
         targetPlayerId: "p2",
         role: "PIRATE",
+        originalRole: "PIRATE",
       };
       render(<GamePage />);
       expect(screen.getByTestId("cabin-search-view")).toBeVisible();
@@ -540,6 +535,9 @@ describe("GamePage", () => {
         ];
       }
       mockedGameContext.feedTheKrakenResult = {
+        kind: "feeding",
+        at: 1,
+        close: vi.fn(),
         targetPlayerId: "p2",
         cultVictory: false,
       };
@@ -555,6 +553,9 @@ describe("GamePage", () => {
         ];
       }
       mockedGameContext.feedTheKrakenResult = {
+        kind: "feeding",
+        at: 1,
+        close: vi.fn(),
         targetPlayerId: "p2",
         cultVictory: true,
       };
@@ -565,42 +566,26 @@ describe("GamePage", () => {
   });
 
   describe("Captain Announcement", () => {
-    it("shows captain announcement modal when captain is appointed", () => {
-      if (mockedGameContext.lobby) {
-        const captain = createMockPlayer({ id: "p2", name: "Captain Jack" });
-        mockedGameContext.lobby.players = [createMockPlayer(), captain];
-        mockedGameContext.lobby.captainId = "p2";
-      }
+    const appoint = () => {
+      if (!mockedGameContext.lobby) return;
+      const captain = createMockPlayer({ id: "p2", name: "Captain Jack" });
+      mockedGameContext.lobby.players = [createMockPlayer(), captain];
+      mockedGameContext.lobby.captainId = "p2";
+    };
+
+    it("shows an unread captain announcement until OK is clicked", () => {
+      appoint();
+      const close = vi.fn();
+      mockedGameContext.captainAnnouncement = { kind: "captain", at: 1, close };
       render(<GamePage />);
       expect(screen.getByText("captainAnnouncement.title")).toBeDefined();
       expect(screen.getByText("Captain Jack")).toBeDefined();
+      fireEvent.click(screen.getByText("captainAnnouncement.ok"));
+      expect(close).toHaveBeenCalled();
     });
 
-    it("dismisses captain announcement modal when OK is clicked", () => {
-      if (mockedGameContext.lobby) {
-        const captain = createMockPlayer({ id: "p2", name: "Captain Jack" });
-        mockedGameContext.lobby.players = [createMockPlayer(), captain];
-        mockedGameContext.lobby.captainId = "p2";
-      }
-      render(<GamePage />);
-      // Click the OK button
-      const okButton = screen.getByText("captainAnnouncement.ok");
-      fireEvent.click(okButton);
-      // Expect modal to be gone
-      expect(screen.queryByText("captainAnnouncement.title")).toBeNull();
-      // Verify persistence
-      expect(
-        localStorage.getItem("kraken_captain_announcement_dismissed"),
-      ).toBe("true");
-    });
-
-    it("does not show captain announcement modal if already dismissed in localStorage", () => {
-      localStorage.setItem("kraken_captain_announcement_dismissed", "true");
-      if (mockedGameContext.lobby) {
-        const captain = createMockPlayer({ id: "p2", name: "Captain Jack" });
-        mockedGameContext.lobby.players = [createMockPlayer(), captain];
-        mockedGameContext.lobby.captainId = "p2";
-      }
+    it("does not show a captain announcement that was closed", () => {
+      appoint();
       render(<GamePage />);
       expect(screen.queryByText("captainAnnouncement.title")).toBeNull();
     });

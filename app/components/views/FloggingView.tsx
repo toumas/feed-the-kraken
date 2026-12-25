@@ -38,10 +38,7 @@ export function FloggingView({ onDismiss }: { onDismiss: () => void }) {
   }
 
   const handlePlayerSelect = (targetId: string) => {
-    if (error) {
-      setError(null);
-    }
-    handleFloggingRequest(targetId);
+    if (handleFloggingRequest(targetId)) setError(null);
   };
 
   return (
@@ -88,11 +85,13 @@ export function FloggingView({ onDismiss }: { onDismiss: () => void }) {
           <WaitingOverlay
             title={t("flogging.waitingConfirmation")}
             description={t("flogging.punishmentRequest")}
+            target={lobby.players.find(
+              (p) => p.id === lobby.floggingStatus?.targetPlayerId,
+            )}
             spinner="border-amber-500"
             cancelLabel={t("actions.cancelRequest")}
             onCancel={() => {
-              cancelRemovalRequest();
-              onDismiss();
+              if (cancelRemovalRequest()) onDismiss();
             }}
           />
         )}

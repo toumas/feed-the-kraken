@@ -525,6 +525,7 @@ for (const [law, kinds, statement, authority, at] of laws) {
       "party/machine/gameMachine.ts#dealSelectedRoles",
       "party/machine/gameMachine.ts#dealRoles",
       "party/machine/gameMachine.ts#isInGame",
+      "party/machine/gameMachine.ts#gameMachine",
     ],
     law: { statement, authority, limits: LIMITS },
     histories: histories(arbitrary, cases),

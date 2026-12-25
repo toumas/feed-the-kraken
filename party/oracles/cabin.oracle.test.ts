@@ -2,8 +2,10 @@
  * This oracle owns cabin claims and readiness in gameMachine and cabin-claims.ts.
  * After each setup event, the public snapshot must reflect all reservations.
  *
+ * ```ts
  * actor.send({type:"CLAIM_CULT_CABIN_SEARCH_ROLE",playerId:"p1",role:"CREW"}) // → shared Crew
  * actor.send({type:"PLAYER_DISCONNECTED",playerId:"p4"}) // → still SETUP when p4 has not claimed
+ * ```
  *
  * Why does a dropped phone hold up the search? Every survivor owes a claim,
  * online or not, so the setup waits until they come back and claim; an

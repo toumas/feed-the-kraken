@@ -3,10 +3,12 @@
  * seat shows exactly as it joined, each later join must preserve the roster
  * and deal, and each reset must leave an unfinished deal playable.
  *
+ * ```ts
  * actor.send({type:"JOIN_LOBBY",playerId:"new",playerName:"New",playerPhoto:"data:…"})
  *   // → in the lobby: a new seat with that name and photo, Online, fresh, notRole null
  *   // → no change after start
  * actor.send({type:"RESET_GAME"}) // → still selecting when the deal is unfinished
+ * ```
  *
  * Why check a selection after reset? A stale SELECTING screen can survive
  * even after the actor stops accepting choices.

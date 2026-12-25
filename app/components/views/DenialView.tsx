@@ -14,8 +14,7 @@ export function DenialView({ onDismiss }: DenialViewProps) {
   const { t } = useT("common");
 
   const onConfirm = () => {
-    handleDenialOfCommand();
-    onDismiss();
+    if (handleDenialOfCommand()) onDismiss();
   };
 
   const onCancel = () => {

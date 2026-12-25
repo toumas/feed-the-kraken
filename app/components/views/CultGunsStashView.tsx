@@ -60,8 +60,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
     return () => clearTimeout(timer);
   }, [sent]);
   const allocate = (next: Record<string, number>) => {
-    setSent(next);
-    submitGunsStashDistribution(next);
+    if (submitGunsStashDistribution(next)) setSent(next);
   };
   const selectedAnswer = gunsStashStatus?.playerAnswers?.[myPlayerId] ?? null;
 

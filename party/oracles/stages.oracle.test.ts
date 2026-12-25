@@ -449,6 +449,7 @@ const USES = [
   "mode",
   "counts",
   "bot",
+  "kick",
   "profile",
   "start",
   "pick",
@@ -488,6 +489,7 @@ const messageFor = (use: Use, by: number): GameEvent => {
       counts: { SAILOR: 1, PIRATE: 3, CULT_LEADER: 1, CULTIST: 1 },
     },
     bot: { type: "ADD_BOT", playerId },
+    kick: { type: "KICK_PLAYER", playerId, targetPlayerId: id(1) },
     profile: {
       type: "UPDATE_PROFILE",
       playerId,
@@ -511,6 +513,7 @@ const rooms: Record<string, Used> = {
   "never used": { crew: 0, steps: [], code: "NEW" },
   "manual roles": { crew: 6, steps: by0("mode"), code: "NEW" },
   "edited counts": { crew: 6, steps: by0("counts"), code: "NEW" },
+  "a kick": { crew: 6, steps: by0("kick"), code: "NEW" },
   "a voyage": { crew: 6, steps: by0("start", "stash", "deny"), code: "NEW" },
   "the picks": { crew: 6, steps: by0("mode", "start", "pick"), code: "NEW" },
 };
@@ -547,6 +550,8 @@ oracleProperty<Used, unknown>({
           hasTongue: true,
         },
       ],
+      kickedPlayerIds: [],
+      results: [],
       roleDistributionMode: "automatic",
       // One player's counts at this table: the Cult Leader every table has.
       roleCounts: { SAILOR: 0, PIRATE: 0, CULT_LEADER: 1, CULTIST: 0 },
@@ -567,6 +572,7 @@ oracleProperty<Used, unknown>({
     if (crew !== 6) return [];
     const opening = steps.filter((s) => s.by === 0).map((s) => s.use);
     if (opening[0] === "counts") return ["edited counts"];
+    if (opening[0] === "kick") return ["a kick"];
     if (opening[0] === "start") return ["a voyage"];
     if (opening[0] !== "mode") return [];
     return opening[1] === "start"

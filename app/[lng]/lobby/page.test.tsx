@@ -39,7 +39,7 @@ vi.mock("../../components/InlineError", () => ({
 
 // Mock GameContext values
 let mockLobby: { status: string; roleSelectionStatus?: unknown } | null = null;
-const mockLeaveLobby = vi.fn();
+const mockLeaveLobby = vi.fn(() => true);
 let mockError: string | null = null;
 const mockSetError = vi.fn();
 

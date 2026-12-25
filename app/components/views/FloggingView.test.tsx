@@ -14,8 +14,9 @@ let mockLobby: object | null = {
 let mockError: string | null = "Test error message";
 let mockFloggingReveal: object | null = null;
 const mockSetError = vi.fn();
-const mockHandleFloggingRequest = vi.fn();
-const mockCancelRemovalRequest = vi.fn();
+// The phone is connected, so every tap goes.
+const mockHandleFloggingRequest = vi.fn(() => true);
+const mockCancelRemovalRequest = vi.fn(() => true);
 
 // Mock the useGame hook
 vi.mock("../../context/GameContext", () => ({
@@ -108,7 +109,7 @@ describe("FloggingView", () => {
   });
 
   it("calls onDismiss when floggingReveal is set", () => {
-    mockFloggingReveal = { targetPlayerId: "player2", revealedRole: "SAILOR" };
+    mockFloggingReveal = { targetPlayerId: "player2", notRole: "SAILOR" };
     const onDismiss = vi.fn();
     render(<FloggingView onDismiss={onDismiss} />);
 

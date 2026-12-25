@@ -17,11 +17,11 @@
  * server.onMessage(target, FLOGGING_CONFIRMATION_RESPONSE no) // → errors.floggingDenied to every phone of the asker
  * ```
  *
- * Why must a refused Start stay quiet? A phone that gets GAME_STARTED
- * forgets which results its player closed, so a Captain's Cabin Search
- * result, a flogging reveal or a Feed the Kraken result opens again. A
- * guest's Start, a Start with four seats, or a second Start during a voyage
- * starts nothing, and must not reopen them.
+ * Why must a refused Start stay quiet? A page loaded before 2026-12-25 that
+ * gets GAME_STARTED forgets which results its player closed, so a Captain's
+ * Cabin Search result, a flogging reveal or a Feed the Kraken result opens
+ * again. A guest's Start, a Start with four seats, or a second Start during a
+ * voyage starts nothing, and must not reopen them.
  *
  * Four parts decide the replies. The gate: a voyage starts when the host
  * sends Start in the lobby with five or more seats. The room: a lobby
@@ -38,7 +38,11 @@
  * that holds another secret or to a bot's seat (Decision by Tuomas Ukkola,
  * GitHub toumas, 2026-12-24), or with no secret, the joining phone alone
  * gets errors.seatTaken or errors.seatSecretRequired with joinRejected, and
- * the roster stays as it was. For every Captain claim in a Cult Cabin Search
+ * the roster stays as it was. For every player the host removed, a join to
+ * the lobby that their phone makes by itself gets errors.youWereKicked with
+ * joinRejected, and the roster stays as it was; no other join gets it, so the
+ * player can join again (Decision by Tuomas Ukkola, GitHub toumas,
+ * 2026-12-25). For every Captain claim in a Cult Cabin Search
  * by a player who lost their tongue, that phone gets
  * errors.silencedCannotClaimCaptain and the game does not receive the claim
  * (party/index.ts: "Players who have lost their tongue cannot claim Captain");
@@ -66,7 +70,8 @@
  * or as binary, which the server reads as text. Phone n plays seat pn with its
  * own secret, and phone 7 is a second tab that joins as a seated player. Other
  * acts: a join to a seated player's seat with a wrong secret or none, a join
- * as the first bot, a player leaving, bots, Starts from anyone, Back to Lobby,
+ * as the first bot, a player leaving or removed by the host, a phone that joins again by itself,
+ * bots, Starts from anyone, Back to Lobby,
  * flogging and tongue requests that the target's phone answers yes or no right
  * after (it may hold no seat, so the request waits, or answer a request
  * already settled), calling a request off, Captain and Crew claims each in a
@@ -123,6 +128,7 @@ const DENIED = {
 };
 const LOBBY_REFUSALS = ["errors.lobbyNotFound", "errors.voyageAlreadyStarted"];
 const SEAT_REFUSALS = ["errors.seatTaken", "errors.seatSecretRequired"];
+const KICKED = "errors.youWereKicked";
 
 // Messages the server can read that are not a phone's to send: one the game
 // does not know, and two of XState's own, which would stop the game for good.
@@ -153,6 +159,16 @@ const act = fc.oneof(
     secret: fc.constantFrom("bad", "none"),
   }),
   fc.record({ k: fc.constant("leave" as const), phone }),
+  fc.record({
+    k: fc.constant("kick" as const),
+    // Mostly the host's phone.
+    phone: fc.constantFrom(0, 0, 0, 1),
+    seat: phone,
+  }),
+  {
+    weight: 2,
+    arbitrary: fc.record({ k: fc.constant("return" as const), phone }),
+  },
   fc.record({ k: fc.constant("bot" as const) }),
   fc.record({ k: fc.constant("possess" as const), phone }),
   fc.record({ k: fc.constant("back" as const), phone: anyPhone }),
@@ -312,6 +328,46 @@ const cases = {
       { k: "ask", kind: "tongue", phone: 2, target: 3, yes: false },
     ],
   },
+  // A removed player's phone comes back by itself: in the lobby, then during
+  // the voyage.
+  removed: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(5),
+      { k: "kick", phone: 0, seat: 5 },
+      { k: "return", phone: 5 },
+      { k: "return", phone: 4 },
+      start(0),
+      { k: "return", phone: 5 },
+    ],
+  },
+  // The removed player joins again, and then the phone may come back.
+  welcome: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(2),
+      { k: "kick", phone: 0, seat: 1 },
+      { k: "kick", phone: 0, seat: 2 },
+      { k: "join", phone: 1 },
+      { k: "return", phone: 1 },
+      { k: "return", phone: 2 },
+    ],
+  },
+  // Everyone leaves, and the next lobby there knows no removed player.
+  emptied: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(1),
+      { k: "kick", phone: 0, seat: 1 },
+      { k: "leave", phone: 0 },
+      { k: "return", phone: 1 },
+      create,
+      { k: "return", phone: 1 },
+    ],
+  },
   // Messages the server cannot read each get the error.
   unreadable: {
     ...plain,
@@ -409,6 +465,7 @@ type Step = {
   started: number[];
   refused: [number, string][];
   seat: [number, string][];
+  kicked: [number, string][];
   notice: [number, string][];
   claim: [number, string][];
   invalid: [number, string][];
@@ -429,6 +486,7 @@ function model(h: History) {
   let phase: "empty" | "lobby" | "playing" = "empty";
   let code: string | null = null;
   const roster: string[] = [];
+  const kicked = new Set<string>();
   const holder = new Map<number, string>();
   // Each seat's secret, and the copy the storage keeps across a restart.
   let secrets = new Map<string, string>();
@@ -472,6 +530,7 @@ function model(h: History) {
       started: [],
       refused: [],
       seat: [],
+      kicked: [],
       notice: [],
       claim: [],
       invalid: [],
@@ -500,6 +559,7 @@ function model(h: History) {
         secrets.set(seat, secret);
         holder.set(from, seat);
         if (!roster.includes(seat)) roster.push(seat);
+        if (kicked.delete(seat)) reach.add("welcome");
         // The phone sees its own seat: its own role once dealt, no other.
         step.view = phase === "playing" ? [seat] : [];
         if (h.failing) {
@@ -517,7 +577,8 @@ function model(h: History) {
           host = seatOf(0);
         }
         break;
-      case "join": {
+      case "join":
+      case "return": {
         const seat = seatOf(a.phone);
         if (phase === "empty") {
           step.refused.push([from, "errors.lobbyNotFound"]);
@@ -525,6 +586,9 @@ function model(h: History) {
         } else if (phase === "playing" && !roster.includes(seat)) {
           step.refused.push([from, "errors.voyageAlreadyStarted"]);
           reach.add("lateJoin");
+        } else if (a.k === "return" && kicked.has(seat)) {
+          step.kicked.push([from, KICKED]);
+          reach.add("removed");
         } else {
           if (phase === "playing") reach.add("rejoin");
           enter(seat, `secret-${a.phone}`);
@@ -559,9 +623,25 @@ function model(h: History) {
             host = next.find((seat) => held.includes(seat)) ?? next[0];
             if (host !== next[0]) reach.add("handedOver");
           }
-          if (roster.length === 0) phase = "empty";
+          if (roster.length === 0) {
+            if (kicked.size > 0) reach.add("emptied");
+            phase = "empty";
+            code = null;
+            kicked.clear();
+          }
         }
         break;
+      case "kick": {
+        // The host removes another player, in the lobby only.
+        const seat = seatOf(a.seat);
+        const at = roster.indexOf(seat);
+        if (phase === "lobby" && seated && mine === host && seat !== host)
+          if (at >= 0) {
+            roster.splice(at, 1);
+            kicked.add(seat);
+          }
+        break;
+      }
       case "bot":
         if (phase === "lobby" && seated && mine === host)
           roster.push(`bot-${++bots}`);
@@ -753,8 +833,9 @@ async function driver(h: History, observe: Observe) {
       );
       await settle();
     };
-    const join = (p: number, seat: number, secret?: string) =>
+    const join = (p: number, seat: number, secret?: string, more = {}) =>
       send(p, {
+        ...more,
         type: "JOIN_LOBBY",
         playerId: seatOf(seat),
         playerName: seatOf(seat),
@@ -822,6 +903,17 @@ async function driver(h: History, observe: Observe) {
           break;
         case "join":
           await join(a.phone, a.phone, `secret-${a.phone}`);
+          break;
+        case "return":
+          await join(a.phone, a.phone, `secret-${a.phone}`, {
+            returning: true,
+          });
+          break;
+        case "kick":
+          await send(a.phone, {
+            type: "KICK_PLAYER",
+            targetPlayerId: seatOf(a.seat),
+          });
           break;
         case "tab":
           if (await seated(a.seat)) await join(TAB, a.seat, `secret-${a.seat}`);
@@ -920,6 +1012,10 @@ async function driver(h: History, observe: Observe) {
         ),
       );
       observe(
+        "kicked",
+        errors((m) => !!m.joinRejected && m.message === KICKED),
+      );
+      observe(
         "claim",
         errors((m) => m.message === SILENCED),
       );
@@ -939,8 +1035,8 @@ async function driver(h: History, observe: Observe) {
           ? 0
           : a.k === "tab"
             ? TAB
-            : a.k === "join" || a.k === "steal" || a.k === "possess"
-              ? a.phone
+            : ["join", "return", "steal", "possess"].includes(a.k)
+              ? (a as { phone: number }).phone
               : undefined;
       const heard = joiner === undefined ? [] : (inbox.get(joiner) ?? []);
       const states = heard.some((m) => m.joinRejected)
@@ -983,7 +1079,7 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     "server-started",
     ["started"],
     "For every message, every phone gets GAME_STARTED exactly when that message started a voyage.",
-    `party/index.ts: "For game start, also send GAME_STARTED"; app/context/GameContext.tsx reopens closed results on it. ${decision}a Start that starts nothing sends no GAME_STARTED.`,
+    `party/index.ts: "For game start, also send GAME_STARTED"; a page loaded before 2026-12-25 reopens closed results on it. ${decision}a Start that starts nothing sends no GAME_STARTED.`,
     "refusedStart",
     [0, 1, 2],
   ],
@@ -1001,6 +1097,14 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     "For every join to a seat that holds another secret, to a bot's seat, or with no secret, the joining phone alone gets errors.seatTaken or errors.seatSecretRequired with joinRejected, and the roster stays as it was.",
     `party/identity.ts, admit; party/oracles/identity.oracle.test.ts, identity-join. ${decision}the phone is told why it was turned away. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: no phone holds a bot's seat.`,
     "seatTaken",
+    [],
+  ],
+  [
+    "server-kicked",
+    ["kicked", "roster"],
+    "For every player the host removed, a join to the lobby that their phone makes by itself, on reconnecting or reopening, gets errors.youWereKicked with joinRejected, and the roster stays as it was; no other join gets it.",
+    "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-25: reconnecting or reopening the app never gives a kicked player the seat back; only joining again does.",
+    "removed",
     [],
   ],
   [

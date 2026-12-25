@@ -4,11 +4,13 @@
  * server sends every connection the view of the seat it holds, and an
  * unseated connection the view of no seat.
  *
+ * ```ts
  * viewFor("p7", snapshot).context.originalRoles // → the original Pirates when p7 is a Pirate
  * viewFor("p2", snapshot).context.assignments // → { p2: "SAILOR" } for a Sailor
  * viewFor("p3", snapshot).context.assignments // → p3's role and the Cult Leader once p3 is converted
  * viewFor(undefined, snapshot).context.assignments // → {} before a join
  * gameStarted(snapshot) // → { type: "GAME_STARTED" }, no roles
+ * ```
  *
  * Why not send everything and let the client hide it? Every client can read
  * its own socket, so whatever it receives, its player knows.
@@ -126,6 +128,7 @@ const cases: Record<string, History> = {
   turncoat: plan([convert(8)]),
   fallback: plan([convert(0)]),
   searched: plan([search(2, 4)]),
+  searchedTwice: plan([search(2, 4), search(3, 5)]),
   protected: plan([search(4, 8), convert(2)]),
   cult: plan([convert(5), cult(3, 5, 9), cult(1, 2, 4)]),
   limit: plan([convert(2), convert(3), convert(4), convert(5), search(5, 0)]),
@@ -154,7 +157,8 @@ function predict({ deal, steps, alias, leaver }: History) {
   let searches = 0;
   let cultUsed = false;
   let ritual: { choice: number | null; turned: number | null } | null = null;
-  let found: { searcher: number; fact: string } | null = null;
+  // Every search's result, which its searcher keeps when another begins.
+  const found: { searcher: number; fact: string }[] = [];
   let claims: number[] | null = null;
   const reached = new Set<string>();
   const views: unknown[] = [];
@@ -183,7 +187,8 @@ function predict({ deal, steps, alias, leaver }: History) {
         facts.add(`role ${id(leader)} CULT_LEADER`);
         if (ritual?.turned === v) facts.add(`turned ${id(v)}`);
       }
-      if (found?.searcher === v) facts.add(found.fact);
+      for (const { searcher, fact } of found)
+        if (searcher === v) facts.add(fact);
     }
     return [...facts].sort();
   };
@@ -266,10 +271,11 @@ function predict({ deal, steps, alias, leaver }: History) {
       if (searches < 2) {
         searches++;
         unconvertible.add(target);
-        found = {
+        found.push({
           searcher: s.searcher,
           fact: `found ${id(target)} ${role[target]} ${original[target]}`,
-        };
+        });
+        if (found.length === 2) reached.add("searchedTwice");
         reached.add("searched");
       } else reached.add("limit");
       point("searched");
@@ -316,6 +322,9 @@ function facts(view: unknown) {
     out.add(
       `found ${search.targetPlayerId} ${search.result.role} ${search.result.originalRole}`,
     );
+  for (const r of c.results ?? [])
+    if (r.kind === "search")
+      out.add(`found ${r.targetPlayerId} ${r.role} ${r.originalRole}`);
   if (c.initialGameState) out.add("initial");
   return [...out].sort();
 }
@@ -349,6 +358,7 @@ function shared(view: unknown) {
     }
   }
   delete context.captainCabinSearchStatus?.result;
+  context.results = context.results?.filter((r) => r.kind !== "search");
   // The search-quiz and guns oracles judge each seat's part of a cover quiz.
   for (const quiz of [context.cabinSearchStatus, context.gunsStashStatus]) {
     const parts = quiz as Record<string, unknown> | undefined;

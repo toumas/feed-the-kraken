@@ -52,7 +52,7 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
     const lieutenantClaimed = Object.values(claims).includes("LIEUTENANT");
 
     const activePlayers = sortPlayersWithSelfFirst(
-      lobby.players.filter((p) => !p.isEliminated && p.isOnline),
+      lobby.players.filter((p) => !p.isEliminated),
       myPlayerId,
     );
     const allClaimed = activePlayers.every((p) => claims[p.id]);
@@ -89,7 +89,9 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
                       </span>
                     ) : (
                       <span className="text-slate-500 text-sm font-bold flex items-center gap-1">
-                        {t("roleSelection.pending")}
+                        {t(
+                          p.isOnline ? "roleSelection.pending" : "game.offline",
+                        )}
                       </span>
                     )}
                   </div>
@@ -172,8 +174,7 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
           <button
             type="button"
             onClick={() => {
-              setError(null);
-              cancelCabinSearch();
+              if (cancelCabinSearch()) setError(null);
             }}
             className="w-full py-3 bg-red-900/30 hover:bg-red-900/50 text-red-200 rounded-xl font-bold transition-colors border border-red-900/50"
           >

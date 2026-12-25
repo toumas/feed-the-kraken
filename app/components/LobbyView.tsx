@@ -34,7 +34,8 @@ import { RoleCountEditor } from "./RoleCountEditor";
 interface LobbyViewProps {
   lobby: LobbyState;
   myPlayerId: string;
-  onUpdateProfile: (name: string, photo: string | null) => void;
+  /** Says whether the profile was saved. */
+  onUpdateProfile: (name: string, photo: string | null) => boolean;
   onLeave: () => void;
   onStart: () => void;
   onAddBot: () => void;
@@ -207,8 +208,7 @@ export function LobbyView({
                 initialName={myPlayer?.name || ""}
                 initialPhoto={myPlayer?.photoUrl || null}
                 onSave={(name, photo) => {
-                  onUpdateProfile(name, photo);
-                  save();
+                  if (onUpdateProfile(name, photo)) save();
                 }}
               >
                 <ProfileEditor.Photo />

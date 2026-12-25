@@ -2,10 +2,12 @@
  * This oracle owns conversion eligibility and the leader's choice in gameMachine
  * and conversion-targets.ts. It checks each choice and the timed result.
  *
+ * ```ts
  * actor.send({type:"SUBMIT_CONVERSION_ACTION",playerId:"p0",action:"PICK_PLAYER",targetId:"p1"})
  * // → p1 selected when p0 leads and p1 is eligible
  * // → choice unchanged when p0 does not lead
  * clock.increment(31000) // → chosen target or an eligible fallback
+ * ```
  *
  * Why can a Cultist be converted? The original Cultist can learn the leader's
  * identity once. For every ritual, an original Cultist is eligible until

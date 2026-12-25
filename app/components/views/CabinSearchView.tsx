@@ -25,7 +25,6 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
     handleCabinSearch,
     cancelRemovalRequest,
     cabinSearchResult,
-    clearCabinSearchResult,
     error,
     setError,
   } = useGame();
@@ -36,13 +35,13 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
   const [hasRevealed, setHasRevealed] = useState(false);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
-  // Each search needs its own reveal/close confirmation.
+  // Each result needs its own reveal/close confirmation.
+  const resultAt = cabinSearchResult?.at;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it runs for each result
   useEffect(() => {
-    if (isPending) {
-      setHasRevealed(false);
-      setShowCloseConfirm(false);
-    }
-  }, [isPending]);
+    setHasRevealed(false);
+    setShowCloseConfirm(false);
+  }, [resultAt]);
 
   const getRoleDetails = (role: Role) => {
     const color = getRoleColor(role);
@@ -87,10 +86,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
   }
 
   const handlePlayerSelect = (targetId: string) => {
-    if (error) {
-      setError(null);
-    }
-    handleCabinSearch(targetId);
+    if (handleCabinSearch(targetId)) setError(null);
   };
 
   const targetPlayer = cabinSearchResult
@@ -144,11 +140,13 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
           <WaitingOverlay
             title={t("cabinSearch.waitingConfirmation")}
             description={t("cabinSearch.waitingConfirmationDesc")}
+            target={lobby.players.find(
+              (p) => p.id === lobby.captainCabinSearchStatus?.targetPlayerId,
+            )}
             spinner="border-cyan-500"
             cancelLabel={t("cabinSearch.cancelSearch")}
             onCancel={() => {
-              cancelRemovalRequest();
-              onDismiss();
+              if (cancelRemovalRequest()) onDismiss();
             }}
           />
         )}
@@ -223,7 +221,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
                     setShowCloseConfirm(true);
                     return;
                   }
-                  clearCabinSearchResult();
+                  cabinSearchResult.close();
                   onDismiss();
                 }}
                 className="w-full mt-4 py-4 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl transition-all active:scale-95 border border-slate-700"
@@ -235,7 +233,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
         )}
 
         {/* Close Confirmation Modal */}
-        {showCloseConfirm && (
+        {cabinSearchResult && showCloseConfirm && (
           <ConfirmationModal.Root isOpen={true}>
             <ConfirmationModal.Header title={t("cabinSearch.title")} />
             <ConfirmationModal.Body>
@@ -252,7 +250,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
                 variant="primary"
                 onClick={() => {
                   setShowCloseConfirm(false);
-                  clearCabinSearchResult();
+                  cabinSearchResult.close();
                   onDismiss();
                 }}
               >
