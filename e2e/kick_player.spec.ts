@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test.describe("Kick Player Flow", () => {
   test("Host kicks player and player can rejoin", async ({ browser }) => {

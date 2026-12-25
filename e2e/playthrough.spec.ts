@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
 import { completeIdentifyPage, identifyRole } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test.use({ actionTimeout: 10_000 });
 

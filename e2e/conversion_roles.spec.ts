@@ -1,9 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
 import {
   completeIdentifyPage,
   identifyRole,
   withRoleRevealed,
 } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test.describe("Conversion Role Display", () => {
   test.setTimeout(120000); // Longer timeout for 6 players and conversion

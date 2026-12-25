@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 // A tap before the page hydrates, common on a slow phone, must still
 // navigate, so the home actions must work without scripts.

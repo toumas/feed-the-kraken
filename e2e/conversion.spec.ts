@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
 import { completeIdentifyPage, identifyRole } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test.describe("Conversion to Cult", () => {
   test.setTimeout(90000);

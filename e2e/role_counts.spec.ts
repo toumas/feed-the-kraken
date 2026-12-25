@@ -1,11 +1,11 @@
+import { completeIdentifyPage, withRoleRevealed } from "./helpers";
 import {
   type Browser,
   type BrowserContext,
   expect,
   type Page,
   test,
-} from "@playwright/test";
-import { completeIdentifyPage, withRoleRevealed } from "./helpers";
+} from "./test";
 
 const TEST_PHOTO =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
 import { completeIdentifyPage, withRoleRevealed } from "./helpers";
+import { expect, type Page, test } from "./test";
 
 test.describe("Cult Role Visibility in 11-Player Games", () => {
   test.setTimeout(180000); // 11 players takes time
