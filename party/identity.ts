@@ -11,8 +11,14 @@ export type Admission =
   | { kind: "reject"; error: string }
   | { kind: "drop" };
 
-// Only the server reports a connection going; a return is a JOIN_LOBBY.
-const SERVER_ONLY = new Set(["PLAYER_DISCONNECTED", "RESUME_QUIZ"]);
+/**
+ * What no phone may send. Only the server reports a connection going (a
+ * return is a JOIN_LOBBY) and resumes a quiz. XState's own events would stop
+ * the game for everyone or end a quiz early, and it throws on the wildcard.
+ */
+const isServerOnly = (type: string) =>
+  ["PLAYER_DISCONNECTED", "RESUME_QUIZ", "*"].includes(type) ||
+  type.startsWith("xstate.");
 
 export function createIdentity(secrets: Record<string, string> = {}): Identity {
   return { seats: new Map(), secrets: new Map(Object.entries(secrets)) };
@@ -34,8 +40,7 @@ export function admit(
   if (typeof message !== "object" || message === null) return { kind: "drop" };
   const { secret, ...fields } = message as Record<string, unknown>;
   const type = fields.type;
-  if (typeof type !== "string" || SERVER_ONLY.has(type))
-    return { kind: "drop" };
+  if (typeof type !== "string" || isServerOnly(type)) return { kind: "drop" };
 
   if (type === "CREATE_LOBBY" || type === "JOIN_LOBBY") {
     const seat = fields.playerId;

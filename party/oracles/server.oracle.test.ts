@@ -85,7 +85,8 @@
  * gate is the host and five seats; the deal oracle owns the rest of it.
  * Only flogging and tongue requests are made. A view is told apart by the
  * roles it shows; no ritual runs that would show more. A message of an
- * unknown type is readable: the game ignores it.
+ * unknown type is readable: the game ignores it, and one named after
+ * XState's own events never reaches it.
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -123,6 +124,10 @@ const DENIED = {
 };
 const LOBBY_REFUSALS = ["errors.lobbyNotFound", "errors.voyageAlreadyStarted"];
 const SEAT_REFUSALS = ["errors.seatTaken", "errors.seatSecretRequired"];
+
+// Messages the server can read that are not a phone's to send: one the game
+// does not know, and two of XState's own, which would stop the game for good.
+const IGNORED = ['{"type":"NOPE"}', '{"type":"xstate.stop"}', '{"type":"*"}'];
 
 // --- Histories --------------------------------------------------------------
 
@@ -185,7 +190,7 @@ const act = fc.oneof(
       "7",
       '{"type":5}',
       '{"type":"START_GAME"}',
-      '{"type":"NOPE"}',
+      ...IGNORED,
     ),
   }),
 );
@@ -319,6 +324,17 @@ const cases = {
       { k: "garbage", phone: 1, text: "7" },
       { k: "garbage", phone: 2, text: "not json" },
       { k: "garbage", phone: 0, text: '{"type":"NOPE"}' },
+    ],
+  },
+  // A player forges XState's own events: the voyage goes on for everyone.
+  forged: {
+    ...plain,
+    acts: [
+      ...voyage,
+      ...IGNORED.map((text): Act => ({ k: "garbage", phone: 2, text })),
+      { k: "ask", kind: "flog", phone: 1, target: 3, yes: false },
+      { k: "back", phone: 0 },
+      { k: "leave", phone: 4 },
     ],
   },
   // After a restart, a seat still takes only its first secret.
@@ -587,7 +603,10 @@ function model(h: History) {
         open.clear();
         break;
       case "garbage":
-        if (raw.k === "garbage" && raw.text !== '{"type":"NOPE"}') {
+        if (raw.k === "garbage" && IGNORED.includes(raw.text)) {
+          if (raw.text !== IGNORED[0] && phase === "playing" && seated)
+            reach.add("forged");
+        } else {
           step.invalid.push([from, INVALID]);
           step.broken = 1;
           reach.add("unreadable");

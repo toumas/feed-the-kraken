@@ -17,8 +17,11 @@
  * claimed that ID; the secrets outlive a server restart, the seats do not.
  * For every message from a seated connection, the game receives it with the
  * seat in playerId, and in initiatorId when the event has one. A connection
- * without a seat, a malformed message, or a server-only event such as
- * PLAYER_DISCONNECTED reaches nothing. For every join, a seat takes the
+ * without a seat, a malformed message, or a server-only event reaches
+ * nothing: PLAYER_DISCONNECTED, RESUME_QUIZ, and the events XState raises
+ * for itself, which stop the game for good (xstate.stop, or the wildcard *
+ * and xstate.error, which it throws on) or end a quiz before its countdown
+ * (xstate.after). For every join, a seat takes the
  * secret it first registered, says errors.seatTaken for another and
  * errors.seatSecretRequired for none, and the game never receives a secret.
  * For every closed connection, its seat goes offline only when no other tab
@@ -56,7 +59,15 @@ const actions = [
   ["KICK_PLAYER", "playerId"],
   ["START_CULT_GUNS_STASH", "initiatorId"],
 ] as const;
-const serverOnly = ["PLAYER_DISCONNECTED"] as const;
+// What the server and XState send themselves.
+const serverOnly = [
+  "PLAYER_DISCONNECTED",
+  "RESUME_QUIZ",
+  "xstate.stop",
+  "xstate.after.conversionQuiz.game.playing.conversion.active",
+  "xstate.error.actor.quiz",
+  "*",
+] as const;
 // Malformed messages: the first four reach nothing, the last two are joins
 // whose seat or secret is not a string.
 const junk: unknown[] = [
@@ -134,7 +145,12 @@ const wires: Record<string, Wire> = {
   initiator: [joinAs(0, 0), joinAs(1, 1), act(1, 0, 1)],
   responder: [joinAs(0, 0), joinAs(1, 1), act(1, 0, 2)],
   unseated: [act(2, 0), act(2, 1, 3), close(2)],
-  server: [joinAs(0, 0), { conn: 0, kind: "server", action: 0, claimed: 1 }],
+  server: [
+    joinAs(0, 0),
+    ...serverOnly.map(
+      (_, action): Step => ({ conn: 0, kind: "server", action, claimed: 1 }),
+    ),
+  ],
   junk: [
     joinAs(0, 0),
     ...junk.map((_, v): Step => ({ conn: 0, kind: "junk", variant: v })),
