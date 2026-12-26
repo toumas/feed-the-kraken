@@ -1,7 +1,14 @@
 "use client";
 
 import { EyeOff, Pause } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useT } from "../i18n/client";
 import { cn } from "../utils";
 
@@ -12,9 +19,6 @@ interface RoleRevealContextValue {
   isRevealed: boolean;
   isPaused: boolean;
   tapCount: number;
-  revealTimestamp: number | null;
-  remainingTimeMs: number;
-  startReveal: () => void;
   endReveal: () => void;
   handleTap: () => void;
   handlePauseStart: () => void;
@@ -43,6 +47,11 @@ interface RootProps {
   onHide?: () => void;
 }
 
+/**
+ * A card that shows after five quick taps and hides after five seconds of
+ * viewing; holding it stops the clock. It hides too when its screen is
+ * covered: whoever uncovers the screen may not be alone.
+ */
 function Root({
   children,
   className,
@@ -53,76 +62,37 @@ function Root({
   const [isRevealed, setIsRevealed] = useState(defaultRevealed);
   const [isPaused, setIsPaused] = useState(false);
   const [taps, setTaps] = useState<number[]>([]);
-  const [revealTimestamp, setRevealTimestamp] = useState<number | null>(
-    defaultRevealed ? Date.now() : null,
-  );
-  // remainingTimeMs is exposed for context but managed via ref for timer logic
-  const [remainingTimeMs, setRemainingTimeMs] = useState(AUTO_HIDE_DURATION_MS);
+  // The viewing time left of this reveal.
+  const leftRef = useRef(AUTO_HIDE_DURATION_MS);
 
-  // Use ref to track remaining time for timer calculations (avoids effect re-triggers)
-  const remainingTimeMsRef = useRef(AUTO_HIDE_DURATION_MS);
-  const timerStartTimeRef = useRef<number | null>(
-    defaultRevealed ? Date.now() : null,
-  );
-
-  const startReveal = () => {
-    setRevealTimestamp(Date.now());
-    remainingTimeMsRef.current = AUTO_HIDE_DURATION_MS;
-    setRemainingTimeMs(AUTO_HIDE_DURATION_MS);
-    timerStartTimeRef.current = Date.now();
-    setIsRevealed(true);
-    onReveal?.();
-  };
-  const endReveal = () => {
-    setRevealTimestamp(null);
-    remainingTimeMsRef.current = AUTO_HIDE_DURATION_MS;
-    setRemainingTimeMs(AUTO_HIDE_DURATION_MS);
-    timerStartTimeRef.current = null;
+  const endReveal = useCallback(() => {
     setIsRevealed(false);
     setIsPaused(false);
     onHide?.();
-  };
+  }, [onHide]);
 
-  const handlePauseStart = () => {
-    if (!isPaused && timerStartTimeRef.current) {
-      // Calculate remaining time when pausing
-      const elapsed = Date.now() - timerStartTimeRef.current;
-      const remaining = Math.max(0, remainingTimeMsRef.current - elapsed);
-      remainingTimeMsRef.current = remaining;
-      setRemainingTimeMs(remaining);
-    }
-    setIsPaused(true);
-  };
-
-  const handlePauseEnd = () => {
-    if (isPaused) {
-      // Reset timer start to now so remaining time is used correctly
-      timerStartTimeRef.current = Date.now();
-    }
-    setIsPaused(false);
-  };
-
-  // Auto-hide when revealed and not paused
   useEffect(() => {
     if (!isRevealed || isPaused) return;
+    const start = Date.now();
+    const timer = setTimeout(endReveal, leftRef.current);
+    return () => {
+      clearTimeout(timer);
+      leftRef.current -= Date.now() - start;
+    };
+  }, [isRevealed, isPaused, endReveal]);
 
-    // Initialize timerStartTimeRef when effect runs (for defaultRevealed case)
-    if (!timerStartTimeRef.current) {
-      timerStartTimeRef.current = Date.now();
-    }
-
-    const timer = setTimeout(() => {
+  // A covered screen keeps its state, but ends its effects.
+  useEffect(
+    () => () => {
       setIsRevealed(false);
-      onHide?.();
-    }, remainingTimeMsRef.current);
-
-    return () => clearTimeout(timer);
-  }, [isRevealed, isPaused, onHide]);
+      setIsPaused(false);
+    },
+    [],
+  );
 
   const handleTap = () => {
     if (isRevealed) {
       endReveal();
-      setTaps([]);
       return;
     }
 
@@ -130,8 +100,10 @@ function Root({
     const newTaps = [...taps, now].filter((t) => now - t < 2000);
 
     if (newTaps.length >= 5) {
-      startReveal();
+      leftRef.current = AUTO_HIDE_DURATION_MS;
+      setIsRevealed(true);
       setTaps([]);
+      onReveal?.();
     } else {
       setTaps(newTaps);
     }
@@ -145,13 +117,10 @@ function Root({
         isRevealed,
         isPaused,
         tapCount,
-        revealTimestamp,
-        remainingTimeMs,
-        startReveal,
         endReveal,
         handleTap,
-        handlePauseStart,
-        handlePauseEnd,
+        handlePauseStart: () => setIsPaused(true),
+        handlePauseEnd: () => setIsPaused(false),
       }}
     >
       <div className={cn("relative w-full", className)}>{children}</div>
@@ -324,8 +293,7 @@ interface HideInstructionProps {
 
 function HideInstruction({ className }: HideInstructionProps) {
   const { t } = useT("common");
-  const { isPaused, revealTimestamp, handlePauseStart, handlePauseEnd } =
-    useRoleReveal();
+  const { isPaused, handlePauseStart, handlePauseEnd } = useRoleReveal();
 
   return (
     <button
@@ -344,7 +312,6 @@ function HideInstruction({ className }: HideInstructionProps) {
     >
       {/* Countdown progress bar */}
       <div
-        key={revealTimestamp}
         className="absolute bottom-0 left-0 h-1 bg-cyan-400"
         style={{
           animation: `countdown-shrink ${AUTO_HIDE_DURATION_MS}ms linear forwards`,
