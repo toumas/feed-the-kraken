@@ -8,6 +8,7 @@ import {
 } from "react";
 import Webcam from "react-webcam";
 import { useT } from "../i18n/client";
+import { MAX_NAME_LENGTH } from "../types";
 import { Avatar } from "./Avatar";
 
 // --- Context ---
@@ -217,7 +218,7 @@ function ProfileEditorName() {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t("profile.namePlaceholder")}
-          maxLength={20}
+          maxLength={MAX_NAME_LENGTH}
           className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-500 rounded-lg pl-4 pr-10 py-3 text-white placeholder:text-slate-600 outline-none transition-colors"
         />
         <UserPlus className="absolute right-3 top-3.5 w-5 h-5 text-slate-600" />
