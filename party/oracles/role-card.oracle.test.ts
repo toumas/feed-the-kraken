@@ -7,6 +7,7 @@
  * press(5) // → the role shows
  * wait(5000) // → "Role Hidden"
  * hold(); wait(60_000) // → the role still shows, while a finger or key is down
+ * press(5); close() // → the role still shows: the card opened just now
  * press(5); anotherScreenOpens(); goBack() // → "Role Hidden"
  * ```
  *
@@ -15,8 +16,8 @@
  * half a minute later, to a player who had put the phone on the table. And
  * who still holds it when one of two fingers lifts? The other one.
  *
- * Two laws share one model: the viewing time left, the presses of the last
- * two seconds, and who holds the button.
+ * Three laws share one model: the viewing time left, the presses of the last
+ * two seconds, who holds the button, and when the card opened.
  *
  * Viewing: for every revealed role card, it hides within 5 s of viewing
  * unless held, and shows again only after five new taps. RoleReveal.test.tsx,
@@ -26,7 +27,10 @@
  * Holding: for every open card, the countdown stands still while any finger
  * or key holds the button. "Hold to pause countdown."
  *
- * Both by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
+ * Closing: for every open card, Close or a tap outside closes it, except in
+ * the first half second: a player who taps six times keeps the card.
+ *
+ * All three by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
  *
  * The driver draws the card in the same kind of page as the game, which hides
  * a covered screen but keeps it, and redraws the page around it as news from
@@ -94,11 +98,13 @@ interface Look {
 }
 const VIEWING = 5000;
 const PRESS_LASTS = 2000;
+const SETTLES = 500;
 const holds = (by: string) => by !== "x";
 const isKey = (by: string) => (KEYS as readonly string[]).includes(by);
 function walk(history: readonly Step[], covers = false) {
   let now = 0;
   let left = 0; // viewing time; the card is open while there is some
+  let openedAt = 0;
   let holders: string[] = [];
   let covered = false;
   let presses: number[] = [];
@@ -114,6 +120,7 @@ function walk(history: readonly Step[], covers = false) {
     if (presses.length < 5) return;
     presses = [];
     left = VIEWING;
+    openedAt = now;
     heldBefore = false;
     told = true;
   };
@@ -156,8 +163,11 @@ function walk(history: readonly Step[], covers = false) {
       if (holders.some((one) => !isKey(one))) reached.add("focus elsewhere");
       letGo((one) => !isKey(one));
     } else if (step === "close" || step === "outside") {
-      if (open && !covered) {
+      if (open && !covered && now - openedAt < SETTLES)
+        reached.add(`${step} too soon`);
+      else if (open && !covered) {
         reached.add(holders.length ? "closed held" : `closed by ${step}`);
+        if (now - openedAt === SETTLES) reached.add("closed on time");
         hide();
         told = false;
       }
@@ -454,4 +464,20 @@ law(
     ],
   },
   ["held on by a key", shut],
+);
+
+law(
+  "role-card-closing",
+  "For every open card, Close or a tap outside closes it, except in the first half second.",
+  `app/components/GameView.tsx draws the card with a Close button over a backdrop; ${decided("Close or a tap outside closes an open card, except in the first half second")}`,
+  RoleReveal.Overlay,
+  ["close", "outside", "hold finger 1", "lift finger 1"],
+  {
+    "close too soon": ["five", "wait 499", "close", "wait 1", "close"],
+    "outside too soon": ["five", "outside", "wait 499", "outside", "wait 5000"],
+    "closed on time": ["five", "wait 500", "outside", "five", "close"],
+    "closed by close": ["five", "wait 1000", "close", "wait 1"],
+    "closed by outside": ["five", "wait 1000", "outside", "wait 1"],
+  },
+  ["closed by outside", shown],
 );

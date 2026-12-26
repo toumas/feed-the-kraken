@@ -1,4 +1,5 @@
 import {
+  closeCard,
   completeIdentifyPage,
   identifyRole,
   withRoleRevealed,
@@ -397,7 +398,7 @@ test.describe("Conversion Role Display", () => {
     await expect(resultOverlay.getByText("Converted to Cult")).toBeVisible();
 
     // Click the close button to hide
-    await closeBtn.click();
+    await closeCard(searcherSailor.page);
     await closeBtn.waitFor({ state: "hidden", timeout: 5000 });
 
     // Cleanup

@@ -1,4 +1,4 @@
-import { completeIdentifyPage, identifyRole } from "./helpers";
+import { closeCard, completeIdentifyPage, identifyRole } from "./helpers";
 import { expect, type Page, test } from "./test";
 
 test.describe("Conversion to Cult", () => {
@@ -309,7 +309,7 @@ test.describe("Conversion to Cult", () => {
       ).toBeVisible();
     }
     // Hide the role again by clicking Close
-    await cultLeaderPage.getByRole("button", { name: /close|sulje/i }).click();
+    await closeCard(cultLeaderPage);
     await backdrop1.waitFor({ state: "hidden", timeout: 5000 });
 
     // ==========================================
@@ -460,7 +460,7 @@ test.describe("Conversion to Cult", () => {
       ).toBeVisible();
     }
     // Hide by clicking Close
-    await cultLeaderPage.getByRole("button", { name: /close|sulje/i }).click();
+    await closeCard(cultLeaderPage);
     await backdrop2.waitFor({ state: "hidden", timeout: 5000 });
   });
 

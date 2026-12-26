@@ -227,7 +227,8 @@ describe("RoleReveal", () => {
     vi.useRealTimers();
   });
 
-  it("closes on Close or a tap outside", () => {
+  it("closes on Close or a tap outside, but not in the first half second", () => {
+    vi.useFakeTimers();
     render(
       <RoleReveal.Root>
         <RoleReveal.Hidden />
@@ -244,7 +245,13 @@ describe("RoleReveal", () => {
     ]) {
       reveal();
       fireEvent.click(close());
+      expect(screen.getByText("Secret Content")).toBeDefined();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      fireEvent.click(close());
       expect(screen.queryByText("Secret Content")).toBeNull();
     }
+    vi.useRealTimers();
   });
 });

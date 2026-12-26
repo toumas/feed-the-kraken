@@ -13,6 +13,8 @@ import { useT } from "../i18n/client";
 import { cn } from "../utils";
 
 const AUTO_HIDE_DURATION_MS = 5000;
+// A player who taps once too often must not close what they just opened.
+const CLOSE_DELAY_MS = 500;
 
 /** A finger or mouse, by its pointer id, or a key, by its name. */
 type Holder = number | string;
@@ -54,6 +56,7 @@ function Root({ children, onReveal, onHide }: RootProps) {
   const [taps, setTaps] = useState<number[]>([]);
   // The viewing time left of this reveal.
   const leftRef = useRef(AUTO_HIDE_DURATION_MS);
+  const openedAtRef = useRef(0);
 
   const endReveal = useCallback(() => {
     setIsRevealed(false);
@@ -86,6 +89,7 @@ function Root({ children, onReveal, onHide }: RootProps) {
 
     if (newTaps.length >= 5) {
       leftRef.current = AUTO_HIDE_DURATION_MS;
+      openedAtRef.current = now;
       setIsRevealed(true);
       setTaps([]);
       onReveal?.();
@@ -102,7 +106,9 @@ function Root({ children, onReveal, onHide }: RootProps) {
         isRevealed,
         isPaused,
         tapCount,
-        close: endReveal,
+        close: () => {
+          if (Date.now() - openedAtRef.current >= CLOSE_DELAY_MS) endReveal();
+        },
         handleTap,
         // A held key repeats, but holds once.
         hold: (by) => setHolders((all) => [...all.filter((h) => h !== by), by]),

@@ -14,6 +14,12 @@ export const completeIdentifyPage = async (page: Page) => {
   await page.getByRole("button", { name: /save profile|tallenna/i }).click();
 };
 
+/** Closes an open card, which ignores Close in its first half second. */
+export const closeCard = async (page: Page) => {
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: /close|sulje/i }).click();
+};
+
 /**
  * Clicks the role reveal button 5 times to reveal the player's role,
  * then checks if the specified text is visible, then clicks once to hide.
@@ -42,7 +48,7 @@ export const checkRoleVisible = async (
 
   // Click the close button to dismiss the overlay
   if (await closeBtn.isVisible()) {
-    await closeBtn.click();
+    await closeCard(page);
     await closeBtn.waitFor({ state: "hidden", timeout: 5000 });
   }
 
@@ -78,7 +84,7 @@ export const withRoleRevealed = async <T>(
 
   // Click the close button to dismiss the overlay
   if (await closeBtn.isVisible()) {
-    await closeBtn.click();
+    await closeCard(page);
     // Wait for close button to disappear
     await closeBtn.waitFor({ state: "hidden", timeout: 5000 });
   }
