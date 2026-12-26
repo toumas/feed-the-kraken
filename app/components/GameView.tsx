@@ -147,10 +147,10 @@ export function GameView({
       )}
 
       {/* Role Reveal Dashboard Hook */}
-      <RoleReveal.Root className="max-w-sm mx-auto">
+      <RoleReveal.Root>
         <RoleReveal.Hidden />
         <RoleReveal.Overlay>
-          <RoleReveal.Revealed className="space-y-6">
+          <RoleReveal.Revealed>
             <RoleReveal.Icon>{roleInfo.icon}</RoleReveal.Icon>
             <RoleReveal.Title className={roleInfo.color}>
               {roleInfo.title}

@@ -41,15 +41,7 @@ const LAW = "role-card";
 
 // --- Histories --------------------------------------------------------------
 
-const ACTS = [
-  "tap",
-  "hold",
-  "lift",
-  "close",
-  "touch", // the card itself, which closes it when it is open
-  "cover",
-  "news",
-] as const;
+const ACTS = ["tap", "hold", "lift", "close", "cover", "news"] as const;
 const WAITS = [1, 300, 499, 1000, 1999, 2000, 3000, 4999, 5000] as const;
 type Step =
   | (typeof ACTS)[number]
@@ -81,7 +73,6 @@ const cases: Record<string, Step[]> = {
   ].concat(["wait 5000", "lift", "wait 3000"]) as Step[],
   "closed by hand": ["five", "close", "wait 1000", "five", "wait 4999"],
   "closed held": ["five", "hold", "close", "five", "wait 5000"],
-  "touched open": ["tap", "five", "touch", "tap", "touch", "five"],
   "a tap too late": ["tap", "tap", "tap", "tap", "wait 2000", "tap", "tap"],
   "covered open": ["five", "wait 1000", "cover", "wait 5000", "uncover"],
   "covered held": ["five", "hold", "cover", "uncover", "five", "wait 5000"],
@@ -131,7 +122,7 @@ function walk(history: readonly Step[]) {
     if (step === "five" && !open && !covered) {
       for (let i = 0; i < 5 && !left; i++) tap();
       holds = 0;
-    } else if ((step === "tap" || step === "touch") && !open && !covered) {
+    } else if (step === "tap" && !open && !covered) {
       const known = taps.length;
       tap();
       if (known === 4 && taps.length === 1) reached.add("a tap too late");
@@ -140,9 +131,8 @@ function walk(history: readonly Step[]) {
       held = true;
       if (++holds > 1) reached.add("held twice");
     } else if (step === "lift") held = false;
-    else if ((step === "close" || step === "touch") && open && !covered) {
-      if (step === "touch") reached.add("touched open");
-      else reached.add(held ? "closed held" : "closed by hand");
+    else if (step === "close" && open && !covered) {
+      reached.add(held ? "closed held" : "closed by hand");
       hide();
       told = false;
     } else if (step === "cover" && !covered) {
@@ -188,7 +178,6 @@ function driver(
     const card = h(
       RoleReveal.Root,
       {
-        className: "mine",
         onReveal: () => {
           told = true;
         },
@@ -196,7 +185,6 @@ function driver(
           told = false;
         },
       } as never,
-      h(RoleReveal.Canvas, null, "Card"),
       h(RoleReveal.Hidden, null),
       h(
         RoleReveal.Revealed,
@@ -242,7 +230,6 @@ function driver(
         if (finger) fireEvent.mouseUp(finger);
         finger = undefined;
       },
-      touch: () => on("Card", (b) => void fireEvent.click(b)),
       close: () => on("Close", (b) => void fireEvent.click(b)),
       cover: () => show("hidden"),
       uncover: () => show("visible"),
@@ -259,7 +246,7 @@ function driver(
         held: isOpen() && bar?.style.animationPlayState === "paused",
         dots: isOpen()
           ? 0
-          : document.querySelectorAll(".mine .bg-cyan-400.scale-110").length,
+          : document.querySelectorAll(".bg-cyan-400.scale-110").length,
       });
     }
   } catch (error) {

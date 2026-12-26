@@ -8,6 +8,11 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoleReveal } from "./RoleReveal";
 
+const reveal = () => {
+  const button = screen.getByText("Tap 5 times to reveal your role.");
+  for (let i = 0; i < 5; i++) fireEvent.click(button);
+};
+
 describe("RoleReveal", () => {
   afterEach(() => {
     cleanup();
@@ -59,7 +64,7 @@ describe("RoleReveal", () => {
     vi.useFakeTimers();
 
     render(
-      <RoleReveal.Root defaultRevealed={true}>
+      <RoleReveal.Root>
         <RoleReveal.Hidden />
         <RoleReveal.Revealed>
           <div>Secret Content</div>
@@ -68,7 +73,7 @@ describe("RoleReveal", () => {
       </RoleReveal.Root>,
     );
 
-    // Initially revealed
+    reveal();
     expect(screen.getByText("Secret Content")).toBeDefined();
 
     // Wait 4 seconds (1 second remaining)
@@ -134,7 +139,7 @@ describe("RoleReveal", () => {
     vi.useFakeTimers();
 
     render(
-      <RoleReveal.Root defaultRevealed={true}>
+      <RoleReveal.Root>
         <RoleReveal.Hidden />
         <RoleReveal.Revealed>
           <div>Secret Content</div>
@@ -143,6 +148,7 @@ describe("RoleReveal", () => {
       </RoleReveal.Root>,
     );
 
+    reveal();
     const hideButton = screen.getByText("Hold to pause countdown.");
     fireEvent.touchStart(hideButton);
 
@@ -157,12 +163,14 @@ describe("RoleReveal", () => {
 
   it("renders hide instruction when revealed", () => {
     render(
-      <RoleReveal.Root defaultRevealed={true}>
+      <RoleReveal.Root>
+        <RoleReveal.Hidden />
         <RoleReveal.Revealed>
           <RoleReveal.HideInstruction />
         </RoleReveal.Revealed>
       </RoleReveal.Root>,
     );
+    reveal();
 
     expect(screen.getByText("Hold to pause countdown.")).toBeDefined();
   });
@@ -219,61 +227,24 @@ describe("RoleReveal", () => {
     vi.useRealTimers();
   });
 
-  it("renders as a dialog and calls onDismiss when clicking backdrop or close", () => {
-    const onDismiss = vi.fn();
-    const { rerender } = render(
-      <RoleReveal.Dialog isOpen={false} onDismiss={onDismiss}>
-        <div>Dialog Content</div>
-      </RoleReveal.Dialog>,
-    );
-
-    expect(screen.queryByText("Dialog Content")).toBeNull();
-
-    rerender(
-      <RoleReveal.Dialog
-        isOpen={true}
-        onDismiss={onDismiss}
-        defaultRevealed={true}
-      >
-        <RoleReveal.Hidden />
-        <RoleReveal.Revealed>
-          <div>Dialog Content</div>
-          <RoleReveal.CloseButton />
-        </RoleReveal.Revealed>
-      </RoleReveal.Dialog>,
-    );
-
-    expect(screen.getByText("Dialog Content")).toBeDefined();
-
-    // Backdrop click
-    const backdrop = screen.getByTestId("dialog-backdrop");
-    fireEvent.click(backdrop);
-    expect(onDismiss).toHaveBeenCalled();
-  });
-
-  it("auto-closes dialog when timer runs out", () => {
-    vi.useFakeTimers();
-    const onDismiss = vi.fn();
+  it("closes on Close or a tap outside", () => {
     render(
-      <RoleReveal.Dialog
-        isOpen={true}
-        onDismiss={onDismiss}
-        defaultRevealed={true}
-      >
-        <RoleReveal.Revealed>
-          <div>Dialog Content</div>
-        </RoleReveal.Revealed>
-      </RoleReveal.Dialog>,
+      <RoleReveal.Root>
+        <RoleReveal.Hidden />
+        <RoleReveal.Overlay>
+          <div>Secret Content</div>
+          <RoleReveal.CloseButton />
+        </RoleReveal.Overlay>
+      </RoleReveal.Root>,
     );
 
-    expect(screen.getByText("Dialog Content")).toBeDefined();
-
-    // Advance 5 seconds
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-
-    expect(onDismiss).toHaveBeenCalled();
-    vi.useRealTimers();
+    for (const close of [
+      () => screen.getByText("Close"),
+      () => screen.getByTestId("dialog-backdrop"),
+    ]) {
+      reveal();
+      fireEvent.click(close());
+      expect(screen.queryByText("Secret Content")).toBeNull();
+    }
   });
 });

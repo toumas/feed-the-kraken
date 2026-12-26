@@ -156,10 +156,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
         {cabinSearchResult && resultRoleInfo && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm animate-in fade-in duration-300">
             <div className="w-full max-w-md mx-4">
-              <RoleReveal.Root
-                className="max-w-sm mx-auto"
-                onReveal={() => setHasRevealed(true)}
-              >
+              <RoleReveal.Root onReveal={() => setHasRevealed(true)}>
                 <RoleReveal.Hidden instruction={t("cabinSearch.searchedDesc")}>
                   <div className="w-32 h-32 rounded-full bg-slate-800/50 flex items-center justify-center mb-6 border-4 border-slate-700/50">
                     <Search className="w-16 h-16 text-slate-500" />
@@ -169,7 +166,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
                   </h2>
                 </RoleReveal.Hidden>
 
-                <RoleReveal.Revealed className="space-y-6">
+                <RoleReveal.Revealed>
                   {/* Show original role with Cultist badge if converted */}
                   {cabinSearchResult.role === "CULTIST" &&
                   cabinSearchResult.originalRole ? (
