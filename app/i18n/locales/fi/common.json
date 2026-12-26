@@ -123,6 +123,7 @@
     "not": "Muu kuin",
     "unavailable": "Ei valittavissa",
     "selectPlayer": "Valitse ensin pelaaja.",
+    "requestWaiting": "Toinen pyyntö odottaa vastausta.",
     "unknown": "Tuntematon",
     "waitingForOthers": "Odotetaan muita...",
     "teamComposition": {

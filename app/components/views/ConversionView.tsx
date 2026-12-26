@@ -162,15 +162,13 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
                 })}
                 myPlayerId={myPlayerId}
                 selectedId={selectedPlayerId}
-                onSelect={(targetId) => {
-                  if (targetId) {
-                    submitConversionAction("PICK_PLAYER", targetId);
-                  }
-                }}
+                isPlayerDisabled={(p) => p.isUnconvertible}
+                onSelect={(targetId) =>
+                  submitConversionAction("PICK_PLAYER", targetId)
+                }
               >
                 <PlayerSelectionList.Content
                   disabledLabel={t("conversion.unconvertible")}
-                  isPlayerDisabled={(p) => p.isUnconvertible}
                 />
               </PlayerSelectionList.Root>
             </div>

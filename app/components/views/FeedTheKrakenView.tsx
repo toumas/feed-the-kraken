@@ -4,6 +4,7 @@ import { Skull } from "lucide-react";
 import { useEffect } from "react";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
+import { openRequest } from "../../utils/voyage-actions";
 import { GameHeader } from "../GameHeader";
 import { InlineError } from "../InlineError";
 import { PlayerSelectionList } from "../PlayerSelectionList";
@@ -64,6 +65,7 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
             <PlayerSelectionList.Root
               players={lobby.players}
               myPlayerId={myPlayerId}
+              isBusy={openRequest(lobby) !== undefined}
             >
               <PlayerSelectionList.Content
                 disabledLabel={t("game.eliminated")}

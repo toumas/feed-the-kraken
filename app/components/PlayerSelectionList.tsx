@@ -1,4 +1,11 @@
-import { createContext, type ReactNode, useContext, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { useRefusal } from "../hooks/useRefusal";
 import { useT } from "../i18n/client";
 import type { Player } from "../types";
 import { cn } from "../utils";
@@ -7,11 +14,11 @@ import { InlineError } from "./InlineError";
 
 type PlayerSelectionContextType = {
   selectedId: string | null;
-  setSelectedId: (id: string | null) => void;
-  players: Player[];
-  myPlayerId: string;
-  error: string | null;
-  setError: (message: string | null) => void;
+  select: (id: string) => void;
+  /** Everyone but the player who picks. */
+  others: Player[];
+  isPlayerDisabled?: (player: Player) => boolean;
+  isBusy?: boolean;
 };
 
 const PlayerSelectionContext = createContext<PlayerSelectionContextType | null>(
@@ -32,41 +39,49 @@ interface RootProps {
   children: ReactNode;
   players: Player[];
   myPlayerId: string;
-  onSelect?: (id: string | null) => void;
-  initialSelectedId?: string | null;
+  onSelect?: (id: string) => void;
   selectedId?: string | null;
+  /** Who may not be picked, besides the eliminated. */
+  isPlayerDisabled?: (player: Player) => boolean;
+  /** Another request waits for an answer, so the table takes none now. */
+  isBusy?: boolean;
 }
 
+/**
+ * A list to pick a player from. A pick holds while the player can be picked
+ * and the list is on the screen; the list opens with nobody picked.
+ */
 function Root({
   children,
   players,
   myPlayerId,
   onSelect,
-  initialSelectedId,
-  selectedId: controlledSelectedId,
+  selectedId: controlledId,
+  isPlayerDisabled,
+  isBusy,
 }: RootProps) {
-  const [localSelectedId, setSelectedId] = useState<string | null>(
-    initialSelectedId || null,
-  );
-  const selectedId =
-    controlledSelectedId !== undefined ? controlledSelectedId : localSelectedId;
-  const [error, setError] = useState<string | null>(null);
-
-  const handleSelect = (id: string | null) => {
-    setSelectedId(id);
-    setError(null); // Clear error when selection changes
-    onSelect?.(id);
-  };
+  const [localId, setLocalId] = useState<string | null>(null);
+  const others = players.filter((p) => p.id !== myPlayerId);
+  const picked = controlledId === undefined ? localId : controlledId;
+  const selectedId = others.some(
+    (p) => p.id === picked && !p.isEliminated && !isPlayerDisabled?.(p),
+  )
+    ? picked
+    : null;
+  if (localId !== null && selectedId === null) setLocalId(null);
+  useEffect(() => () => setLocalId(null), []);
 
   return (
     <PlayerSelectionContext.Provider
       value={{
         selectedId,
-        setSelectedId: handleSelect,
-        players,
-        myPlayerId,
-        error,
-        setError,
+        select: (id) => {
+          setLocalId(id);
+          onSelect?.(id);
+        },
+        others,
+        isPlayerDisabled,
+        isBusy,
       }}
     >
       <div className="flex flex-col h-full">{children}</div>
@@ -76,18 +91,15 @@ function Root({
 
 interface ContentProps {
   disabledLabel?: string;
-  isPlayerDisabled?: (player: Player) => boolean;
 }
 
-function Content({ disabledLabel, isPlayerDisabled }: ContentProps) {
-  const { players, myPlayerId, selectedId, setSelectedId } =
-    usePlayerSelection();
+function Content({ disabledLabel }: ContentProps) {
+  const { others, selectedId, select, isPlayerDisabled } = usePlayerSelection();
   const { t } = useT("common");
-  const availablePlayers = players.filter((p) => p.id !== myPlayerId);
 
   return (
     <div className="flex-1 overflow-y-auto space-y-2 pb-4">
-      {availablePlayers.map((player) => {
+      {others.map((player) => {
         const isSelected = selectedId === player.id;
         const isDisabledAction = isPlayerDisabled?.(player) ?? false;
         const isEliminated = player.isEliminated;
@@ -108,11 +120,7 @@ function Content({ disabledLabel, isPlayerDisabled }: ContentProps) {
               name="player"
               value={player.id}
               checked={isSelected}
-              onChange={() => {
-                if (!isDisabled) {
-                  setSelectedId(player.id);
-                }
-              }}
+              onChange={() => select(player.id)}
               disabled={isDisabled}
               className="sr-only"
             />
@@ -128,9 +136,7 @@ function Content({ disabledLabel, isPlayerDisabled }: ContentProps) {
                 {player.name}
               </p>
               {isDisabledAction && (
-                <p className="text-xs text-slate-500">
-                  {disabledLabel || t("game.unavailable")}
-                </p>
+                <p className="text-xs text-slate-500">{disabledLabel}</p>
               )}
               {isEliminated && (
                 <p className="text-xs text-red-500">{t("game.eliminated")}</p>
@@ -159,22 +165,23 @@ interface SubmitProps {
 }
 
 function Submit({ children, onSubmit }: SubmitProps) {
-  const { selectedId, error, setError } = usePlayerSelection();
+  const { selectedId, isBusy } = usePlayerSelection();
   const { t } = useT("common");
+  const { notice, close, refuse } = useRefusal(
+    isBusy
+      ? t("game.requestWaiting")
+      : selectedId === null
+        ? t("game.selectPlayer")
+        : null,
+  );
 
   const handleClick = () => {
-    if (!selectedId) {
-      setError(t("game.selectPlayer"));
-      return;
-    }
-    onSubmit(selectedId);
+    if (!refuse() && selectedId) onSubmit(selectedId);
   };
 
   return (
     <div className="space-y-2">
-      {error && (
-        <InlineError message={error} onDismiss={() => setError(null)} />
-      )}
+      {notice && <InlineError message={notice} onDismiss={close} />}
       <button
         type="button"
         onClick={handleClick}

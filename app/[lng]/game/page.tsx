@@ -42,14 +42,13 @@ import { useT } from "../../i18n/client";
 import { anonymizeGameState } from "../../utils/anonymize-game-state";
 import { messageText } from "../../utils/message-text";
 import { getRoleColor, sortPlayersWithSelfFirst } from "../../utils/role-utils";
+import {
+  type ActionScreen,
+  hasCultWon,
+  isUsedUp,
+} from "../../utils/voyage-actions";
 
-type LocalView =
-  | "NONE"
-  | "CABIN_SEARCH"
-  | "FEED_KRAKEN"
-  | "FLOGGING"
-  | "OFF_WITH_TONGUE"
-  | "DENIAL";
+type LocalView = "NONE" | ActionScreen;
 
 export default function GamePage() {
   const router = useLocalizedRouter();
@@ -159,6 +158,13 @@ export default function GamePage() {
   // Check if the current player is eliminated
   const me = lobby.players.find((p) => p.id === myPlayerId);
   const isEliminated = me?.isEliminated;
+
+  // The action a screen was opened for is no longer possible.
+  if (
+    localView !== "NONE" &&
+    (isEliminated || hasCultWon(lobby) || isUsedUp(lobby, localView))
+  )
+    setLocalView("NONE");
 
   // The ritual whose outcome, complete or interrupted, is still to be read.
   const ended = ritualResult?.ritual;

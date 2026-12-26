@@ -141,11 +141,12 @@ describe("PlayerSelectionList", () => {
 
     it("disables players when isPlayerDisabled returns true", () => {
       render(
-        <PlayerSelectionList.Root players={mockPlayers} myPlayerId="p1">
-          <PlayerSelectionList.Content
-            isPlayerDisabled={(p) => p.id === "p2"}
-            disabledLabel="Special Disabled"
-          />
+        <PlayerSelectionList.Root
+          players={mockPlayers}
+          myPlayerId="p1"
+          isPlayerDisabled={(p) => p.id === "p2"}
+        >
+          <PlayerSelectionList.Content disabledLabel="Special Disabled" />
         </PlayerSelectionList.Root>,
       );
 
@@ -166,7 +167,7 @@ describe("PlayerSelectionList", () => {
           players={playersWithEliminated}
           myPlayerId="p1"
         >
-          <PlayerSelectionList.Content isPlayerDisabled={() => false} />
+          <PlayerSelectionList.Content />
         </PlayerSelectionList.Root>,
       );
 

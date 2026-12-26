@@ -4,6 +4,7 @@ import { Scissors } from "lucide-react";
 import { useEffect } from "react";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
+import { openRequest } from "../../utils/voyage-actions";
 import { GameHeader } from "../GameHeader";
 import { InlineError } from "../InlineError";
 import { PlayerSelectionList } from "../PlayerSelectionList";
@@ -64,10 +65,11 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
             <PlayerSelectionList.Root
               players={lobby.players}
               myPlayerId={myPlayerId}
+              isPlayerDisabled={(player) => player.hasTongue === false}
+              isBusy={openRequest(lobby) !== undefined}
             >
               <PlayerSelectionList.Content
                 disabledLabel={t("offWithTongue.alreadySilenced")}
-                isPlayerDisabled={(player) => player.hasTongue === false}
               />
               <PlayerSelectionList.Actions>
                 <PlayerSelectionList.Submit onSubmit={handlePlayerSelect}>

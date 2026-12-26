@@ -123,6 +123,7 @@
     "not": "NOT",
     "unavailable": "Unavailable",
     "selectPlayer": "Please select a player first.",
+    "requestWaiting": "Another request is waiting for an answer.",
     "unknown": "Unknown",
     "waitingForOthers": "Waiting for others...",
     "teamComposition": {

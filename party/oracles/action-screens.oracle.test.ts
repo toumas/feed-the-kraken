@@ -1,0 +1,433 @@
+/**
+ * This oracle owns the five action screens a Captain opens to choose a
+ * player: whom they show as picked, whom a request goes to, and when they
+ * close.
+ *
+ * ```ts
+ * open("Flogging"); pick("p2"); press("Cancel"); open("Flogging") // → nobody is picked
+ * pick("p3"); p3Leaves(); press("Flog Player") // → "Please select a player first.", and nobody is asked
+ * open("Off with the Tongue"); anotherCaptainUsesIt() // → the screen closes
+ * ```
+ *
+ * Why not leave the last pick in place? The next tap then flogs somebody whom
+ * nobody chose this time. The screens are also open while the table goes on:
+ * the player picked may leave or be fed to the Kraken, the action may be used
+ * up, and a request for it then goes nowhere without a word.
+ *
+ * For every action screen, it opens with nobody picked, and a request goes
+ * out only for a player who can be asked. If the action is no longer
+ * possible, the screen closes or says why. "Please select a player first.";
+ * the rest by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
+ *
+ * The model plays the voyage by its rules: who is aboard, in the game and
+ * has a tongue, what has been used, and which request is open. The driver
+ * opens, picks and submits on the app's own page while the others act on the
+ * real server. After every step it reads the open screen, the picked player
+ * and what the screen says; after a submit, whom the table is asking.
+ *
+ * Limits: a screen that is still open after a refusal may keep its pick, and
+ * is closed before it is read. Another Captain's feeding closes my feeding
+ * screen even if one more is allowed. My phone stays connected.
+ */
+import { oracleProperty } from "@tanstack/oracles";
+import * as fc from "fast-check";
+import { vi } from "vitest";
+import { calibration, check } from "./parts";
+import * as phone from "./phone";
+
+const { ME, press, shown, tell } = phone;
+const CODE = "AAAA";
+const LAW = "action-screens";
+
+// --- Histories --------------------------------------------------------------
+
+const ASKS = ["search", "flog", "feed", "silence"] as const;
+type Ask = (typeof ASKS)[number];
+type Action = Ask | "deny";
+const PLAYERS = ["p0", "p1", "p2", "p3"] as const;
+const STEPS = [
+  "cancel",
+  "submit yes",
+  "submit no",
+  "submit withdrawn",
+  "free", // the player another Captain asks declines
+  "out", // I am fed to the Kraken
+  "win", // the Cult Leader is fed
+  "reset", // the host starts the voyage over
+  "cover", // a ritual takes the screen, and is called off
+] as const;
+type Step =
+  | (typeof STEPS)[number]
+  | `open ${Action}`
+  | `pick ${(typeof PLAYERS)[number]}`
+  | `table ${Ask}` // another Captain does it
+  | `hold ${Ask}` // another Captain asks, and waits
+  | `leave ${"p1" | "p2" | "p3"}`;
+const some = <T extends Step>(weight: number, ...list: T[]) => ({
+  weight,
+  arbitrary: fc.constantFrom<Step>(...list),
+});
+const steps = fc.array(
+  fc.oneof(
+    some(8, ...ASKS.map((a): Step => `open ${a}`), "open deny"),
+    some(8, ...PLAYERS.map((p): Step => `pick ${p}`)),
+    some(8, "submit yes", "submit yes", "submit no", "submit withdrawn"),
+    some(4, ...ASKS.map((a): Step => `table ${a}`)),
+    some(2, ...ASKS.map((a): Step => `hold ${a}`), "free"),
+    some(2, "leave p1", "leave p2", "leave p3"),
+    some(3, "cancel", "cover", "reset"),
+    some(1, "out", "win"),
+  ),
+  { maxLength: 14 },
+);
+const cases: Record<string, Step[]> = {
+  "reopened after cancel": ["open flog", "pick p2", "cancel", "open flog"],
+  "reopened after use": ["open feed", "pick p1", "submit yes", "open feed"],
+  covered: ["open silence", "pick p1", "cover", "submit yes"],
+  "nobody picked": ["open search", "submit yes", "pick p1", "submit no"],
+  "picked left": ["open flog", "pick p3", "leave p3", "submit yes"],
+  "picked fed": ["open search", "pick p1", "table feed", "submit yes"],
+  "picked, back again": ["open flog", "pick p1", "table feed", "reset"],
+  "used up search": ["open search", "table search", "table search"],
+  "used up flog": ["open flog", "table flog", "open flog"],
+  "used up feed": ["table feed", "open feed", "table feed", "open feed"],
+  "used up silence": ["open silence", "table silence", "open silence"],
+  "another waits": ["hold feed", "open flog", "pick p2", "submit yes", "free"],
+  "waits, then asked": ["hold search", "open feed", "pick p2"].concat([
+    "submit yes",
+    "free",
+    "submit yes",
+  ]) as Step[],
+  "I am out": ["open deny", "out", "open flog"],
+  "cult won": ["open search", "win", "open flog"],
+  withdrawn: ["open silence", "pick p2", "submit withdrawn", "open silence"],
+};
+
+// --- Model ------------------------------------------------------------------
+
+interface Look {
+  open: Action | null;
+  picked: string | null;
+  says: "pick" | "busy" | null;
+}
+interface Asked {
+  asked: string | null;
+}
+const LIMIT: Record<Ask, number> = { search: 2, flog: 1, feed: 2, silence: 1 };
+
+function walk(history: readonly Step[]) {
+  const aboard = new Set<string>([...PLAYERS, ME]);
+  const out = new Set<string>();
+  const silent = new Set<string>();
+  const used: Record<Ask, number> = { search: 0, flog: 0, feed: 0, silence: 0 };
+  let won = false;
+  let waiting: { ask: Ask; target: string } | null = null;
+  let now: Look = { open: null, picked: null, says: null };
+  let closedOnce = false;
+  let toldBusy = false;
+  let lostPick = false;
+  const looks: (Look | Asked)[] = [];
+  const reached = new Set<string>();
+
+  const close = () => {
+    now = { open: null, picked: null, says: null };
+  };
+  const plays = (id: string) => aboard.has(id) && !out.has(id);
+  const allowed = (ask: Ask) => !won && used[ask] < LIMIT[ask];
+  const canPick = (id: string) =>
+    plays(id) && !(now.open === "silence" && silent.has(id));
+  /** The first player another Captain can do it to, as the driver picks. */
+  const victim = (ask: Ask) =>
+    PLAYERS.slice(1).find(
+      (p) => plays(p) && !(ask === "silence" && silent.has(p)),
+    );
+  const complete = (ask: Ask, target: string) => {
+    used[ask]++;
+    if (ask === "feed") out.add(target);
+    if (ask === "silence") silent.add(target);
+  };
+  /** The table has moved on: what the open screen can still say or do. */
+  const settle = (why: string) => {
+    const { open, picked } = now;
+    if (!open) return;
+    if (won || out.has(ME) || (open !== "deny" && !allowed(open))) {
+      reached.add(
+        won ? "cult won" : out.has(ME) ? "I am out" : `used up ${open}`,
+      );
+      return close();
+    }
+    if (picked && !canPick(picked)) {
+      now.picked = null;
+      lostPick = why === "fed";
+      reached.add(`picked ${why}`);
+    }
+    if (now.says === "busy" && !waiting) now.says = null;
+    if (now.says === "pick" && waiting) now.says = null;
+  };
+
+  for (const step of history) {
+    const [act, what] = step.split(" ");
+    now = { ...now };
+    if (act === "open" && !now.open) {
+      const can = what === "deny" ? !won : allowed(what as Ask);
+      if (can && !out.has(ME)) {
+        now.open = what as Action;
+        if (closedOnce) reached.add("reopened after cancel");
+        if (used[what as Ask]) reached.add("reopened after use");
+      } else if (won) reached.add("cult won");
+    }
+    if (act === "cancel" && now.open) {
+      if (now.picked) closedOnce = true;
+      close();
+    }
+    if (act === "pick" && now.open && now.open !== "deny" && canPick(what)) {
+      now.picked = what;
+      if (now.says === "pick") now.says = null;
+    }
+    if (act === "submit" && now.open && now.open !== "deny") {
+      const ask = now.open;
+      const target = waiting ? null : now.picked;
+      looks.push({ asked: target });
+      if (waiting) {
+        now.says = "busy";
+        toldBusy = true;
+        reached.add("another waits");
+      } else if (!target) {
+        now.says = "pick";
+        reached.add("nobody picked");
+      } else {
+        if (toldBusy) reached.add("waits, then asked");
+        if (what === "yes") complete(ask, target);
+        if (what === "withdrawn") reached.add("withdrawn");
+        close();
+        settle("");
+      }
+    }
+    if (act === "table" && !waiting && !won) {
+      const ask = what as Ask;
+      const target = victim(ask);
+      if (target && allowed(ask)) {
+        complete(ask, target);
+        settle("fed");
+        if (ask === "feed" && now.open === "feed") close();
+      }
+    }
+    if (act === "hold" && !waiting && !won) {
+      const target = victim(what as Ask);
+      if (target && allowed(what as Ask)) {
+        waiting = { ask: what as Ask, target };
+        settle("");
+      }
+    }
+    if (act === "free" && waiting) {
+      waiting = null;
+      settle("");
+    }
+    if (act === "leave" && aboard.has(what)) {
+      aboard.delete(what);
+      if (waiting?.target === what) waiting = null;
+      settle("left");
+    }
+    if (act === "out" && !waiting && allowed("feed") && plays(ME)) {
+      complete("feed", ME);
+      settle("");
+    }
+    if (act === "win" && !waiting && allowed("feed")) {
+      used.feed++;
+      won = true;
+      settle("");
+    }
+    if (act === "reset") {
+      if (now.open && lostPick) reached.add("picked, back again");
+      for (const ask of ASKS) used[ask] = 0;
+      out.clear();
+      silent.clear();
+      won = false;
+      waiting = null;
+      settle("");
+    }
+    if (act === "cover" && !waiting && !won && plays(ME)) {
+      if (now.open && now.picked) reached.add("covered");
+      now.picked = now.says = null;
+    }
+    looks.push(now);
+  }
+  return { looks, reached: [...reached] };
+}
+
+// --- Driver -----------------------------------------------------------------
+
+const DEAL = ["SAILOR", "SAILOR", "PIRATE", "PIRATE", "CULT_LEADER"];
+/** The button on the dashboard, the one on the screen, and the messages. */
+const SCREENS: Record<Action, [string, string]> = {
+  search: ["Cabin Search", "Confirm Search"],
+  flog: ["Flogging", "Flog Player"],
+  feed: ["Feed the Kraken", "Feed to Kraken"],
+  silence: ["Off with the Tongue", "Silence Sailor"],
+  deny: ["Denial of Command?", "Yes, I Deny Command"],
+};
+const MESSAGES: Record<Ask, [string, string, string]> = {
+  search: ["CABIN_SEARCH_REQUEST", "CABIN_SEARCH_RESPONSE", "searcherId"],
+  flog: ["FLOGGING_REQUEST", "FLOGGING_CONFIRMATION_RESPONSE", "hostId"],
+  feed: ["FEED_THE_KRAKEN_REQUEST", "FEED_THE_KRAKEN_RESPONSE", "captainId"],
+  silence: ["OFF_WITH_TONGUE_REQUEST", "OFF_WITH_TONGUE_RESPONSE", "captainId"],
+};
+
+function driver(
+  history: readonly Step[],
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  return phone.withPhone([CODE], observe, async () => {
+    // A button of the dashboard may explain itself in a browser dialog.
+    vi.stubGlobal("alert", () => {});
+    const table = () => phone.at(CODE).context;
+    const has = (text: string) =>
+      shown("button").some((b) => b.textContent?.trim() === text);
+    const open = () =>
+      (Object.keys(SCREENS) as Action[]).find((a) => has(SCREENS[a][1])) ??
+      null;
+    /** The request on the table, if one waits. */
+    const pending = () => {
+      const c = table();
+      const status = {
+        search: c.captainCabinSearchStatus,
+        flog: c.floggingStatus,
+        feed: c.feedTheKrakenStatus,
+        silence: c.offWithTongueStatus,
+      };
+      for (const ask of ASKS)
+        if (status[ask]?.state === "PENDING")
+          return { ask, target: status[ask]?.targetPlayerId as string };
+      return null;
+    };
+    const answer = async (confirmed: boolean, from: string) => {
+      const { ask, target } = pending() as NonNullable<
+        ReturnType<typeof pending>
+      >;
+      const [, type, asker] = MESSAGES[ask];
+      if (target === ME) await press("Accept Fate");
+      else await tell(CODE, target, { type, [asker]: from, confirmed });
+    };
+    /** Reads and closes the results that lie over the screens. */
+    const readResults = async () => {
+      if (phone.texts().includes("Cabin Searched")) {
+        await press("Done", "Cabin Searched");
+        await press("Confirm");
+      }
+      while (has("Done")) await press("Done");
+    };
+    const victim = (ask: Ask) =>
+      table().players.find(
+        (p) =>
+          ["p1", "p2", "p3"].includes(p.id) &&
+          !p.isEliminated &&
+          (ask !== "silence" || p.hasTongue),
+      )?.id;
+    const request = async (ask: Ask, target: string | undefined) => {
+      if (!target || pending()) return false;
+      const [type] = MESSAGES[ask];
+      await tell(CODE, "p0", { type, targetPlayerId: target });
+      return pending() !== null;
+    };
+    const look = () => {
+      const texts = phone.texts();
+      const radios = shown("input[type=radio]") as HTMLInputElement[];
+      observe("screen", {
+        open: open(),
+        picked: radios.find((r) => r.checked)?.value ?? null,
+        says: texts.includes("Please select a player first.")
+          ? "pick"
+          : texts.some((t) => /^Another request is waiting/.test(t))
+            ? "busy"
+            : null,
+      });
+    };
+
+    await phone.scan(CODE);
+    await phone.sail(CODE, "SAILOR", DEAL);
+    for (const step of history) {
+      const [act, what] = step.split(" ");
+      const screen = open();
+      if (act === "open" && !screen) {
+        const [title] = SCREENS[what as Action];
+        if (has(title)) await press(title);
+      }
+      if (act === "cancel" && screen) await press("Cancel");
+      if (act === "pick") {
+        const [radio] = shown(
+          `input[type=radio][value="${what}"]`,
+        ) as HTMLInputElement[];
+        if (radio && !radio.disabled) await phone.tap(radio);
+      }
+      if (act === "submit" && screen && screen !== "deny") {
+        const before = pending();
+        await press(SCREENS[screen][1]);
+        const mine = before ? null : pending();
+        observe("screen", { asked: mine?.target ?? null });
+        if (mine && what === "withdrawn") {
+          await press(screen === "search" ? "Cancel Search" : "Cancel Request");
+        } else if (mine) {
+          await answer(what === "yes", ME);
+          await readResults();
+          if (open()) await press("Cancel");
+        }
+      }
+      if (act === "table" && (await request(what as Ask, victim(what as Ask))))
+        await answer(true, "p0");
+      if (act === "hold") await request(what as Ask, victim(what as Ask));
+      if (act === "free" && pending()) await answer(false, "p0");
+      if (act === "leave" && table().players.some((p) => p.id === what))
+        await tell(CODE, what, { type: "LEAVE_LOBBY" });
+      if (act === "out" && (await request("feed", ME)))
+        await answer(true, "p0");
+      if (act === "win" && (await request("feed", "p4")))
+        await answer(true, "p0");
+      if (act === "reset") await tell(CODE, "p0", { type: "RESET_GAME" });
+      if (act === "cover") {
+        await tell(CODE, "p0", {
+          type: "START_CULT_GUNS_STASH",
+          initiatorId: "p0",
+        });
+        await tell(CODE, "p0", { type: "CANCEL_CULT_GUNS_STASH" });
+      }
+      await readResults();
+      look();
+    }
+  });
+}
+
+// --- Law --------------------------------------------------------------------
+
+oracleProperty<Step[], (Look | Asked)[]>({
+  id: LAW,
+  owns: ["app/utils/voyage-actions.ts#hasCultWon"],
+  law: {
+    statement:
+      "For every action screen, it opens with nobody picked, and a request goes out only for a player who can be asked. If the action is no longer possible, the screen closes or says why.",
+    authority:
+      'app/i18n/locales/en/common.json: "Please select a player first."; Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: an action screen opens with nobody picked, asks only a player who can be asked, and closes or says why once its action is no longer possible.',
+    limits:
+      "A connected phone. A screen still open after a refusal may keep its pick. Another Captain's feeding closes my feeding screen.",
+  },
+  histories: {
+    arbitrary: steps,
+    runs: 40,
+    fixedSeeds: [1212],
+    bases: 1,
+    states: Object.keys(cases),
+    constructed: Object.entries(cases).map(([name, value]) => ({
+      name,
+      enters: [name],
+      build: () => value,
+    })),
+  },
+  model: (history) => walk(history).looks,
+  reached: (history) => walk(history).reached,
+  driver,
+  check: (_, trace, expected) => check(LAW, trace, "screen", expected),
+  calibrations: calibration(LAW, "nobody picked", "screen", {
+    open: "search",
+    picked: "p1",
+    says: null,
+  }),
+});

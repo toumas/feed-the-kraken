@@ -15,10 +15,12 @@ import { useState } from "react";
 import { Avatar } from "../components/Avatar";
 import { InlineError } from "../components/InlineError";
 import { RoleReveal } from "../components/RoleReveal";
+import { useRefusal } from "../hooks/useRefusal";
 import { useT } from "../i18n/client";
 import type { LobbyState, Role } from "../types";
 import { cn } from "../utils";
 import { getRoleColor } from "../utils/role-utils";
+import { hasCultWon, isUsedUp, openRequest } from "../utils/voyage-actions";
 
 import { TeamComposition } from "./TeamComposition";
 
@@ -112,26 +114,18 @@ export function GameView({
 
   const roleInfo = getRoleDetails(myRole);
   const me = lobby.players.find((p) => p.id === myPlayerId);
-  // The player a removal request or the Captain's Cabin Search is waiting
-  // for, if one is.
-  const waitingRequest = [
-    lobby.feedTheKrakenStatus,
-    lobby.floggingStatus,
-    lobby.offWithTongueStatus,
-    lobby.captainCabinSearchStatus,
-  ].find((s) => s?.state === "PENDING");
   const waitingFor = lobby.players.find(
-    (p) => p.id === waitingRequest?.targetPlayerId,
+    (p) => p.id === openRequest(lobby)?.targetPlayerId,
   );
-  const isEliminated = me?.isEliminated;
-  const [localError, setLocalError] = useState<string | null>(null);
-
+  const { notice, close, refuse } = useRefusal(
+    me?.isEliminated
+      ? t("game.eliminatedCannotAct")
+      : hasCultWon(lobby)
+        ? t("feedTheKraken.cultWinsDesc")
+        : null,
+  );
   const handleAction = (callback: () => void) => {
-    if (isEliminated) {
-      setLocalError(t("game.eliminatedCannotAct"));
-      return;
-    }
-    callback();
+    if (!refuse()) callback();
   };
 
   // Only the public limit disables conversion. Whether anyone is left to
@@ -146,12 +140,9 @@ export function GameView({
         className,
       )}
     >
-      {localError && (
+      {notice && (
         <div className="fixed top-0 inset-x-0 z-50 p-4 animate-in slide-in-from-top duration-300">
-          <InlineError
-            message={localError}
-            onDismiss={() => setLocalError(null)}
-          />
+          <InlineError message={notice} onDismiss={close} />
         </div>
       )}
 
@@ -428,7 +419,7 @@ export function GameView({
             type="button"
             onClick={() => {
               handleAction(() => {
-                if ((lobby.cabinSearchCount || 0) >= 2) {
+                if (isUsedUp(lobby, "CABIN_SEARCH")) {
                   window.alert(t("cabinSearch.limitReached"));
                 } else {
                   onOpenCabinSearch();
@@ -437,7 +428,7 @@ export function GameView({
             }}
             className={cn(
               "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              (lobby.cabinSearchCount || 0) >= 2
+              isUsedUp(lobby, "CABIN_SEARCH")
                 ? "bg-slate-800/50 text-slate-500 border border-slate-800"
                 : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
             )}
@@ -446,7 +437,7 @@ export function GameView({
               <Search className="w-5 h-5" />
             </span>
             <span className="text-left">
-              {(lobby.cabinSearchCount || 0) >= 2
+              {isUsedUp(lobby, "CABIN_SEARCH")
                 ? `${t("cabinSearch.title")} (${t("flogging.used")})`
                 : t("cabinSearch.title")}
             </span>
@@ -456,7 +447,7 @@ export function GameView({
             type="button"
             onClick={() => {
               handleAction(() => {
-                if (lobby.isOffWithTongueUsed) {
+                if (isUsedUp(lobby, "OFF_WITH_TONGUE")) {
                   window.alert(t("offWithTongue.alreadyUsed"));
                 } else {
                   onOpenOffWithTongue();
@@ -465,7 +456,7 @@ export function GameView({
             }}
             className={cn(
               "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              lobby.isOffWithTongueUsed
+              isUsedUp(lobby, "OFF_WITH_TONGUE")
                 ? "bg-slate-800/50 text-slate-500 border border-slate-800"
                 : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
             )}
@@ -474,7 +465,7 @@ export function GameView({
               <Scissors className="w-5 h-5" />
             </span>
             <span className="text-left">
-              {lobby.isOffWithTongueUsed
+              {isUsedUp(lobby, "OFF_WITH_TONGUE")
                 ? `${t("offWithTongue.title")} (${t("flogging.used")})`
                 : t("offWithTongue.title")}
             </span>
@@ -484,7 +475,7 @@ export function GameView({
             type="button"
             onClick={() => {
               handleAction(() => {
-                if (lobby.isFloggingUsed) {
+                if (isUsedUp(lobby, "FLOGGING")) {
                   window.alert(t("flogging.alreadyUsed"));
                 } else {
                   onOpenFlogging();
@@ -493,7 +484,7 @@ export function GameView({
             }}
             className={cn(
               "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              lobby.isFloggingUsed
+              isUsedUp(lobby, "FLOGGING")
                 ? "bg-slate-800/50 text-slate-500 border border-slate-800"
                 : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
             )}
@@ -502,7 +493,7 @@ export function GameView({
               <Gavel className="w-5 h-5" />
             </span>
             <span className="text-left">
-              {lobby.isFloggingUsed
+              {isUsedUp(lobby, "FLOGGING")
                 ? `${t("flogging.title")} (${t("flogging.used")})`
                 : t("flogging.title")}
             </span>
@@ -512,7 +503,7 @@ export function GameView({
             type="button"
             onClick={() => {
               handleAction(() => {
-                if ((lobby.feedTheKrakenCount || 0) >= 2) {
+                if (isUsedUp(lobby, "FEED_KRAKEN")) {
                   window.alert(t("feedTheKraken.limitReached"));
                 } else {
                   onOpenFeedTheKraken();
@@ -521,7 +512,7 @@ export function GameView({
             }}
             className={cn(
               "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              (lobby.feedTheKrakenCount || 0) >= 2
+              isUsedUp(lobby, "FEED_KRAKEN")
                 ? "bg-slate-800/50 text-slate-500 border border-slate-800"
                 : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
             )}
@@ -530,7 +521,7 @@ export function GameView({
               <Skull className="w-5 h-5" />
             </span>
             <span className="text-left">
-              {(lobby.feedTheKrakenCount || 0) >= 2
+              {isUsedUp(lobby, "FEED_KRAKEN")
                 ? `${t("feedTheKraken.title")} (${t("flogging.used")})`
                 : t("feedTheKraken.title")}
             </span>

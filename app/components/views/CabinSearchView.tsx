@@ -6,6 +6,7 @@ import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import type { Role } from "../../types";
 import { getRoleColor } from "../../utils/role-utils";
+import { openRequest } from "../../utils/voyage-actions";
 import { Avatar } from "../Avatar";
 import { ConfirmationModal } from "../ConfirmationModal";
 import { GameHeader } from "../GameHeader";
@@ -120,6 +121,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
             <PlayerSelectionList.Root
               players={lobby.players}
               myPlayerId={myPlayerId}
+              isBusy={openRequest(lobby) !== undefined}
             >
               <PlayerSelectionList.Content
                 disabledLabel={t("cabinSearch.alreadySearched")}
