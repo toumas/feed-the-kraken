@@ -213,14 +213,16 @@ function cancelPicks(
   };
 }
 
+/** The role counts as the crew goes from `seats` players to the next number. */
 function getRoleCountsForNextPlayerCount(
   context: GameContext,
   nextPlayerCount: number,
+  seats = context.players.length,
 ): RoleCounts {
   if (context.roleCountsCustomized) {
     return adjustRoleCountsForPlayerCount(
       context.roleCounts,
-      nextPlayerCount - context.players.length,
+      nextPlayerCount - seats,
     );
   }
 
@@ -236,7 +238,8 @@ function seat(context: GameContext, players: Player[]) {
 }
 
 /**
- * A player leaves others behind. When the host leaves, the next human whose
+ * The players whom a leaver leaves behind. When the host leaves, the next
+ * human whose
  * phone is online hosts, going around the table from the host's seat; with
  * none online, the next seat does. The last player's leave empties the room
  * instead.
@@ -244,14 +247,11 @@ function seat(context: GameContext, players: Player[]) {
 function unseat(context: GameContext, playerId: string) {
   const { players } = context;
   const others = players.filter((p) => p.id !== playerId);
-  if (!isHostId(context, playerId)) return seat(context, others);
+  if (!isHostId(context, playerId)) return others;
   const after = players.findIndex((p) => p.isHost);
   const next = [...others.slice(after), ...others.slice(0, after)];
   const heir = next.find((p) => p.isOnline && !isBot(p.id)) ?? next[0];
-  return seat(
-    context,
-    others.map((p) => (p === heir ? { ...p, isHost: true } : p)),
-  );
+  return others.map((p) => (p === heir ? { ...p, isHost: true } : p));
 }
 
 /**
@@ -473,12 +473,21 @@ function resetVoyage(context: GameContext) {
 
 /**
  * BACK_TO_LOBBY: every seat fresh and without a role, and nothing of the
- * voyage kept.
+ * voyage kept. The role counts, which stayed as dealt, follow those who left.
  */
 function endVoyage(context: GameContext) {
+  const { players, originalRoles } = context;
+  const dealt = Object.keys(originalRoles as Assignments).length;
   return {
     ...NO_VOYAGE,
-    players: context.players.map(freshSeat),
+    players: players.map(freshSeat),
+    ...(players.length < dealt && {
+      roleCounts: getRoleCountsForNextPlayerCount(
+        context,
+        players.length,
+        dealt,
+      ),
+    }),
   };
 }
 
@@ -490,12 +499,12 @@ const isOpen = ({ state }: { state: string }) =>
  * LEAVE_LOBBY during a voyage: the player is gone at once, and whatever
  * waited on the table is cancelled as its own cancel would cancel it,
  * naming who left. Nobody who has left answers anything, so it would
- * otherwise wait for good.
+ * otherwise wait for good. The role counts stay as dealt, which is what
+ * Team Composition shows.
  */
 function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
   const { players } = context;
   const name = nameOf(players, playerId);
-  const picks = context.roleSelectionStatus;
   const ritual = context.conversionStatus;
   const cabin = context.cabinSearchStatus;
   const guns = context.gunsStashStatus;
@@ -504,10 +513,8 @@ function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
   const withdraw = <T extends { state: string }>(status?: T) =>
     status && isOpen(status) ? undefined : status;
   return {
-    ...unseat(context, playerId),
+    players: unseat(context, playerId),
     ...(ask && isOpen(ask) && cancelFeedTheKraken(ask)),
-    roleSelectionStatus:
-      picks && isOpen(picks) ? cancelPicks(picks, players, playerId) : picks,
     conversionStatus:
       ritual && isOpen(ritual)
         ? {
@@ -522,6 +529,18 @@ function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
     captainCabinSearchStatus: withdraw(context.captainCabinSearchStatus),
     floggingStatus: withdraw(context.floggingStatus),
     offWithTongueStatus: withdraw(context.offWithTongueStatus),
+  };
+}
+
+/** LEAVE_LOBBY as roles are picked: the others are back in the lobby. */
+function leavePicks(context: GameContext, playerId: string) {
+  return {
+    ...seat(context, unseat(context, playerId)),
+    roleSelectionStatus: cancelPicks(
+      context.roleSelectionStatus as RoleSelectionStatus,
+      context.players,
+      playerId,
+    ),
   };
 }
 
@@ -1244,7 +1263,7 @@ export const gameMachine = setup({
     ),
 
     removePlayer: assign(({ context, event }) =>
-      unseat(context, (event as LeaveLobbyEvent).playerId),
+      seat(context, unseat(context, (event as LeaveLobbyEvent).playerId)),
     ),
 
     kickPlayer: assign(({ context, event }) =>
@@ -1528,6 +1547,9 @@ export const gameMachine = setup({
     walkOut: assign(({ context, event }) =>
       walkOut(context, (event as LeaveLobbyEvent).playerId),
     ),
+    leavePicks: assign(({ context, event }) =>
+      leavePicks(context, (event as LeaveLobbyEvent).playerId),
+    ),
 
     // Connection handling
     playerDisconnected: assign(({ context, event }) => ({
@@ -1673,7 +1695,7 @@ export const gameMachine = setup({
             LEAVE_LOBBY: {
               guard: "atTable",
               target: "#game.lobby.waiting",
-              actions: "walkOut",
+              actions: "leavePicks",
             },
           },
           always: [

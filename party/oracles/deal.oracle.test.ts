@@ -35,7 +35,10 @@
  * a new seat adds a Sailor and a lost seat takes a Sailor, else a Pirate, else
  * a Cultist; the host's own edit with one Cult Leader and whole non-negative
  * numbers replaces the counts, nobody else's does, and the host's reset
- * brings back the table. For every START_GAME, the voyage starts exactly when
+ * brings back the table. In a voyage the counts stay as dealt, and follow
+ * those who left once the crew is back in the lobby (Decision by Tuomas
+ * Ukkola, GitHub toumas, 2026-12-26: "Team Composition shows the roles as
+ * dealt, whoever leaves"). For every START_GAME, the voyage starts exactly when
  * the host sends it, the lobby has at least five seats, and the counts add up
  * to them, and it deals as the host last chose, manually or automatically.
  * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-24: a message that names
@@ -282,6 +285,8 @@ type Expected = {
     customized: boolean;
     phase: Phase;
     seats: { id: string; name: string }[];
+    /** The counts are those of the lobby recorded before. */
+    kept: boolean;
   }[];
   // How many voyages start automatically, and how many resets follow one.
   starts: number;
@@ -329,13 +334,17 @@ function model({ size, acts }: History): Expected {
     }
     edited = c;
   };
+  // How many were dealt a role in this voyage; the counts stay theirs until
+  // the crew is back in the lobby.
+  let dealt = 0;
   const lose = (at: number) => {
     seats.splice(at, 1);
-    follow(-1);
+    if (phase !== "playing") follow(-1);
   };
+  let kept = false;
   const record = () => {
     const n = seats.length;
-    const t = edited ? null : table(n);
+    const t = edited || n === 0 ? null : table(phase === "playing" ? dealt : n);
     if (t && t.length > 1) reach.add("five");
     if (t && n > 20) reach.add("large");
     if (t && n < 5) reach.add("small");
@@ -345,11 +354,16 @@ function model({ size, acts }: History): Expected {
       customized: edited !== null,
       phase,
       seats: seats.map(({ id, name }) => ({ id, name })),
+      kept: kept || phase === "playing",
     });
+    kept = false;
   };
   record();
   for (const a of acts) {
-    if (phase === "empty" || (phase === "selection" && a.k !== "confirm"))
+    if (
+      phase === "empty" ||
+      (phase === "selection" && a.k !== "confirm" && a.k !== "leave")
+    )
       break;
     const lobby = phase === "lobby";
     switch (a.k) {
@@ -365,6 +379,11 @@ function model({ size, acts }: History): Expected {
         if (at === 0) reach.add(seats.length === 1 ? "emptied" : "hostLeaves");
         lose(at);
         if (seats.length === 0) phase = "empty";
+        // One player fewer cannot pick the roles: back to the lobby.
+        if (phase === "selection") {
+          phase = "lobby";
+          reach.add("leftPicking");
+        }
         break;
       }
       case "kick": {
@@ -420,6 +439,7 @@ function model({ size, acts }: History): Expected {
         else if (n < 5 || !c || total(c) !== n) reach.add("blocked");
         else {
           phase = manual ? "selection" : "playing";
+          dealt = n;
           if (noMode) reach.add(manual ? "noModeManual" : "noMode");
           if (manual) reach.add("manual");
           else {
@@ -441,6 +461,9 @@ function model({ size, acts }: History): Expected {
         if (!lobby && sender(seats, a.by) === 0) {
           phase = "lobby";
           played = true;
+          reach.add(seats.length < dealt ? "backWithFewer" : "backTogether");
+          kept = seats.length === dealt;
+          for (let gone = seats.length; gone < dealt; gone++) follow(-1);
         }
         break;
       // Flogging, denial and rituals change what a voyage holds, not the
@@ -632,7 +655,7 @@ function driver(h: History, observe: Observe) {
       if (
         before !== "lobby" &&
         before !== "playing" &&
-        !(before === "selection" && a.k === "confirm")
+        !(before === "selection" && (a.k === "confirm" || a.k === "leave"))
       )
         break;
       const now = seats();
@@ -873,6 +896,10 @@ function judgeLobbies(
   const actual: unknown[] = [seen.length];
   const owed: unknown[] = [expected.steps.length];
   expected.steps.forEach((step, i) => {
+    if (law === "deal-follow" && step.kept) {
+      actual.push(seen[i]?.counts);
+      owed.push(seen[i - 1]?.counts);
+    }
     const pair = project(seen[i], step);
     if (pair) {
       actual.push(pair[0]);
@@ -970,6 +997,9 @@ const STATES = [
   "blocked",
   "dealt",
   "fresh",
+  "backWithFewer",
+  "backTogether",
+  "leftPicking",
   "restart",
   "ritual",
   "worn",
@@ -1105,6 +1135,40 @@ const cases: Record<State, History> = {
       s("start", host),
     ],
   },
+  // The seed's next five-seat bag would be the other one.
+  backTogether: {
+    seed: 3,
+    size: 5,
+    acts: [s("start", host), s("back", host), s("start", host)].concat([
+      s("back", host),
+      s("start", host),
+      s("back", host),
+    ]),
+  },
+  leftPicking: {
+    seed: 20,
+    size: 7,
+    acts: [
+      set("host", true, [0, 2, 1, 1]),
+      s("mode", { ...host, mode: "manual" }),
+      s("start", host),
+      s("leave", { seat: 3 }),
+      s("start", host),
+      s("leave", { seat: 0 }),
+    ],
+  },
+  backWithFewer: {
+    seed: 19,
+    size: 8,
+    acts: [
+      set("host", true, [0, 2, 1, 1]),
+      s("start", host),
+      s("leave", { seat: 4 }),
+      s("leave", { seat: 2 }),
+      s("back", host),
+      s("start", host),
+    ],
+  },
   restart: {
     seed: 13,
     size: 7,
@@ -1192,8 +1256,8 @@ const laws: [string, string, string, State, string, unknown][] = [
   ],
   [
     "deal-follow",
-    "For every join, leave, kick or bot after the host edited the counts, a new seat adds a Sailor and a lost seat takes a Sailor, else a Pirate, else a Cultist; the host's edit with one Cult Leader and whole non-negative numbers replaces the counts, nobody else's does, and the host's reset brings back the table.",
-    `${decided}party/machine/gameMachine.test.ts: "should adjust custom Sailor counts when players join or leave", "should reject role-count updates from non-host players", "should reject invalid role-count values", "should reset customized counts to the current player-count default". ${decision}a lost seat takes a Pirate once no Sailor is left.`,
+    "For every join, leave, kick or bot after the host edited the counts, a new seat adds a Sailor and a lost seat takes a Sailor, else a Pirate, else a Cultist; the host's edit with one Cult Leader and whole non-negative numbers replaces the counts, nobody else's does, and the host's reset brings back the table. In a voyage the counts stay as dealt; back in the lobby they follow those who left.",
+    `${decided}party/machine/gameMachine.test.ts: "should adjust custom Sailor counts when players join or leave", "should reject role-count updates from non-host players", "should reject invalid role-count values", "should reset customized counts to the current player-count default". ${decision}a lost seat takes a Pirate once no Sailor is left. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: for every voyage, Team Composition shows the roles as dealt, whoever leaves.`,
     "countsFollow",
     "lobby",
     {
@@ -1260,6 +1324,9 @@ for (const [law, statement, authority, wrongFor, at, wrong] of laws) {
       "party/machine/gameMachine.ts#getRoleCountsForNextPlayerCount",
       "party/machine/gameMachine.ts#seat",
       "party/machine/gameMachine.ts#unseat",
+      "party/machine/gameMachine.ts#walkOut",
+      "party/machine/gameMachine.ts#leavePicks",
+      "party/machine/gameMachine.ts#endVoyage",
       "party/machine/gameMachine.ts#seatBot",
       "party/machine/gameMachine.ts#tableRoleCounts",
       "party/machine/gameMachine.ts#canSetRoleCounts",

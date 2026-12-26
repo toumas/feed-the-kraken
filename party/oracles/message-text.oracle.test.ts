@@ -64,6 +64,7 @@ const cases: Record<string, History> = {
   html: { ...plain, name: "a'a & <a", way: "picks" },
   marks: { ...plain, name: "{{a}}$t(a", leaves: true },
   nobody: { ...plain, name: "a", way: "clash" },
+  "left the picking": { ...plain, name: "a", way: "picks", leaves: true },
 };
 
 // The sentences, as the two languages write them.
@@ -78,7 +79,10 @@ const clash = {
 
 oracleProperty<History, string[]>({
   id: "message-name",
-  owns: ["app/utils/message-text.ts"],
+  owns: [
+    "app/utils/message-text.ts",
+    "party/machine/gameMachine.ts#leavePicks",
+  ],
   law: {
     statement:
       "For every name and every way a player calls something off, the phone's text is the language's sentence with the name exactly as typed; a reason that names nobody is its translation.",
@@ -88,7 +92,7 @@ oracleProperty<History, string[]>({
       "English and Finnish. The pages that draw the text are not rendered. Names hold no lone surrogates.",
   },
   histories: histories(arbitrary, cases),
-  reached: ({ way, name }) => {
+  reached: ({ way, leaves, name }) => {
     if (way === "clash") return ["nobody"];
     return [
       name.includes("|") && "bar",
@@ -96,6 +100,7 @@ oracleProperty<History, string[]>({
       /[|:]{2}/.test(name) && "smile",
       /[&'<]/.test(name) && "html",
       /\{\{|\$t\(/.test(name) && "marks",
+      way === "picks" && leaves && "left the picking",
     ].filter((s) => s !== false);
   },
   model: ({ way, language, name }) => [
