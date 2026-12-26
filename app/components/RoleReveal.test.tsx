@@ -83,7 +83,7 @@ describe("RoleReveal", () => {
 
     // Start holding the button - timer paused with 1 second remaining
     const hideButton = screen.getByText("Hold to pause countdown.");
-    fireEvent.mouseDown(hideButton);
+    fireEvent.pointerDown(hideButton);
 
     // Advance time by 10 seconds while paused - should NOT hide
     act(() => {
@@ -94,7 +94,7 @@ describe("RoleReveal", () => {
     expect(screen.getByText("Secret Content")).toBeDefined();
 
     // Release the button
-    fireEvent.mouseUp(hideButton);
+    fireEvent.pointerUp(hideButton);
 
     // Advance less than 1 second - should still be visible
     act(() => {
@@ -150,7 +150,7 @@ describe("RoleReveal", () => {
 
     reveal();
     const hideButton = screen.getByText("Hold to pause countdown.");
-    fireEvent.touchStart(hideButton);
+    fireEvent.pointerDown(hideButton, { pointerType: "touch" });
 
     // Advance time while holding - should NOT hide
     act(() => {

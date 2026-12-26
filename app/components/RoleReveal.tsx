@@ -14,6 +14,9 @@ import { cn } from "../utils";
 
 const AUTO_HIDE_DURATION_MS = 5000;
 
+/** A finger or mouse, by its pointer id, or a key, by its name. */
+type Holder = number | string;
+
 // --- Context ---
 interface RoleRevealContextValue {
   isRevealed: boolean;
@@ -21,8 +24,8 @@ interface RoleRevealContextValue {
   tapCount: number;
   close: () => void;
   handleTap: () => void;
-  handlePauseStart: () => void;
-  handlePauseEnd: () => void;
+  hold: (by: Holder) => void;
+  letGo: (...by: Holder[]) => void;
 }
 
 const RoleRevealContext = createContext<RoleRevealContextValue | null>(null);
@@ -41,19 +44,20 @@ interface RootProps {
 
 /**
  * A card that shows after five quick taps and hides after five seconds of
- * viewing; holding it stops the clock. It hides too when its screen is
- * covered: whoever uncovers the screen may not be alone.
+ * viewing; holding it, with any finger or key, stops the clock. It hides too
+ * when its screen is covered: whoever uncovers the screen may not be alone.
  */
 function Root({ children, onReveal, onHide }: RootProps) {
   const [isRevealed, setIsRevealed] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
+  const [holders, setHolders] = useState<Holder[]>([]);
+  const isPaused = holders.length > 0;
   const [taps, setTaps] = useState<number[]>([]);
   // The viewing time left of this reveal.
   const leftRef = useRef(AUTO_HIDE_DURATION_MS);
 
   const endReveal = useCallback(() => {
     setIsRevealed(false);
-    setIsPaused(false);
+    setHolders([]);
     onHide?.();
   }, [onHide]);
 
@@ -71,7 +75,7 @@ function Root({ children, onReveal, onHide }: RootProps) {
   useEffect(
     () => () => {
       setIsRevealed(false);
-      setIsPaused(false);
+      setHolders([]);
     },
     [],
   );
@@ -100,8 +104,10 @@ function Root({ children, onReveal, onHide }: RootProps) {
         tapCount,
         close: endReveal,
         handleTap,
-        handlePauseStart: () => setIsPaused(true),
-        handlePauseEnd: () => setIsPaused(false),
+        // A held key repeats, but holds once.
+        hold: (by) => setHolders((all) => [...all.filter((h) => h !== by), by]),
+        letGo: (...by) =>
+          setHolders((all) => all.filter((h) => !by.includes(h))),
       }}
     >
       <div className="relative w-full max-w-sm mx-auto">{children}</div>
@@ -223,17 +229,23 @@ function Description({ children }: DescriptionProps) {
 
 function HideInstruction() {
   const { t } = useT("common");
-  const { isPaused, handlePauseStart, handlePauseEnd } = useRoleReveal();
+  const { isPaused, hold, letGo } = useRoleReveal();
+  const lift = (e: React.PointerEvent) => letGo(e.pointerId);
 
   return (
     <button
       type="button"
-      onMouseDown={handlePauseStart}
-      onMouseUp={handlePauseEnd}
-      onMouseLeave={handlePauseEnd}
-      onTouchStart={handlePauseStart}
-      onTouchEnd={handlePauseEnd}
-      onTouchCancel={handlePauseEnd}
+      onPointerDown={(e) => hold(e.pointerId)}
+      onPointerUp={lift}
+      onPointerCancel={lift}
+      onPointerLeave={lift}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") hold(e.key);
+      }}
+      onKeyUp={(e) => letGo(e.key)}
+      // The page never hears a key lift once the focus is elsewhere.
+      onBlur={() => letGo("Enter", " ")}
+      // A long press opens the browser's menu, which takes the finger away.
       onContextMenu={(e) => e.preventDefault()}
       className="relative overflow-hidden px-6 py-4 bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50 rounded-xl font-bold transition-all cursor-pointer select-none touch-none focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
     >
