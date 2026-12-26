@@ -426,7 +426,7 @@ function play(
             at(v),
             status && {
               state: status.state,
-              pool: [...status.availableRoles].sort(),
+              pool: status.availableRoles?.toSorted(),
               selections: status.selections,
             },
           ]);
@@ -565,7 +565,10 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
   const law = `visibility-${checkpoint}`;
   oracleProperty<History, ReturnType<typeof predict>>({
     id: law,
-    owns: ["party/visibility.ts"],
+    owns: [
+      "party/visibility.ts",
+      "party/machine/gameMachine.ts#openRoleSelection",
+    ],
     law: {
       statement,
       authority,
