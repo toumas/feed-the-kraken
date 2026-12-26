@@ -71,8 +71,10 @@ optimization project.
 - Lint oracle files with `npm run lint:oracles` (ESLint, oracle rules only)
   as well as `npm run lint` (Biome).
 - Oracle files: `party/oracles/*.oracle.test.ts`. Gap check:
-  `npm run test:oracles` (`oracle-gaps --package . --source
-  party/machine/gameMachine.ts,party/machine/cabin-claims.ts,party/machine/prompts.ts,party/visibility.ts
-  --seed 1212`). Add each new owned source file to `--source`.
+  `npm run test:oracles` (`scripts/oracle-gaps.mjs`). It runs every oracle
+  once, then judges the gaps one oracle at a time, because one run over all of
+  them runs out of time. It takes about 25 minutes; `npm run test:oracles --
+  --no-mutants` only runs the oracles, in about one. Add each new owned source
+  file to `SOURCES` in that script.
 
 <!-- END @tanstack/oracles -->
