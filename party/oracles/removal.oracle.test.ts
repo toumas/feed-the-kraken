@@ -294,7 +294,7 @@ function predict(h: History): Expected {
       let result: unknown[] | undefined;
       if (s.kind === "answer") {
         if (open && open.action === s.action && open.target !== s.by)
-          reach("wrongAnswerer");
+          reach(s.yes ? "wrongAnswerer" : `${s.action}WrongDecliner`);
         if (open && open.action === s.action && open.target === s.by) {
           const { target } = open;
           open = null;
@@ -518,10 +518,10 @@ const yes = (action: Action, by = -1): Step => ({
   by,
   yes: true,
 });
-const no = (action: Action): Step => ({
+const no = (action: Action, by = -1): Step => ({
   kind: "answer",
   action,
-  by: -1,
+  by,
   yes: false,
 });
 const base = (steps: Step[]): History => ({ leader: 5, steps, draws: [0, 60] });
@@ -569,6 +569,24 @@ const cases: Record<string, History> = {
     yes("feed", 1),
     yes("tongue", 2),
     yes("feed", 2),
+  ]),
+  feedWrongDecliner: base([
+    ask("feed", 1, 2),
+    no("feed", 3),
+    no("feed", 1),
+    yes("feed", 2),
+  ]),
+  tongueWrongDecliner: base([
+    ask("tongue", 1, 2),
+    no("tongue", 3),
+    no("tongue", 1),
+    yes("tongue", 2),
+  ]),
+  flogWrongDecliner: base([
+    ask("flog", 1, 2),
+    no("flog", 3),
+    no("flog", 1),
+    yes("flog", 2),
   ]),
   feedTwice: base([
     ask("feed", 1, 2),
