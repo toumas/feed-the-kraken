@@ -7,6 +7,7 @@
  * ```ts
  * actor.send({ type: "SELECT_ROLE", playerId: "p1", role: "PIRATE" }) // → p1's pick is Pirate, not confirmed
  * actor.send({ type: "CONFIRM_ROLE", playerId: "p1" }) // → confirmed; the last confirm deals the picks when they match the counts
+ * actor.send({ type: "SELECT_ROLE", playerId: "p1", role: "SAILOR" }) // → nothing, once p1 has confirmed
  * actor.send({ type: "SELECT_ROLE", playerId: "p5", role: "CULT_LEADER" }) // → nothing, when p5 was kicked or left
  * actor.send({ type: "CANCEL_ROLE_SELECTION", playerId: "p3" }) // → everyone in the lobby, told "Cancelled by p3"
  * actor.send({ type: "START_GAME", playerId: "p0" }) // → a fresh start: no cancel note, no old picks
@@ -18,23 +19,29 @@
  * pick counts, the deal holds a role for someone not at the table: six roles
  * for five players, and a Pirate's phone names a second Pirate who is gone.
  *
+ * A player who has confirmed can still send a pick too: their phone shows the
+ * roles until the server has answered, so a quick tap comes after the confirm.
+ *
  * Three parts decide each state. The roster: the players in the game, joined
  * in the lobby, with p5 and p6 possibly kicked or gone before the start. The
  * picks: each player's last role and whether they confirmed it. The phase:
  * the lobby, picking, or the voyage the picks or an automatic start dealt.
  *
  * For every pick, confirm or cancel during picking from someone not in the
- * roster, nothing changes. For every pick by a player in the roster, their
- * pick is that role, unconfirmed; once every player has confirmed, picks that
+ * roster, nothing changes. For every pick by a player in the roster who has
+ * not confirmed, their pick is that role, unconfirmed; once every player has confirmed, picks that
  * match the counts are the deal, one role for each player in the roster, and
  * any others are all cleared for everyone to pick again. For every cancel by a
  * player in the roster, everyone is back in the lobby with the same players
- * and counts, told who cancelled. For every start, the game begins clean: a
+ * and counts, told who cancelled. For every confirmed pick, it stays as it is
+ * until everyone has to choose again or the picking ends: "Once confirmed,
+ * your role cannot be changed." For every start, the game begins clean: a
  * manual start with no picks and no cancel note, an automatic one with no
  * picking at all. For every sequence of these messages, no event throws.
  * Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-20: a player who left
  * or was kicked must not get a role; anyone in the game may cancel; a new game
- * starts clean.
+ * starts clean. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: a
+ * confirmed role can no longer be changed.
  *
  * The model replays the plan from the roster and the counts the host set,
  * with the deal rule from the counts alone, and predicts the state after each
@@ -44,9 +51,8 @@
  * runs the real machine with Math.random held still, and records each state
  * under the message's kind, so each law reads its own messages.
  *
- * Limits: a player in the roster picks only while unconfirmed and confirms
- * only an unconfirmed pick, as the phone allows; changing a confirmed pick,
- * and confirming with no pick, are not sent. Moves outside picking, other
+ * Limits: a player in the roster confirms only once they have picked;
+ * confirming with no pick is the message-shapes oracle's. Moves outside picking, other
  * than the host's starts in the lobby, are not sent. What each phone is shown
  * of the picks is the visibility oracle's.
  */
@@ -97,7 +103,8 @@ const arbitrary = fc.record({
   extras: fc.tuple(fate, fate),
   steps: fc.array(
     fc.record({ who: fc.integer({ min: 0, max: 6 }), act, role }),
-    { maxLength: 40 },
+    // Of the full length: by default most histories end before anyone confirms.
+    { maxLength: 40, size: "max" },
   ),
 });
 type History = {
@@ -106,7 +113,7 @@ type History = {
 };
 
 type Act = "pick" | "confirm" | "cancel" | "manual" | "automatic";
-type Move = { who: string; act: Act; role: Role };
+type Move = { who: string; act: Act; role: Role; kind: string };
 type Plan = {
   extras: readonly [Fate, Fate];
   roster: string[];
@@ -148,22 +155,19 @@ const fresh = (manual: boolean): State => ({
   deal: null,
 });
 
-// Whether a move reaches the game: everyone in the roster moves like the
-// phone lets them; anyone else may send any picking message while picking.
-function legal(plan: Pick<Plan, "roster">, state: State, move: Move) {
+// Whether a move reaches the game: only the host starts, in the lobby, and a
+// player in the roster has something to confirm. Anyone may send the rest
+// while picking.
+function legal(plan: Plan, state: State, move: Pick<Move, "who" | "act">) {
   const inRoster = plan.roster.includes(move.who);
   if (move.act === "manual" || move.act === "automatic")
     return state.phase === "lobby" && move.who === HOST;
   if (state.phase !== "picking") return false;
-  if (!inRoster) return true;
-  const mine = state.picks[move.who];
-  if (move.act === "pick") return mine?.confirmed !== true;
-  if (move.act === "confirm") return mine?.confirmed === false;
-  return true;
+  return !inRoster || move.act !== "confirm" || move.who in state.picks;
 }
 
 // One message's effect, by the laws: outsiders change nothing; a pick is the
-// player's new unconfirmed role; the last confirm deals matching picks or
+// player's new unconfirmed role, unless they have confirmed; the last confirm deals matching picks or
 // clears them all; a cancel returns to the lobby with who cancelled; a start
 // begins clean.
 function step(plan: Plan, state: State, move: Move): State {
@@ -179,6 +183,7 @@ function step(plan: Plan, state: State, move: Move): State {
         reason: `actions.cancelledByPlayer|name:${nameOf(move.who)}`,
       };
     case "pick":
+      if (state.picks[move.who]?.confirmed) return state;
       return {
         ...state,
         picks: {
@@ -209,12 +214,16 @@ function step(plan: Plan, state: State, move: Move): State {
 }
 
 // The kind each message is recorded under: one law reads each kind.
-const kindOf = (plan: Pick<Plan, "roster">, move: Move) =>
-  !plan.roster.includes(move.who)
-    ? "outsider"
-    : move.act === "manual" || move.act === "automatic"
-      ? "start"
-      : move.act;
+const kindOf = (
+  plan: Plan,
+  state: State,
+  { who, act }: Pick<Move, "who" | "act">,
+) => {
+  if (!plan.roster.includes(who)) return "outsider";
+  if (act === "manual" || act === "automatic") return "start";
+  if (act !== "cancel" && state.picks[who]?.confirmed) return "again";
+  return act;
+};
 
 const VALUE = {
   lobby: { lobby: "waiting" },
@@ -269,7 +278,7 @@ function model(plan: Plan) {
     )
       unmatched = true;
     state = next;
-    records.push([kindOf(plan, move), record(plan, state, unmatched)]);
+    records.push([move.kind, record(plan, state, unmatched)]);
   }
   return records;
 }
@@ -287,9 +296,11 @@ function resolve({ extras, steps }: History): Plan {
   for (const s of steps) {
     const who = id(s.who);
     const seat = roster.indexOf(who);
+    const act = s.act as Act;
     const move: Move = {
       who,
-      act: s.act as Act,
+      act,
+      kind: kindOf(plan, state, { who, act }),
       role:
         s.role === "fit"
           ? rolesOf(counts)[Math.max(seat, 0) % roster.length]
@@ -378,7 +389,7 @@ function driver(plan: Plan, observe: (c: string, v: unknown) => void) {
       else if (move.act === "confirm")
         actor.send({ type: "CONFIRM_ROLE", playerId: move.who });
       else actor.send({ type: "CANCEL_ROLE_SELECTION", playerId: move.who });
-      observe(kindOf(plan, move), snap());
+      observe(move.kind, snap());
     }
   } catch (error) {
     observe("error", String(error));
@@ -420,6 +431,16 @@ const cases: Record<string, History> = {
       { who: w, act: "pick", role: "CULT_LEADER" },
       { who: w, act: "confirm", role: "fit" },
     ]),
+  },
+  "picked again": {
+    extras: ["kicked", "left"],
+    steps: [
+      { who: 1, act: "pick", role: "PIRATE" },
+      { who: 1, act: "confirm", role: "fit" },
+      { who: 1, act: "pick", role: "PIRATE" },
+      { who: 1, act: "confirm", role: "fit" },
+      { who: 1, act: "pick", role: "SAILOR" },
+    ],
   },
   cancel: {
     extras: ["stays", "kicked"],
@@ -470,7 +491,17 @@ function reached(plan: Plan, _: unknown, expected: [string, unknown][]) {
       string,
       { status: unknown; deal: unknown },
     ];
-    const status = rec.status as { unmatched?: boolean; state: string } | null;
+    const status = rec.status as {
+      unmatched?: boolean;
+      state: string;
+      selections?: Picks;
+    } | null;
+    if (
+      move.kind === "again" &&
+      move.act === "pick" &&
+      status?.selections?.[move.who].role !== move.role
+    )
+      out.add("picked again");
     if (status?.unmatched) out.add("unmatched");
     if (status?.state === "COMPLETED") out.add("dealt");
   }
@@ -480,7 +511,7 @@ function reached(plan: Plan, _: unknown, expected: [string, unknown][]) {
 // --- Laws -------------------------------------------------------------------
 
 const LIMITS =
-  "Players in the game pick only while unconfirmed and confirm only an unconfirmed pick, as the phone allows; changing a confirmed pick and confirming with no pick are not sent. Moves outside picking, other than the host's starts in the lobby, are not sent. Lobbies of 5 to 7 with counts of one Cult Leader, one Pirate and Sailors.";
+  "Players in the game confirm only once they have picked; confirming with no pick is the message-shapes oracle's. Moves outside picking, other than the host's starts in the lobby, are not sent. Lobbies of 5 to 7 with counts of one Cult Leader, one Pirate and Sailors.";
 
 const laws = [
   [
@@ -493,9 +524,16 @@ const laws = [
   [
     "picking-picks",
     ["pick", "confirm"],
-    "For every pick by a player in the game, their pick is that role, unconfirmed; once every player has confirmed, picks that match the counts are the deal, one role per player in the game, and any others are all cleared to pick again.",
+    "For every pick by a player in the game who has not confirmed, their pick is that role, unconfirmed; once every player has confirmed, picks that match the counts are the deal, one role per player in the game, and any others are all cleared to pick again.",
     `${decision} Re-picking an unmatched round: the selection oracle's law (Decision by the same, 2026-12-17).`,
     "dealt",
+  ],
+  [
+    "picking-final",
+    ["again"],
+    "For every confirmed pick, it stays as it is until everyone has to choose again or the picking ends.",
+    'app/i18n/locales/en/common.json, roleSelection.instruction: "Once confirmed, your role cannot be changed." Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: a confirmed role can no longer be changed.',
+    "picked again",
   ],
   [
     "picking-cancel",

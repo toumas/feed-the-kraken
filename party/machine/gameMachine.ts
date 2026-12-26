@@ -175,13 +175,17 @@ function openRoleSelection(counts: RoleCounts): RoleSelectionStatus {
   };
 }
 
-/** A seat's new pick, unconfirmed until the seat confirms it. */
+/**
+ * A seat's new pick, unconfirmed until the seat confirms it. A confirmed one
+ * stays: a phone shows the roles until it hears that its pick is confirmed,
+ * so a quick tap may still ask for another.
+ */
 function pickRole(
   status: RoleSelectionStatus,
   playerId: string,
   role: Role,
 ): RoleSelectionStatus {
-  if (status.selections[playerId]?.role === role) return status;
+  if (status.selections[playerId]?.confirmed) return status;
   return {
     ...status,
     selections: {

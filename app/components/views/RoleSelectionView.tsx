@@ -16,16 +16,13 @@ export function RoleSelectionView() {
     selectRole,
     confirmRole,
     cancelRoleSelection,
-    error: serverError,
+    error,
     setError,
   } = useGame();
   const { t } = useT("common");
 
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  // The role that the dialog asks the player to confirm.
   const [pendingRole, setPendingRole] = useState<Role | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  const error = serverError || localError;
 
   const roleSelectionStatus = lobby?.roleSelectionStatus;
 
@@ -39,6 +36,8 @@ export function RoleSelectionView() {
 
   const mySelection = roleSelectionStatus.selections[myPlayerId];
   const hasConfirmed = mySelection?.confirmed;
+  // A role tapped before the server had answered the confirmation.
+  if (hasConfirmed && pendingRole) setPendingRole(null);
 
   // Count confirmed players
   const confirmedCount = Object.values(roleSelectionStatus.selections).filter(
@@ -51,13 +50,11 @@ export function RoleSelectionView() {
     if (hasConfirmed || !selectRole(role)) return;
 
     setPendingRole(role);
-    setLocalError(null);
     setError(null);
-    setShowConfirmModal(true);
   };
 
   const handleConfirmRole = () => {
-    if (confirmRole()) setShowConfirmModal(false);
+    if (confirmRole()) setPendingRole(null);
   };
 
   return (
@@ -73,12 +70,9 @@ export function RoleSelectionView() {
         <p className="text-slate-300">{t("roleSelection.instruction")}</p>
 
         {roleSelectionStatus.unmatched && !hasConfirmed && (
-          <p
-            role="status"
-            className="text-amber-300 bg-amber-950/40 border border-amber-800 p-3 text-sm"
-          >
+          <output className="block text-amber-300 bg-amber-950/40 border border-amber-800 p-3 text-sm">
             {t("roleSelection.unmatched")}
-          </p>
+          </output>
         )}
 
         {/* Player List with Status (shown after selection) */}
@@ -170,7 +164,7 @@ export function RoleSelectionView() {
       </div>
 
       {/* Confirmation Modal */}
-      {showConfirmModal && pendingRole && (
+      {pendingRole && (
         <ConfirmationModal.Root isOpen={true}>
           <ConfirmationModal.Header
             title={t("roleSelection.confirmTitle")}
@@ -197,7 +191,7 @@ export function RoleSelectionView() {
           <ConfirmationModal.Actions>
             <ConfirmationModal.Button
               variant="secondary"
-              onClick={() => setShowConfirmModal(false)}
+              onClick={() => setPendingRole(null)}
             >
               {t("actions.cancel")}
             </ConfirmationModal.Button>
