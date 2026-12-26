@@ -80,7 +80,8 @@ export default function LobbyPage() {
               <div className="w-16 h-16 border-4 border-cyan-600 border-t-transparent rounded-full animate-spin" />
               <p className="text-slate-400">{t("lobby.connecting")}</p>
               <p className="text-sm text-slate-500">
-                {t("lobby.connectionStatus")}: {connectionStatus}
+                {t("lobby.connectionStatus")}:{" "}
+                {t(`lobby.status.${connectionStatus}`)}
               </p>
             </>
           )}

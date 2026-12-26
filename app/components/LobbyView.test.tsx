@@ -347,23 +347,9 @@ describe("LobbyView", () => {
 // Separate test file context for Finnish language test
 describe("LobbyView Finnish Language", () => {
   it("shows instructions link when language is 'fi'", async () => {
-    // Reset modules and mock react-i18next with Finnish language
+    // Reset modules, and open the page in Finnish
     vi.resetModules();
-    vi.doMock("react-i18next", () => ({
-      useTranslation: () => ({
-        t: (key: string) =>
-          key === "lobby.instructions" ? "Pelin ohjeet" : key,
-        i18n: {
-          changeLanguage: () => Promise.resolve(),
-          resolvedLanguage: "fi",
-          language: "fi",
-        },
-      }),
-      initReactI18next: {
-        type: "3rdParty",
-        init: () => {},
-      },
-    }));
+    vi.doMock("next/navigation", () => ({ useParams: () => ({ lng: "fi" }) }));
 
     // Dynamically import to use the mocked version
     const { LobbyView: LobbyViewFi } = await import("./LobbyView");
@@ -405,6 +391,6 @@ describe("LobbyView Finnish Language", () => {
     expect(instructionsLink.getAttribute("href")).toBe("http://kraken.ukko.la");
 
     cleanup();
-    vi.doUnmock("react-i18next");
+    vi.doUnmock("next/navigation");
   });
 });

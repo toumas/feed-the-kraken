@@ -2,9 +2,9 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { FeedbackModal } from "./FeedbackModal";
 
-// Mock i18next
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
+// Show the keys instead of the texts
+vi.mock("../i18n/client", () => ({
+  useT: () => ({
     t: (key: string) => key,
   }),
 }));

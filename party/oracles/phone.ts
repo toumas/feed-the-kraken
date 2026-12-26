@@ -63,7 +63,7 @@ vi.mock("next/navigation", () => {
   router.go = { push: go, replace: go, prefetch() {}, back() {} };
   return {
     useRouter: () => router.go,
-    useParams: () => ({ lng: "en" }),
+    useParams: () => ({ lng: window.location.pathname.split("/")[1] || "en" }),
     usePathname: () => window.location.pathname,
     useSearchParams: () => new URLSearchParams(window.location.search),
   };
@@ -214,7 +214,7 @@ function Page() {
   game = useGame();
   const [path, show] = useState(window.location.pathname);
   router.show = (next) => show(new URL(next, window.location.href).pathname);
-  return createElement(PAGES[path]);
+  return createElement(PAGES[path.replace(/^\/fi/, "/en")]);
 }
 
 /**

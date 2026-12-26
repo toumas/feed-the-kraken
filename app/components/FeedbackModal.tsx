@@ -2,9 +2,9 @@
 
 import { MessageSquare, Send } from "lucide-react";
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
-import { ConfirmationModal } from "./ConfirmationModal";
+import { useT } from "../i18n/client";
 import type { AnonymizedGameState } from "../utils/anonymize-game-state";
+import { ConfirmationModal } from "./ConfirmationModal";
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -17,7 +17,7 @@ export function FeedbackModal({
   onClose,
   anonymizedGameState,
 }: FeedbackModalProps) {
-  const { t } = useTranslation("common");
+  const { t } = useT("common");
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<
@@ -36,7 +36,11 @@ export function FeedbackModal({
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ message, email, gameState: anonymizedGameState }),
+        body: JSON.stringify({
+          message,
+          email,
+          gameState: anonymizedGameState,
+        }),
       });
 
       if (!response.ok) throw new Error("Failed to send feedback");

@@ -10,6 +10,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { debugTools } from "@/app/utils/debug-tools";
@@ -63,7 +64,8 @@ export function LobbyView({
   onOpenFeedback,
   connectionStatus,
 }: LobbyViewProps) {
-  const { t, i18n } = useT("common");
+  const { t } = useT("common");
+  const { lng } = useParams();
   const myPlayer = lobby.players.find((p) => p.id === myPlayerId);
   const isHost = myPlayer?.isHost;
   const playerCount = lobby.players.length;
@@ -125,7 +127,8 @@ export function LobbyView({
               )}
             />
             <span className="text-xs text-slate-400 capitalize">
-              {t("lobby.connectionStatus")}: {connectionStatus}
+              {t("lobby.connectionStatus")}:{" "}
+              {t(`lobby.status.${connectionStatus}`)}
             </span>
           </div>
           <div className="flex gap-2">
@@ -414,7 +417,7 @@ export function LobbyView({
           {t("feedback.title")}
         </button>
 
-        {i18n.language === "fi" && (
+        {lng === "fi" && (
           <a
             href="http://kraken.ukko.la"
             target="_blank"

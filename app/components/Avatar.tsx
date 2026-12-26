@@ -27,7 +27,7 @@ export function Avatar({ url, size = "md", className }: AvatarProps) {
       {url ? (
         <Image
           src={url}
-          alt="Avatar"
+          alt=""
           width={128}
           height={128}
           className="w-full h-full object-cover flip-horizontal"
