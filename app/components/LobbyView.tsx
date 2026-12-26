@@ -41,7 +41,8 @@ interface LobbyViewProps {
   onAddBot: () => void;
   onKickPlayer: (targetPlayerId: string) => void;
   onSetRoleDistributionMode: (mode: "automatic" | "manual") => void;
-  onSetRoleCounts: (counts: RoleCounts) => void;
+  /** Says whether the counts went. */
+  onSetRoleCounts: (counts: RoleCounts) => boolean;
   onResetRoleCounts: () => void;
   onOpenFeedback: () => void;
   connectionStatus: ConnectionStatus;

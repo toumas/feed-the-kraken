@@ -127,7 +127,7 @@ export interface GameContextValue {
 
   // Role Selection Actions (for manual mode)
   setRoleDistributionMode: (mode: "automatic" | "manual") => void;
-  setRoleCounts: (counts: RoleCounts) => void;
+  setRoleCounts: (counts: RoleCounts) => boolean;
   resetRoleCounts: () => void;
   selectRole: (role: Role) => boolean;
   confirmRole: () => boolean;

@@ -103,6 +103,8 @@ const sockets = new Set<Socket>();
 let up = true;
 /** The network goes as my phone next asks to join, and takes the join along. */
 let failing = false;
+/** The network drops the next message of my phone and stays up. */
+let dropping = false;
 let wires = 0;
 /** While the page is frozen, what arrives waits here. */
 let frozen: (() => void)[] | null = null;
@@ -170,6 +172,10 @@ class Socket extends EventTarget {
     if (failing && JSON.parse(text).type === "JOIN_LOBBY") {
       failing = up = false;
       setTimeout(() => this.close(1006));
+      return;
+    }
+    if (dropping) {
+      dropping = false;
       return;
     }
     const { server, wire } = this;
@@ -278,6 +284,14 @@ export async function back() {
   await pass(12_000);
 }
 
+/** The next thing my phone sends is lost on the way, or is not after all. */
+export const loseNext = () => {
+  dropping = true;
+};
+export const keepNext = () => {
+  dropping = false;
+};
+
 /** The page stops running but keeps its socket. */
 export const freeze = () => {
   frozen = [];
@@ -353,13 +367,13 @@ export async function pick(id: string, wait = 50) {
 }
 
 /** Types into a field on the screen. */
-export async function type(selector: string, value: string) {
+export async function type(selector: string, value: string, wait = 50) {
   const [field] = shown(selector);
   if (!field) throw new Error(`No field ${selector} on ${location.pathname}`);
   await act(async () => {
     fireEvent.change(field, { target: { value } });
   });
-  await pass(50);
+  if (wait) await pass(wait);
 }
 
 /** Everything the phone shows and keeps, by where it is. */
@@ -458,7 +472,7 @@ export async function withPhone(
   sockets.clear();
   received.length = 0;
   up = true;
-  failing = false;
+  failing = dropping = false;
   frozen = null;
   leaving = null;
   objected = false;
