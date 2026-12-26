@@ -31,7 +31,8 @@ export function createIdentity(secrets: Record<string, string> = {}): Identity {
  * secret binds the connection to a seat, and that seat is the sender of
  * everything the connection sends afterwards. A join that moves the
  * connection off another seat names that seat in offline when no other tab
- * holds it. No secret opens a bot's seat.
+ * holds it. No secret opens a bot's seat. Every phone draws the players'
+ * names, so a message with a name that is not text is dropped.
  */
 export function admit(
   identity: Identity,
@@ -50,6 +51,7 @@ export function admit(
     const known = identity.secrets.get(seat);
     if (isBot(seat) || (known !== undefined && known !== secret))
       return { kind: "reject", error: "errors.seatTaken" };
+    if (typeof fields.playerName !== "string") return { kind: "drop" };
     identity.secrets.set(seat, secret);
     // A tab that joins as another seat leaves the one it held.
     const left = release(identity, connectionId);
@@ -63,6 +65,8 @@ export function admit(
 
   const seat = identity.seats.get(connectionId);
   if (!seat) return { kind: "drop" };
+  if (type === "UPDATE_PROFILE" && typeof fields.name !== "string")
+    return { kind: "drop" };
   return {
     kind: "forward",
     event: {

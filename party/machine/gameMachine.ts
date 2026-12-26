@@ -139,7 +139,7 @@ function picksDealt(
  * Records a confirmation. When it is the last one and the picks do not match
  * the role counts, every pick is cleared and everyone chooses again. Nobody
  * is told which role clashed, since a phone on the table would show what its
- * player tried.
+ * player tried. Without a pick there is nothing to confirm.
  */
 function confirmPick(
   status: RoleSelectionStatus,
@@ -147,11 +147,13 @@ function confirmPick(
   counts: RoleCounts,
   playerId: string,
 ): RoleSelectionStatus {
+  const pick = status.selections[playerId];
+  if (!pick) return status;
   const next = {
     ...status,
     selections: {
       ...status.selections,
-      [playerId]: { ...status.selections[playerId], confirmed: true },
+      [playerId]: { ...pick, confirmed: true },
     },
   };
   const everyone = players.every((p) => next.selections[p.id]?.confirmed);

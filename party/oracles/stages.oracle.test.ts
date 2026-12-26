@@ -225,6 +225,25 @@ const STAGES = {
     accepts: {
       ...aboard,
       SELECT_ROLE: "seat",
+      CANCEL_ROLE_SELECTION: "seat",
+    },
+  },
+  // Only a pick can be confirmed. Decision by Tuomas Ukkola (GitHub toumas),
+  // 2026-12-26: "a confirmation without a pick changes nothing".
+  picked: {
+    path: [
+      ...picking,
+      ...SEATS.map(
+        (playerId): GameEvent => ({
+          type: "SELECT_ROLE",
+          playerId,
+          role: "SAILOR",
+        }),
+      ),
+    ],
+    accepts: {
+      ...aboard,
+      SELECT_ROLE: "seat",
       CONFIRM_ROLE: "seat",
       CANCEL_ROLE_SELECTION: "seat",
     },
