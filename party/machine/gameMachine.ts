@@ -1686,10 +1686,8 @@ export const gameMachine = setup({
               guard: "isInGame",
               actions: "selectRole",
             },
-            CONFIRM_ROLE: {
-              guard: "isInGame",
-              actions: "confirmRole",
-            },
+            // Only a player with a seat has a pick to confirm.
+            CONFIRM_ROLE: { actions: "confirmRole" },
             CANCEL_ROLE_SELECTION: {
               guard: "isInGame",
               target: "#game.lobby.waiting",
