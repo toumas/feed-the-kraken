@@ -4,7 +4,7 @@
  * something else takes the screen.
  *
  * ```ts
- * press(5) // → the role shows
+ * press(5) // → the role shows, whether tapped, clicked, or by Enter or Space
  * wait(5000) // → "Role Hidden"
  * hold(); wait(60_000) // → the role still shows, while a finger or key is down
  * press(5); close() // → the role still shows: the card opened just now
@@ -16,7 +16,7 @@
  * half a minute later, to a player who had put the phone on the table. And
  * who still holds it when one of two fingers lifts? The other one.
  *
- * Three laws share one model: the viewing time left, the presses of the last
+ * Four laws share one model: the viewing time left, the presses of the last
  * two seconds, who holds the button, and when the card opened.
  *
  * Viewing: for every revealed role card, it hides within 5 s of viewing
@@ -24,13 +24,17 @@
  * "auto-hides revealed content after 5 seconds" and "pauses auto-hide timer
  * when holding".
  *
+ * Opening: for every mix of taps, clicks, Enter and Space, the fifth press
+ * within two seconds opens the card. "Tap 5 times to reveal your role."; a
+ * key that counts twice would open it early, or close it again.
+ *
  * Holding: for every open card, the countdown stands still while any finger
  * or key holds the button. "Hold to pause countdown."
  *
  * Closing: for every open card, Close or a tap outside closes it, except in
  * the first half second: a player who taps six times keeps the card.
  *
- * All three by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
+ * All four by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
  *
  * The driver draws the card in the same kind of page as the game, which hides
  * a covered screen but keeps it, and redraws the page around it as news from
@@ -53,12 +57,13 @@ import { calibration, check, histories } from "./parts";
 
 // --- Histories --------------------------------------------------------------
 
+const PRESSES = ["tap", "press Enter", "press Space"] as const;
 const KEYS = ["Enter", "Space", "x"] as const;
 const FINGERS = ["finger 1", "finger 2"] as const;
 type Holder = "mouse" | (typeof KEYS)[number] | (typeof FINGERS)[number];
 const WAITS = [1, 300, 499, 500, 1000, 1999, 2000, 3000, 4999, 5000] as const;
 type Step =
-  | "tap"
+  | (typeof PRESSES)[number]
   | "five"
   | `hold ${Holder}`
   | `lift ${Holder}`
@@ -107,7 +112,7 @@ function walk(history: readonly Step[], covers = false) {
   let openedAt = 0;
   let holders: string[] = [];
   let covered = false;
-  let presses: number[] = [];
+  let presses: { at: number; how: Step }[] = [];
   let told = false; // what the card has told its screen
   let heldBefore = false; // since it opened
   const reached = new Set<string>();
@@ -115,9 +120,13 @@ function walk(history: readonly Step[], covers = false) {
     left = 0;
     holders = [];
   };
-  const press = () => {
-    presses = [...presses, now].filter((at) => now - at < PRESS_LASTS);
+  const press = (how: Step) => {
+    presses = [...presses, { at: now, how }].filter(
+      ({ at }) => now - at < PRESS_LASTS,
+    );
     if (presses.length < 5) return;
+    const kinds = new Set(presses.map((p) => p.how));
+    reached.add(kinds.size > 1 ? "opened by a mix" : `opened by ${how}`);
     presses = [];
     left = VIEWING;
     openedAt = now;
@@ -135,11 +144,11 @@ function walk(history: readonly Step[], covers = false) {
     const [verb, ...rest] = step.split(" ");
     const by = rest.join(" ");
     if (step === "five") {
-      for (let i = 0; i < 5 && !left && !covered; i++) press();
-    } else if (step === "tap") {
+      for (let i = 0; i < 5 && !left && !covered; i++) press("tap");
+    } else if ((PRESSES as readonly Step[]).includes(step)) {
       if (!open && !covered) {
         const known = presses.length;
-        press();
+        press(step);
         if (known === 4 && presses.length === 1) reached.add("a tap too late");
         if (presses.length <= known && presses.length) reached.add("slow taps");
       }
@@ -256,9 +265,16 @@ const drive =
       const isOpen = () =>
         [...document.querySelectorAll("i")].some((e) => isShown(e));
       const key = (name: string) => ({ key: name === "Space" ? " " : name });
-      const press = () => {
+      // As a browser does: Enter clicks a button when it goes down, and Space
+      // when it comes up, unless the page takes the key for itself.
+      const press = (name: string) => {
         const b = button("Tap 5 times");
-        if (b) fireEvent.click(b);
+        if (!b) return;
+        if (name === "tap") return void fireEvent.click(b);
+        const down = fireEvent.keyDown(b, key(name));
+        if (down && name === "Enter") fireEvent.click(b);
+        const up = fireEvent.keyUp(b, key(name));
+        if (down && up && name === "Space") fireEvent.click(b);
       };
       // A finger or key may be over a button that is gone.
       const on = new Map<string, Element>();
@@ -297,7 +313,7 @@ const drive =
       };
       const acts: Record<string, () => void> = {
         five: () => {
-          for (let i = 0; i < 5; i++) press();
+          for (let i = 0; i < 5; i++) press("tap");
         },
         "slide off": () => lift("mouse", "slide"),
         "focus leaves": () => {
@@ -321,7 +337,8 @@ const drive =
         const [verb, ...rest] = step.split(" ");
         const by = rest.join(" ");
         if (verb === "wait") act(() => void vi.advanceTimersByTime(Number(by)));
-        else if (step === "tap") press();
+        else if (step === "tap") press("tap");
+        else if (verb === "press") press(by);
         else if (verb === "hold") hold(by);
         else if (verb === "lift" || verb === "cancel") lift(by, verb);
         else acts[step]();
@@ -427,6 +444,23 @@ law(
     ],
   },
   ["timed out", shown],
+);
+
+law(
+  "role-card-opening",
+  "For every mix of taps, clicks, Enter and Space, the fifth press within two seconds opens the card.",
+  `The card: "Tap 5 times to reveal your role."; app/components/RoleReveal.test.tsx: "reveals content on 5 Enter key presses"; ${decided("the fifth press within two seconds opens the card, whichever way it is pressed")}`,
+  "div",
+  [...PRESSES, ...PRESSES, ...PRESSES, "close"],
+  {
+    "opened by a mix": [
+      ...(["press Enter", "press Space", "tap"] as const),
+      ...(["press Enter", "press Space", "wait 1"] as const),
+    ],
+    "opened by press Enter": Array<Step>(5).fill("press Enter"),
+    "opened by press Space": Array<Step>(5).fill("press Space"),
+  },
+  ["opened by a mix", shut],
 );
 
 law(

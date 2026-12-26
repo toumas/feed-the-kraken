@@ -29,6 +29,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
 const SOURCES = [
+  "app/components/GameView.tsx",
   "app/components/PlayerSelectionList.tsx",
   "app/components/RoleReveal.tsx",
   "app/components/WaitingOverlay.tsx",

@@ -166,8 +166,6 @@ export function getRoleColor(role: Role | null): string {
       return "text-amber-500";
     case "CULTIST":
       return "text-green-500";
-    case "SAILOR":
-      return "text-cyan-500";
     default:
       return "text-cyan-500";
   }
