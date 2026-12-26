@@ -126,7 +126,7 @@ async function judge(oracle, only, law) {
     .map((line) => JSON.parse(line))
     .filter((row) => row.outcome)
     .map((row) =>
-      // Cut off before any test reached the change: late, not out of reach.
+      // Cut off before any test reached the change: late, not unlisted.
       row.outcome === "uncovered" && row.detail === "out of time"
         ? { ...row, outcome: "timeout" }
         : row,
@@ -279,13 +279,14 @@ async function main() {
         `${JSON.stringify(row.original)} → ${JSON.stringify(row.replacement)}; ` +
         [...by].map(([oracle, said]) => `${oracle} ${said}`).join(", "),
     );
-  const unreached = new Map();
+  // The tool judges only what an `owns` list names.
+  const unlisted = new Map();
   for (const { row } of open().filter((c) => !c.by.size)) {
     const where = `${row.source}#${row.function}`;
-    unreached.set(where, (unreached.get(where) ?? 0) + 1);
+    unlisted.set(where, (unlisted.get(where) ?? 0) + 1);
   }
-  for (const [where, n] of unreached)
-    console.log(`oracle-gaps: unreached ${where}: ${n}`);
+  for (const [where, n] of unlisted)
+    console.log(`oracle-gaps: unlisted ${where}: ${n}`);
   const file = path.join(out, "gaps.json");
   writeFileSync(
     file,
@@ -298,7 +299,7 @@ async function main() {
   const caught = changes.size - open().length;
   say(
     `summary ${changes.size} changes, ${caught} caught, ${gaps.length} gaps, ` +
-      `${open().length - gaps.length} that no oracle reaches`,
+      `${open().length - gaps.length} that no oracle lists`,
   );
   say(`done completed, ${gaps.length} gaps, report ${file}`);
   return gaps.length ? 1 : 0;
