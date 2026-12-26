@@ -72,7 +72,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
         arbitrary: fc.constantFrom<Step>("close", "busy", "cover"),
       },
     ),
-    { maxLength: 14 },
+    { maxLength: 14, size: "max" },
   ),
 });
 const own = (...list: Step[]): History => ({ tables: false, steps: list });

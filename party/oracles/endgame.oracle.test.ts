@@ -128,7 +128,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       by: seat0,
       target: seat0,
     }),
-    { maxLength: 30 },
+    { maxLength: 30, size: "max" },
   ),
 });
 // Each move carries the law that reads its result, named from the plan.

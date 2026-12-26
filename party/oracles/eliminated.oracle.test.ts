@@ -110,7 +110,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       target: seat,
       flag: fc.integer({ min: 0, max: 3 }),
     }),
-    { maxLength: 10 },
+    { maxLength: 10, size: "max" },
   ),
 });
 

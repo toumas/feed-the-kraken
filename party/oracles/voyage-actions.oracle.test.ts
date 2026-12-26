@@ -82,7 +82,7 @@ const steps: fc.Arbitrary<Step[]> = fc.array(
     }),
     fc.record({ does: fc.constantFrom("yes", "yes", "no", "reset") }),
   ),
-  { maxLength: 12 },
+  { maxLength: 12, size: "max" },
 );
 const ask = (action: Action, leader = false): Step => ({
   does: "asks",

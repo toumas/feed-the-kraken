@@ -78,7 +78,7 @@ const steps = fc.array(
     some(3, "cancel", "cover", "reset"),
     some(1, "out", "win"),
   ),
-  { maxLength: 14 },
+  { maxLength: 14, size: "max" },
 );
 const cases: Record<string, Step[]> = {
   "reopened after cancel": ["open flog", "pick p2", "cancel", "open flog"],
@@ -100,6 +100,7 @@ const cases: Record<string, Step[]> = {
   ]) as Step[],
   "I am out": ["open deny", "out", "open flog"],
   "cult won": ["open search", "win", "open flog"],
+  "told, then another asks": ["open search", "submit yes", "table search"],
   withdrawn: ["open silence", "pick p2", "submit withdrawn", "open silence"],
 };
 
@@ -121,7 +122,7 @@ function walk(history: readonly Step[]) {
   const silent = new Set<string>();
   const used: Record<Ask, number> = { search: 0, flog: 0, feed: 0, silence: 0 };
   let won = false;
-  let waiting: { ask: Ask; target: string } | null = null;
+  let waiting = null as { ask: Ask; target: string } | null;
   let now: Look = { open: null, picked: null, says: null };
   let closedOnce = false;
   let toldBusy = false;
@@ -163,6 +164,12 @@ function walk(history: readonly Step[]) {
     }
     if (now.says === "busy" && !waiting) now.says = null;
     if (now.says === "pick" && waiting) now.says = null;
+  };
+
+  /** Another Captain asks: their request waits, if only for a moment. */
+  const asks = (ask: Ask, target: string) => {
+    waiting = { ask, target };
+    settle("");
   };
 
   for (const step of history) {
@@ -207,6 +214,9 @@ function walk(history: readonly Step[]) {
       const ask = what as Ask;
       const target = victim(ask);
       if (target && allowed(ask)) {
+        if (now.says === "pick") reached.add("told, then another asks");
+        asks(ask, target);
+        waiting = null;
         complete(ask, target);
         settle("fed");
         if (ask === "feed" && now.open === "feed") close();
@@ -214,10 +224,7 @@ function walk(history: readonly Step[]) {
     }
     if (act === "hold" && !waiting && !won) {
       const target = victim(what as Ask);
-      if (target && allowed(what as Ask)) {
-        waiting = { ask: what as Ask, target };
-        settle("");
-      }
+      if (target && allowed(what as Ask)) asks(what as Ask, target);
     }
     if (act === "free" && waiting) {
       waiting = null;

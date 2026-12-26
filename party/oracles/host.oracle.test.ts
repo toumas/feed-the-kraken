@@ -63,7 +63,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       // Half the messages come from the host.
       at: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 7 })),
     }),
-    { maxLength: 16 },
+    { maxLength: 16, size: "max" },
   ),
 });
 

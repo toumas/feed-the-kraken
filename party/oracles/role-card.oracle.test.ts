@@ -66,7 +66,7 @@ const steps = fc.array(
       arbitrary: fc.constantFrom(...WAITS.map((ms): Step => `wait ${ms}`)),
     },
   ),
-  { maxLength: 14 },
+  { maxLength: 14, size: "max" },
 );
 const cases: Record<string, Step[]> = {
   "timed out": ["five", "wait 4999", "wait 1", "wait 5000"],

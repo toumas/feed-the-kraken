@@ -103,7 +103,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       ),
       by: seat0,
     }),
-    { maxLength: 30 },
+    { maxLength: 30, size: "max" },
   ),
 });
 type Move = { kind: Kind; by: string };

@@ -89,7 +89,7 @@ const deeds = fc.array(
     ...(["interrupt", "inspect", "arm", "flog"] as const),
     ...(["refuse", "reset", "voyage", "win"] as const),
   ),
-  { maxLength: 12 },
+  { maxLength: 12, size: "max" },
 );
 const NAMED = {
   convert: "ritual",

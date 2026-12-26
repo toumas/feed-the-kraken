@@ -494,7 +494,7 @@ const used: fc.Arbitrary<Used> = fc.record({
         { arbitrary: fc.integer({ min: 0, max: 7 }), weight: 1 },
       ),
     }),
-    { maxLength: 12 },
+    { maxLength: 12, size: "max" },
   ),
   code: fc.string({ minLength: 1, maxLength: 6 }),
 });
@@ -662,7 +662,7 @@ oracleProperty<Act[], Saved[]>({
     limits:
       "Only players in the game send, and every seat but the Cult Leader's own may be picked; who else may not be is the conversion oracle's.",
   },
-  histories: histories(fc.array(act, { maxLength: 12 }), acts),
+  histories: histories(fc.array(act, { maxLength: 12, size: "max" }), acts),
   model: (history) => {
     let saved: Saved = { answers: {}, choice: null };
     return history.map(({ by, action, target, answer }) => {

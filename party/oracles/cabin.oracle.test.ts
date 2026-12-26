@@ -59,7 +59,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       fc.integer({ min: 0, max: 4 }),
       fc.constantFrom<Action>(...roles, "away", "back", "cancel"),
     ),
-    { maxLength: 18 },
+    { maxLength: 18, size: "max" },
   ),
 });
 const officers: Steps = [

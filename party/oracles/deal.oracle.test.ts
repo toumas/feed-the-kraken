@@ -224,7 +224,7 @@ type Act = typeof act extends fc.Arbitrary<infer T> ? T : never;
 const arbitrary = fc.record({
   seed: fc.integer(),
   size: fc.integer({ min: 1, max: 24 }),
-  acts: fc.array(act, { maxLength: 12 }),
+  acts: fc.array(act, { maxLength: 12, size: "max" }),
 });
 type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;
 

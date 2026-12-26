@@ -218,7 +218,7 @@ const arbitrary = fc.record({
   // Half the histories open with a started voyage, so requests, claims and
   // late joins come often.
   voyage: fc.boolean(),
-  acts: fc.array(act, { maxLength: 16 }),
+  acts: fc.array(act, { maxLength: 16, size: "max" }),
   // Phones may send a message as binary; the server reads it as text.
   binary: fc.boolean(),
   // Writing the seat secrets to storage fails.

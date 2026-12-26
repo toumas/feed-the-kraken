@@ -340,7 +340,7 @@ for (const [checkpoint, statement, authority, wrong, constructed] of [
       limits:
         "Three connections, three seats and two bot IDs. GameServer's storage writes and socket sends are not driven.",
     },
-    histories: histories(fc.array(step, { maxLength: 14 }), wires),
+    histories: histories(fc.array(step, { maxLength: 14, size: "max" }), wires),
     reached: reachedOnWire,
     model: (wire) =>
       transport(wire)

@@ -93,7 +93,7 @@ const arbitrary = fc.record({
   slip: fc.constantFrom("none", "none", "swap", "extra", "short", "foreign"),
   free: fc.array(
     fc.constantFrom("SAILOR", "PIRATE", "CULT_LEADER", "CULTIST", "CAPTAIN"),
-    { maxLength: 14 },
+    { maxLength: 14, size: "max" },
   ),
 });
 type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;

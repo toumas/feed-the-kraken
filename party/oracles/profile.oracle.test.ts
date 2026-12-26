@@ -66,7 +66,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       name: fc.constantFrom("Anne", "Bo", ""),
       photo: fc.constantFrom(null, "a.png", "b.png"),
     }),
-    { maxLength: 20 },
+    { maxLength: 20, size: "max" },
   ),
 });
 

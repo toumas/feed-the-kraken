@@ -56,6 +56,7 @@ const arbitrary = fc.record({
   events: fc.array(fc.constantFrom("late", "return", "again", "reset"), {
     minLength: 1,
     maxLength: 10,
+    size: "max",
   }),
 });
 type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;

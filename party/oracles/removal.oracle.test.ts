@@ -197,7 +197,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 );
 const arbitrary: fc.Arbitrary<History> = fc.record({
   leader: seat0,
-  steps: fc.array(step, { maxLength: 12 }),
+  steps: fc.array(step, { maxLength: 12, size: "max" }),
   draws: fc.array(fc.integer({ min: 0, max: 99 }), {
     minLength: 1,
     maxLength: 4,

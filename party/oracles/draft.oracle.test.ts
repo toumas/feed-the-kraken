@@ -51,7 +51,10 @@ const STEPS = [
   "wait 3000",
 ] as const;
 type Step = (typeof STEPS)[number];
-const steps = fc.array(fc.constantFrom(...STEPS), { maxLength: 14 });
+const steps = fc.array(fc.constantFrom(...STEPS), {
+  maxLength: 14,
+  size: "max",
+});
 const cases: Record<string, Step[]> = {
   "quick edits": ["edit 1", "edit 1", "answer", "answer", "other"],
   "there and back": ["edit 1", "edit 3", "edit 1", "answer", "answer"],

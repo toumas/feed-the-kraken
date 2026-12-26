@@ -149,7 +149,7 @@ const voyages: fc.Arbitrary<Voyage> = fc.record({
       back: fc.boolean(),
       renamed: fc.boolean(),
     }),
-    { maxLength: 10 },
+    { maxLength: 10, size: "max" },
   ),
 });
 
@@ -740,7 +740,7 @@ oracleProperty<Wire[], unknown[]>({
       "Six phones and seats p0 to p5, p0 hosting; every join carries its seat's own secret. Nobody leaves or is kicked, and no ritual starts, so no timer runs on the server's real clock. onStart is driven, not owned: its call to markPlayersOffline is not mutated.",
   },
   histories: {
-    arbitrary: fc.array(wire, { maxLength: 12 }),
+    arbitrary: fc.array(wire, { maxLength: 12, size: "max" }),
     runs: 50,
     fixedSeeds: [1212],
     bases: 1,
@@ -785,7 +785,7 @@ oracleProperty<Wire[], boolean[][]>({
       "The badge law's histories and stand-in. A close that changes a badge may send the phones the new game; this law does not count those messages.",
   },
   histories: {
-    arbitrary: fc.array(wire, { maxLength: 12 }),
+    arbitrary: fc.array(wire, { maxLength: 12, size: "max" }),
     runs: 50,
     fixedSeeds: [1212],
     bases: 1,

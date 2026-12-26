@@ -105,7 +105,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
   out: fc.uniqueArray(fc.integer({ min: 0, max: SEATS - 1 }), {
     maxLength: 2,
   }),
-  steps: fc.array(step, { maxLength: 14 }),
+  steps: fc.array(step, { maxLength: 14, size: "max" }),
 });
 
 const laws = [

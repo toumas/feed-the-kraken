@@ -127,7 +127,10 @@ type Step = { who: number; kind: Kind };
 type History = { leader: number; steps: Step[] };
 const arbitrary: fc.Arbitrary<History> = fc.record({
   leader: seat,
-  steps: fc.array(fc.record({ who: seat, kind }), { maxLength: 60 }),
+  steps: fc.array(fc.record({ who: seat, kind }), {
+    maxLength: 60,
+    size: "max",
+  }),
 });
 type Move = { who: string; kind: Kind };
 type Plan = { leader: number; moves: Move[] };
