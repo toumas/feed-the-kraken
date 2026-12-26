@@ -310,9 +310,10 @@ export const texts = () =>
 
 /**
  * Presses a button on the screen: the last one drawn is on top. With a text,
- * the button nearest to it, as the one that closes the window it titles.
+ * the button nearest to it, as the one that closes the window it titles. With
+ * no wait, the next tap comes before the table can answer.
  */
-export async function press(name: string | RegExp, beside?: string) {
+export async function press(name: string | RegExp, beside?: string, wait = 50) {
   let around: Element | null | undefined =
     beside === undefined
       ? document.body
@@ -327,20 +328,22 @@ export async function press(name: string | RegExp, beside?: string) {
     .filter((b) => named(b) && around?.contains(b))
     .pop();
   if (!button) throw new Error(`No button ${name} on ${location.pathname}`);
+  await tap(button, wait);
+}
+
+/** Taps something on the screen. */
+export async function tap(element: Element, wait = 50) {
   await act(async () => {
-    fireEvent.click(button);
+    fireEvent.click(element);
   });
-  await pass(50);
+  if (wait) await pass(wait);
 }
 
 /** Picks a player in a list of players. */
-export async function pick(id: string) {
+export async function pick(id: string, wait = 50) {
   const [radio] = shown(`input[type=radio][value="${id}"]`);
   if (!radio) throw new Error(`No player ${id} to pick`);
-  await act(async () => {
-    fireEvent.click(radio);
-  });
-  await pass(50);
+  await tap(radio, wait);
 }
 
 /** Types into a field on the screen. */
@@ -402,6 +405,26 @@ export const enter = (type: string, id: string, name: string) => ({
   playerPhoto: "data:photo",
   secret: `secret-${id}`,
 });
+
+const CARD: Record<string, string> = {
+  SAILOR: "Sailor",
+  CULT_LEADER: "Cult Leader",
+};
+/** Starts a voyage dealt by hand: my role, and p0 to p4's in order. */
+export async function sail(code: string, mine: string, others: string[]) {
+  await tell(code, "p0", {
+    type: "SET_ROLE_DISTRIBUTION_MODE",
+    mode: "manual",
+  });
+  await tell(code, "p0", { type: "START_GAME" });
+  for (const [i, role] of others.entries()) {
+    await tell(code, OTHERS[i], { type: "SELECT_ROLE", role });
+    await tell(code, OTHERS[i], { type: "CONFIRM_ROLE" });
+  }
+  await press(new RegExp(`^${CARD[mine]}`));
+  await press("Confirm");
+  await press("To the Voyage!");
+}
 
 /** The state of a room, as its server holds it. */
 export const at = (code: string) => room(code).gameActor.getSnapshot();

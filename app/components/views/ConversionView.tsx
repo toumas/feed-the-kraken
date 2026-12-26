@@ -1,7 +1,6 @@
 "use client";
 
 import { CheckCircle, Clock, Eye, XCircle } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
 import { useCountdown } from "../../hooks/useCountdown";
@@ -19,7 +18,6 @@ interface ConversionViewProps {
 export function ConversionView({ onDismiss }: ConversionViewProps) {
   const { lobby, myPlayerId, myRole, submitConversionAction } = useGame();
   const { t } = useT("common");
-  const [isSubmitted, setIsSubmitted] = useState(false);
 
   const conversionStatus = lobby?.conversionStatus;
   const round = conversionStatus?.round;
@@ -27,43 +25,9 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
   const selectedPlayerId = round?.leaderChoice ?? null;
   const selectedAnswerId = round?.playerAnswers[myPlayerId] ?? null;
 
-  // Reset local state when a new round starts (use startTime as key)
-  useEffect(() => {
-    if (round?.startTime) {
-      setIsSubmitted(false);
-    }
-  }, [round?.startTime]);
-
   const timeLeft = useCountdown(
     conversionStatus?.state === "ACTIVE" ? round?.endTime : undefined,
   );
-
-  const handleSubmit = useEffectEvent(() => {
-    if (isSubmitted) return;
-    setIsSubmitted(true);
-
-    if (isCultLeader) {
-      submitConversionAction("PICK_PLAYER", selectedPlayerId || undefined);
-    }
-    if (!isSubmitted && !isCultLeader) {
-      submitConversionAction(
-        "ANSWER_QUIZ",
-        undefined,
-        selectedAnswerId !== null ? selectedAnswerId : "",
-      );
-    }
-  });
-
-  // Auto-submit when timer ends if not submitted
-  useEffect(() => {
-    if (
-      timeLeft === 0 &&
-      !isSubmitted &&
-      conversionStatus?.state === "ACTIVE"
-    ) {
-      handleSubmit();
-    }
-  }, [timeLeft, isSubmitted, conversionStatus?.state, handleSubmit]);
 
   if (!lobby || !conversionStatus || !round) {
     return (
