@@ -1,0 +1,204 @@
+/**
+ * This oracle owns what Cancel does on a phone that is still connecting to a
+ * lobby: the phone goes home, and the lobby never gets its player.
+ *
+ * ```ts
+ * joinLobby("AAAA"); press("Cancel") // → home, and no seat in AAAA
+ * networkComesBack() // → still home, still no seat
+ * joinLobby("AAAA") // → a seat, because the player asked again
+ * ```
+ *
+ * What is there to cancel? More than the page: the phone remembers the lobby
+ * and keeps trying, so it used to pull its player back in once the network
+ * returned. And on a slow network the request to join may be on its way
+ * already, where nobody can stop it; it has to be taken back.
+ *
+ * For every Cancel while connecting, the phone stays out of that lobby and
+ * takes no seat until its player joins again. Decision by Tuomas Ukkola
+ * (GitHub toumas), 2026-12-26.
+ *
+ * The model is the player's last word: out after Cancel, in after joining
+ * again. The driver joins, creates or comes back to a lobby on the app's own
+ * pages, with the network up or down, cancels at any millisecond before the
+ * lobby appears, and then lets the network return, time pass and the app be
+ * opened again. It reads the page, the lobby the phone remembers and the seat
+ * the real server has.
+ *
+ * Limits: a phone that comes back to a seat it had keeps that seat, offline.
+ * The Cancel of a lobby the phone has already reached is Abandon Ship.
+ */
+import { oracleProperty } from "@tanstack/oracles";
+import * as fc from "fast-check";
+import { calibration, check } from "./parts";
+import * as phone from "./phone";
+
+const { ME, press } = phone;
+const CODE = "AAAA";
+const LAW = "cancelled-join";
+
+// --- Histories --------------------------------------------------------------
+
+const AFTER = ["back", "reopen", "wait"] as const;
+interface History {
+  how: "join" | "create" | "return" | "retry";
+  /** Whether the phone has a network. */
+  up: boolean;
+  /** Milliseconds from the join to Cancel. A lobby appears after 20. */
+  cancel: number;
+  after: (typeof AFTER)[number][];
+  again: boolean;
+}
+const arbitrary: fc.Arbitrary<History> = fc.record({
+  // A retry: the first request arrived, but the network took its answer.
+  how: fc.constantFrom("join", "create", "return", "retry"),
+  up: fc.boolean(),
+  cancel: fc.integer({ min: 0, max: 15 }),
+  after: fc.array(fc.constantFrom(...AFTER), { maxLength: 3 }),
+  again: fc.boolean(),
+});
+const plain: History = {
+  how: "join",
+  up: true,
+  cancel: 3,
+  after: ["back"],
+  again: false,
+};
+const cases: Record<string, History> = {
+  "join on its way": { ...plain, cancel: 12 },
+  "create on its way": { ...plain, how: "create", cancel: 12 },
+  "not yet open": plain,
+  "join offline": { ...plain, up: false },
+  "create offline": { ...plain, how: "create", up: false },
+  "return offline": { ...plain, how: "return", up: false },
+  "return on its way": { ...plain, how: "return" },
+  "retry on its way": { ...plain, how: "retry" },
+  reopened: { ...plain, up: false, after: ["back", "reopen"] },
+  "joined again": { ...plain, up: false, again: true },
+};
+
+// --- Model ------------------------------------------------------------------
+
+interface Look {
+  page: string;
+  remembers: boolean;
+  /** Online at the table, present but offline, or not there at all. */
+  seat: "online" | "offline" | null;
+}
+function model(h: History): Look[] {
+  const out: Look = {
+    page: "/en/",
+    remembers: false,
+    seat: h.how === "return" ? "offline" : null,
+  };
+  const looks = [out, ...h.after.map(() => out)];
+  if (h.again)
+    looks.push({ page: "/en/lobby", remembers: true, seat: "online" });
+  return looks;
+}
+function reached({ how, up, cancel, after, again }: History) {
+  if (how === "retry") return ["retry on its way"];
+  if (how === "return" && up) return ["return on its way"];
+  const offline = !up;
+  const returns = after.includes("back");
+  if (!offline)
+    return [
+      ...(cancel > 10 ? [`${how} on its way`] : []),
+      ...(cancel < 10 ? ["not yet open"] : []),
+    ];
+  return [
+    ...(returns ? [`${how} offline`] : []),
+    ...(returns && after.includes("reopen") ? ["reopened"] : []),
+    ...(again ? ["joined again"] : []),
+  ];
+}
+
+// --- Driver -----------------------------------------------------------------
+
+function driver(h: History, observe: (c: string, v: unknown) => void) {
+  return phone.withPhone([CODE], observe, async () => {
+    if (h.how === "return") {
+      await phone.scan(CODE);
+      await phone.drop();
+      if (h.up) {
+        // Opened again with a network, and the lobby not there yet.
+        await phone.load("/en/lobby");
+        await phone.reach();
+      } else await phone.load("/en/lobby");
+    } else {
+      await phone.load(
+        `/en/identify?next=${h.how === "create" ? "create" : `join&code=${CODE}`}`,
+      );
+      const retry = h.how === "retry";
+      if (!h.up && !retry) await phone.drop();
+      await press("Save Profile", undefined, 0);
+      await phone.pass(retry ? 16 : h.cancel);
+      if (retry) {
+        await phone.drop();
+        await phone.reach();
+      }
+    }
+    const code = localStorage.getItem("kraken_lobby_code") as string;
+    await press("Cancel", undefined, 0);
+    await phone.pass(100);
+    const look = (where: string) => {
+      const seat = phone.at(where).context.players.find((p) => p.id === ME);
+      observe("phone", {
+        page: window.location.pathname,
+        remembers: localStorage.getItem("kraken_lobby_code") !== null,
+        seat: seat ? (seat.isOnline ? "online" : "offline") : null,
+      });
+    };
+    look(code);
+    for (const what of h.after) {
+      if (what === "back") await phone.back();
+      if (what === "wait") await phone.pass(30_000);
+      if (what === "reopen") await phone.load("/en/");
+      look(code);
+    }
+    if (h.again) {
+      await phone.back();
+      await phone.scan(CODE);
+      look(CODE);
+    }
+  });
+}
+
+// --- Law --------------------------------------------------------------------
+
+oracleProperty<History, Look[]>({
+  id: LAW,
+  owns: [
+    "app/context/seat.ts#send",
+    "app/context/seat.ts#readSeat",
+    "app/context/seat.ts#takeBack",
+  ],
+  law: {
+    statement:
+      "For every Cancel while connecting, the phone stays out of that lobby and takes no seat until its player joins again.",
+    authority:
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: Cancel while connecting keeps the phone out of that lobby, and without a seat, until its player joins again.",
+    limits:
+      "One tab. A phone that comes back to a seat it had keeps that seat, offline.",
+  },
+  histories: {
+    arbitrary,
+    runs: 25,
+    fixedSeeds: [1212],
+    bases: 1,
+    states: Object.keys(cases),
+    constructed: Object.entries(cases).map(([name, value]) => ({
+      name,
+      enters: [name],
+      build: () => value,
+    })),
+  },
+  model,
+  reached,
+  driver,
+  check: (_, trace, expected) => check(LAW, trace, "phone", expected),
+  calibrations: calibration(LAW, "not yet open", "phone", {
+    page: "/en/lobby",
+    remembers: true,
+    seat: "online",
+  }),
+});

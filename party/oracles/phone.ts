@@ -266,6 +266,12 @@ export async function drop() {
   await pass(50);
 }
 
+/** The network is back, and the phone has just got through to the server. */
+export async function reach() {
+  up = true;
+  while (![...sockets].some((s) => s.readyState === 1)) await pass(3);
+}
+
 /** The network is back, and the phone has had time to reconnect. */
 export async function back() {
   up = true;

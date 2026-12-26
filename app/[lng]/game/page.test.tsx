@@ -207,6 +207,7 @@ const { mockedGameContext } = vi.hoisted(() => ({
     leaveLobby: vi.fn(),
     error: null as string | null,
     setError: vi.fn(),
+    cancelConnecting: vi.fn(),
     cabinSearchPrompt: null,
     cabinSearchResult: undefined as GameContextValue["cabinSearchResult"],
     handleCabinSearchResponse: vi.fn(),
@@ -275,7 +276,7 @@ describe("GamePage", () => {
       expect(screen.getByText("The voyage has already started.")).toBeVisible();
       expect(screen.queryByText("game.loading")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
-      expect(mockedGameContext.setError).toHaveBeenCalledWith(null);
+      expect(mockedGameContext.cancelConnecting).toHaveBeenCalled();
       expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
     });
     it("shows loading state when lobby is null", () => {

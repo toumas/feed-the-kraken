@@ -41,7 +41,7 @@ vi.mock("../../components/InlineError", () => ({
 let mockLobby: { status: string; roleSelectionStatus?: unknown } | null = null;
 const mockLeaveLobby = vi.fn(() => true);
 let mockError: string | null = null;
-const mockSetError = vi.fn();
+const mockCancelConnecting = vi.fn();
 
 vi.mock("../../context/GameContext", () => ({
   useGame: () => ({
@@ -55,7 +55,7 @@ vi.mock("../../context/GameContext", () => ({
     setRoleDistributionMode: vi.fn(),
     connectionStatus: "connected",
     error: mockError,
-    setError: mockSetError,
+    cancelConnecting: mockCancelConnecting,
   }),
 }));
 
@@ -80,7 +80,7 @@ describe("LobbyPage", () => {
       expect(screen.getByText("Lobby not found.")).toBeVisible();
       expect(screen.queryByText("lobby.connecting")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
-      expect(mockSetError).toHaveBeenCalledWith(null);
+      expect(mockCancelConnecting).toHaveBeenCalled();
       expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
     });
     it("renders null after clicking leave to prevent flash", () => {

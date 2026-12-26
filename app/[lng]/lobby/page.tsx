@@ -26,8 +26,8 @@ export default function LobbyPage() {
     setRoleCounts,
     resetRoleCounts,
     connectionStatus,
+    cancelConnecting,
     error,
-    setError,
   } = useGame();
   const { t } = useT("common");
 
@@ -65,6 +65,11 @@ export default function LobbyPage() {
     router.push("/");
   };
 
+  const handleCancel = () => {
+    cancelConnecting();
+    router.push("/");
+  };
+
   // Show nothing while leaving to prevent flash of loading state
   if (isLeaving) return null;
 
@@ -81,13 +86,7 @@ export default function LobbyPage() {
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-100 font-sans">
         <div className="flex flex-col items-center space-y-4">
           {error ? (
-            <InlineError
-              message={error}
-              onDismiss={() => {
-                setError(null);
-                router.push("/");
-              }}
-            />
+            <InlineError message={error} onDismiss={handleCancel} />
           ) : (
             <>
               <div className="w-16 h-16 border-4 border-cyan-600 border-t-transparent rounded-full animate-spin" />
@@ -99,10 +98,7 @@ export default function LobbyPage() {
           )}
           <button
             type="button"
-            onClick={() => {
-              setError(null);
-              router.push("/");
-            }}
+            onClick={handleCancel}
             className="mt-4 text-sm text-red-400 hover:text-red-300 underline"
           >
             {t("actions.cancel")}

@@ -58,6 +58,7 @@ export default function GamePage() {
     myRole,
     myPlayerId,
     leaveLobby,
+    cancelConnecting,
     error,
     setError,
 
@@ -125,7 +126,7 @@ export default function GamePage() {
   if (!lobby || lobby.status !== "PLAYING") {
     if (!lobby && error) {
       const returnHome = () => {
-        setError(null);
+        cancelConnecting();
         router.push("/");
       };
       return (

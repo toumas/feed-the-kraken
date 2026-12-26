@@ -146,7 +146,7 @@ export type MessagePayload =
       photoUrl: string | null;
     }
   | { type: "ADD_BOT" }
-  | { type: "LEAVE_LOBBY"; playerId: string }
+  | { type: "LEAVE_LOBBY"; playerId?: string }
   | { type: "KICK_PLAYER"; playerId: string; targetPlayerId: string }
   | { type: "START_GAME"; playerId: string }
   | { type: "GAME_STARTED"; assignments?: Record<string, Role> }
