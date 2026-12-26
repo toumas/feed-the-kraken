@@ -19,7 +19,13 @@ i18next
     defaultNS,
     initAsync: false,
     // React escapes what it draws; escaping here too would show O&#39;Brien.
-    interpolation: { escapeValue: false },
+    // No text nests another, so nesting is off: "$t(" in a player's name would
+    // start a search that takes twice as long for each character after it.
+    interpolation: {
+      escapeValue: false,
+      nestingPrefix: "",
+      nestingPrefixEscaped: "(?!)",
+    },
     detection: {
       order: ["path", "htmlTag", "cookie", "navigator"],
     },

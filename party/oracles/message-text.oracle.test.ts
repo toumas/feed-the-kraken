@@ -52,6 +52,7 @@ const arbitrary = fc.record({
       fc.string({ unit: "binary", minLength: 1, maxLength: 1 }),
     ),
     maxLength: 20,
+    size: "max",
   }),
 });
 type History = typeof arbitrary extends fc.Arbitrary<infer T> ? T : never;
