@@ -257,6 +257,7 @@ for (const [field, statement, authority] of [
       "party/machine/gameMachine.ts#gameMachine",
       "app/utils/conversion-targets.ts#isEligibleConversionTarget",
       "party/machine/gameMachine.ts#pickConversionTarget",
+      "party/machine/gameMachine.ts#submitConversionAction",
       "party/machine/gameMachine.ts#completeConversion",
     ],
     law: {

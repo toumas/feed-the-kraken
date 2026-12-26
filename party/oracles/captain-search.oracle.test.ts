@@ -444,6 +444,7 @@ for (const [law, statement, authority] of [
     owns: [
       "party/machine/gameMachine.ts#gameMachine",
       "party/machine/gameMachine.ts#canAsk",
+      "party/machine/gameMachine.ts#isAsker",
       "party/machine/gameMachine.ts#askCabinSearch",
       "party/machine/gameMachine.ts#completeCabinSearch",
       "party/machine/gameMachine.ts#cabinSearchNotAtLimit",

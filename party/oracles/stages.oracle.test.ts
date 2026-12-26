@@ -654,7 +654,10 @@ type Saved = { answers: Record<string, string>; choice: string | null };
 
 oracleProperty<Act[], Saved[]>({
   id: "stage-quiz-action",
-  owns: ["party/machine/gameMachine.ts#gameMachine"],
+  owns: [
+    "party/machine/gameMachine.ts#gameMachine",
+    "party/machine/gameMachine.ts#submitConversionAction",
+  ],
   law: {
     statement:
       "For every message during the ritual's quiz, only ANSWER_QUIZ with an answer saves an answer, and only PICK_PLAYER with a target changes the choice.",

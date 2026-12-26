@@ -750,6 +750,7 @@ for (const [field, statement, authority, constructed, wrong] of [
     owns: [
       "party/machine/gameMachine.ts#gameMachine",
       "party/machine/gameMachine.ts#canAsk",
+      "party/machine/gameMachine.ts#isAsker",
       "party/machine/gameMachine.ts#floggingNotUsed",
       "party/machine/gameMachine.ts#feedTheKrakenNotAtLimit",
       "party/machine/gameMachine.ts#offWithTongueNotUsed",

@@ -737,6 +737,7 @@ for (const [law, at, statement, authority, history] of laws) {
       "party/machine/gameMachine.ts#cultWon",
       "party/machine/gameMachine.ts#unseat",
       "party/machine/gameMachine.ts#walkOut",
+      "party/machine/gameMachine.ts#lastPlayerLeaving",
     ],
     law: { statement, authority, limits: LIMITS },
     histories: histories(arbitrary, cases),
@@ -782,6 +783,7 @@ oracleProperty<History, [string, unknown][], Plan>({
     "party/machine/gameMachine.ts#cultWon",
     "party/machine/gameMachine.ts#unseat",
     "party/machine/gameMachine.ts#walkOut",
+    "party/machine/gameMachine.ts#lastPlayerLeaving",
   ],
   law: {
     statement:
