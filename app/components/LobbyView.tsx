@@ -13,6 +13,7 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { debugTools } from "@/app/utils/debug-tools";
+import { useRefusal } from "../hooks/useRefusal";
 import { useT } from "../i18n/client";
 import {
   type ConnectionStatus,
@@ -70,10 +71,16 @@ export function LobbyView({
     lobby.roleCounts ?? getDefaultRoleCountsForPlayerCount(playerCount);
   const canStart =
     playerCount >= MIN_PLAYERS && isValidRoleCounts(roleCounts, playerCount);
+  const { notice, close, refuse } = useRefusal(
+    canStart
+      ? null
+      : playerCount < MIN_PLAYERS
+        ? t("lobby.minPlayers", { min: MIN_PLAYERS })
+        : t("lobby.invalidRoleCounts"),
+  );
 
   const [copied, setCopied] = useState(false);
   const [showQR, setShowQR] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const copyCode = () => {
     navigator.clipboard.writeText(lobby.code);
@@ -87,15 +94,7 @@ export function LobbyView({
       : "";
 
   const handleStart = () => {
-    if (!canStart) {
-      setError(
-        playerCount < MIN_PLAYERS
-          ? t("lobby.minPlayers", { min: MIN_PLAYERS })
-          : t("lobby.invalidRoleCounts"),
-      );
-      return;
-    }
-    onStart();
+    if (!refuse()) onStart();
   };
 
   return (
@@ -377,9 +376,7 @@ export function LobbyView({
 
       {/* Action Bar */}
       <div className="pt-4 border-t border-slate-800 mt-auto space-y-3">
-        {error && (
-          <InlineError message={error} onDismiss={() => setError(null)} />
-        )}
+        {notice && <InlineError message={notice} onDismiss={close} />}
 
         {isHost ? (
           <button

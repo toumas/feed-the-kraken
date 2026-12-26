@@ -125,7 +125,7 @@ describe("CultCabinSearchView", () => {
     expect(screen.getByText("roleSelection.title")).toBeInTheDocument();
   });
 
-  it("clears error and calls cancelCabinSearch when cancel button is clicked", () => {
+  it("calls cancelCabinSearch, and clears a claim error once there is no claim to make", () => {
     mockLobby = {
       players: [
         {
@@ -140,12 +140,14 @@ describe("CultCabinSearchView", () => {
     };
 
     const onDismiss = vi.fn();
-    render(<CultCabinSearchView onDismiss={onDismiss} />);
+    const { rerender } = render(<CultCabinSearchView onDismiss={onDismiss} />);
 
-    const cancelButton = screen.getByText("actions.cancel");
-    fireEvent.click(cancelButton);
-
-    expect(mockSetError).toHaveBeenCalledWith(null);
+    fireEvent.click(screen.getByText("actions.cancel"));
     expect(mockCancelCabinSearch).toHaveBeenCalled();
+    expect(mockSetError).not.toHaveBeenCalled();
+
+    mockLobby = { ...mockLobby, cabinSearchStatus: { state: "CANCELLED" } };
+    rerender(<CultCabinSearchView onDismiss={onDismiss} />);
+    expect(mockSetError).toHaveBeenCalledWith(null);
   });
 });

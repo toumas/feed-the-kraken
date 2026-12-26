@@ -27,13 +27,11 @@ export default function LobbyPage() {
     resetRoleCounts,
     connectionStatus,
     cancelConnecting,
+    cancelledPicks,
     error,
   } = useGame();
   const { t } = useT("common");
 
-  const [cancellationMessage, setCancellationMessage] = useState<string | null>(
-    null,
-  );
   const [isLeaving, setIsLeaving] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
 
@@ -43,16 +41,6 @@ export default function LobbyPage() {
       router.push("/game");
     }
   }, [lobby?.status, router]);
-
-  // Show cancellation message when role selection is cancelled
-  useEffect(() => {
-    if (
-      lobby?.roleSelectionStatus?.state === "CANCELLED" &&
-      lobby.roleSelectionStatus.cancellationReason
-    ) {
-      setCancellationMessage(lobby.roleSelectionStatus.cancellationReason);
-    }
-  }, [lobby?.roleSelectionStatus]);
 
   const anonymizedGameState = useMemo(() => {
     if (!lobby) return null;
@@ -116,11 +104,11 @@ export default function LobbyPage() {
 
       <main className="relative z-10 max-w-md mx-auto w-full flex-1 flex flex-col p-4">
         {/* Cancellation Message */}
-        {cancellationMessage && (
+        {cancelledPicks && (
           <div className="mb-4">
             <InlineError
-              message={messageText(cancellationMessage, t)}
-              onDismiss={() => setCancellationMessage(null)}
+              message={messageText(cancelledPicks.reason, t)}
+              onDismiss={cancelledPicks.close}
             />
           </div>
         )}

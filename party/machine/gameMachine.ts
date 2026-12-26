@@ -194,8 +194,9 @@ const nameOf = (players: Player[], playerId: string) =>
   (players.find((p) => p.id === playerId) as Player).name;
 
 /**
- * A cancel sends everyone back to the lobby, telling them who cancelled.
- * Only a player in the game may cancel (the isInGame guard).
+ * A cancel sends everyone back to the lobby, telling them who cancelled, and
+ * when, by which a phone knows the notice its player has closed. Only a
+ * player in the game may cancel (the isInGame guard).
  */
 function cancelPicks(
   status: RoleSelectionStatus,
@@ -205,6 +206,7 @@ function cancelPicks(
   return {
     ...status,
     state: "CANCELLED",
+    cancelledAt: Date.now(),
     cancellationReason: `actions.cancelledByPlayer|name:${nameOf(players, playerId)}`,
   };
 }

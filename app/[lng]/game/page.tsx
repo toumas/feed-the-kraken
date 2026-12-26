@@ -339,13 +339,7 @@ export default function GamePage() {
       {/* Cult Cabin Search Cancellation Modal */}
       {lobby.cabinSearchStatus?.state === "CANCELLED" &&
         ended === "cabinSearch" && (
-          <CancellationModal.Root
-            isOpen={true}
-            onDismiss={() => {
-              setError(null);
-              closeRitual();
-            }}
-          >
+          <CancellationModal.Root isOpen={true} onDismiss={closeRitual}>
             <CancellationModal.Header title={t("cabinSearch.title")} />
             <CancellationModal.Body
               message={t("cabinSearch.interrupted")}
@@ -355,12 +349,7 @@ export default function GamePage() {
                   : t("cabinSearch.cancelled")
               }
             />
-            <CancellationModal.Action
-              onClick={() => {
-                setError(null);
-                closeRitual();
-              }}
-            />
+            <CancellationModal.Action onClick={closeRitual} />
           </CancellationModal.Root>
         )}
 

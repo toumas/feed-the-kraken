@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle, Clock, Eye, XCircle } from "lucide-react";
+import { useEffect } from "react";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
 import { useCountdown } from "../../hooks/useCountdown";
@@ -29,6 +30,12 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
   const selectedAnswer = cabinSearchStatus?.playerAnswers?.[myPlayerId] ?? null;
   const isCultLeader = myRole === "CULT_LEADER";
   const myClaim = cabinSearchStatus?.claims?.[myPlayerId];
+
+  // An error here is about a claim, and goes once there is none to make.
+  const isClaiming = cabinSearchStatus?.state === "SETUP" && !myClaim;
+  useEffect(() => {
+    if (isClaiming) return () => setError(null);
+  }, [isClaiming, setError]);
 
   const timeLeft = useCountdown(
     cabinSearchStatus?.state === "ACTIVE"
@@ -173,9 +180,7 @@ export function CultCabinSearchView({ onDismiss }: { onDismiss: () => void }) {
           {/* Cancel Button */}
           <button
             type="button"
-            onClick={() => {
-              if (cancelCabinSearch()) setError(null);
-            }}
+            onClick={cancelCabinSearch}
             className="w-full py-3 bg-red-900/30 hover:bg-red-900/50 text-red-200 rounded-xl font-bold transition-colors border border-red-900/50"
           >
             {t("actions.cancel")}

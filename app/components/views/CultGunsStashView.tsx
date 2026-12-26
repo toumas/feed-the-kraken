@@ -11,11 +11,11 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useGame } from "../../context/GameContext";
 import { QUIZ_QUESTIONS } from "../../data/quiz";
 import { useCountdown } from "../../hooks/useCountdown";
 import { useDraft } from "../../hooks/useDraft";
+import { useRefusal } from "../../hooks/useRefusal";
 import { useT } from "../../i18n/client";
 import { Avatar } from "../Avatar";
 import { FeedbackCard } from "../FeedbackCard";
@@ -34,19 +34,17 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
   } = useGame();
   const { t } = useT("common");
 
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    return () => {
-      setError(null);
-    };
-  }, []);
-
   const gunsStashStatus = lobby?.gunsStashStatus;
   const isCultLeader = myRole === "CULT_LEADER";
   const { value: distribution, edit: allocate } = useDraft<
     Record<string, number>
   >(gunsStashStatus?.distribution ?? {}, submitGunsStashDistribution);
+  const isReady =
+    gunsStashStatus?.state === "WAITING_FOR_PLAYERS" &&
+    gunsStashStatus.readyPlayers.includes(myPlayerId);
+  const { notice, close, refuse } = useRefusal(
+    isReady ? t("cultGunsStash.alreadyReady") : null,
+  );
   const selectedAnswer = gunsStashStatus?.playerAnswers?.[myPlayerId] ?? null;
 
   const timeLeft = useCountdown(
@@ -59,7 +57,6 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
 
   // --- WAITING FOR PLAYERS PHASE ---
   if (gunsStashStatus.state === "WAITING_FOR_PLAYERS") {
-    const isReady = gunsStashStatus.readyPlayers.includes(myPlayerId);
     // Calculate progress for Cult Leader
     const activePlayers = lobby?.players.filter((p) => !p.isEliminated) || [];
 
@@ -104,15 +101,11 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
         )}
 
         <ReadyCheckModal.Actions>
-          {error && (
+          {notice && (
             <div className="p-3 bg-red-950/90 border border-red-500/50 text-red-200 rounded-lg flex items-start animate-in slide-in-from-top-2">
               <AlertCircle className="w-5 h-5 mr-2 shrink-0 text-red-500 mt-0.5" />
-              <p className="text-sm">{error}</p>
-              <button
-                onClick={() => setError(null)}
-                type="button"
-                className="ml-auto"
-              >
+              <p className="text-sm">{notice}</p>
+              <button onClick={close} type="button" className="ml-auto">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -124,11 +117,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
             </ReadyCheckModal.CancelButton>
             <ReadyCheckModal.ReadyButton
               onClick={() => {
-                if (isReady) {
-                  setError("You are already ready.");
-                  return;
-                }
-                confirmGunsStashReady();
+                if (!refuse()) confirmGunsStashReady();
               }}
               isReady={isReady}
               readyLabel={t("actions.accepted")}

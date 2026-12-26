@@ -82,6 +82,7 @@ export interface GameContextValue {
   // Results the player has yet to close
   captainAnnouncement: Unread<"captain">;
   ritualResult: Unread<"ritual">;
+  cancelledPicks: Unread<"picks">;
 
   // Reset Game
   handleResetGame: () => boolean;
@@ -234,7 +235,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [myPlayerId, myName, myPhoto, t]);
 
   // Results the player has yet to close
-  const unread = useUnread(lobby?.results);
+  const picks = lobby?.roleSelectionStatus;
+  const unread = useUnread([
+    ...(lobby?.results ?? []),
+    ...(picks?.cancelledAt && picks.cancellationReason
+      ? [
+          {
+            kind: "picks" as const,
+            at: picks.cancelledAt,
+            reason: picks.cancellationReason,
+          },
+        ]
+      : []),
+  ]);
+  const cancelledPicks = unread("picks");
   const captainAnnouncement = unread("captain");
   const ritualResult = unread("ritual");
   const cabinSearchResult = unread("search");
@@ -675,6 +689,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
         captainAnnouncement,
         ritualResult,
+        cancelledPicks,
 
         floggingConfirmationPrompt,
         floggingReveal,

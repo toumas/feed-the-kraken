@@ -38,10 +38,11 @@ vi.mock("../../components/InlineError", () => ({
 }));
 
 // Mock GameContext values
-let mockLobby: { status: string; roleSelectionStatus?: unknown } | null = null;
+let mockLobby: { status: string } | null = null;
 const mockLeaveLobby = vi.fn(() => true);
 let mockError: string | null = null;
 const mockCancelConnecting = vi.fn();
+let mockCancelledPicks: { reason: string; close: () => void } | undefined;
 
 vi.mock("../../context/GameContext", () => ({
   useGame: () => ({
@@ -56,6 +57,7 @@ vi.mock("../../context/GameContext", () => ({
     connectionStatus: "connected",
     error: mockError,
     cancelConnecting: mockCancelConnecting,
+    cancelledPicks: mockCancelledPicks,
   }),
 }));
 
@@ -66,6 +68,7 @@ describe("LobbyPage", () => {
     vi.clearAllMocks();
     mockLobby = { status: "WAITING" };
     mockError = null;
+    mockCancelledPicks = undefined;
   });
 
   afterEach(() => {
@@ -100,12 +103,9 @@ describe("LobbyPage", () => {
   });
 
   it("says who cancelled the role selection, by their full name", () => {
-    mockLobby = {
-      status: "WAITING",
-      roleSelectionStatus: {
-        state: "CANCELLED",
-        cancellationReason: "actions.cancelledByPlayer|name:Cap: Joe",
-      },
+    mockCancelledPicks = {
+      reason: "actions.cancelledByPlayer|name:Cap: Joe",
+      close: vi.fn(),
     };
     render(<LobbyPage />);
     expect(screen.getByTestId("inline-error")).toHaveTextContent(

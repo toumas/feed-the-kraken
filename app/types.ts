@@ -29,6 +29,7 @@ export type LobbyState = {
     availableRoles: Role[]; // Pool of roles remaining to pick from
     selections: Record<string, { role: Role; confirmed: boolean }>;
     cancellationReason?: string;
+    cancelledAt?: number;
     // Everyone confirmed picks that did not match and chooses again.
     unmatched?: boolean;
   };
