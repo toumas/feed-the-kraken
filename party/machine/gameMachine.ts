@@ -25,7 +25,12 @@ import {
   isCabinSetupComplete,
 } from "./cabin-claims";
 import { BOT_ID_PREFIX, isBot, MIN_PLAYERS, quizDuration } from "./constants";
-import { isAsker, isPromptedPlayer } from "./prompts";
+import {
+  type Denial,
+  denialNotice,
+  isAsker,
+  isPromptedPlayer,
+} from "./prompts";
 import type {
   CabinRole,
   CabinSearchStatus,
@@ -1333,6 +1338,23 @@ export const gameMachine = setup({
       results: withoutRituals(context.results),
     })),
 
+    // Whoever asks again has read the last answer.
+    putAwayDenial: assign(({ context, event }) => ({
+      results: context.results.filter(
+        (r) =>
+          r.kind !== "denied" || r.to !== (event as TargetedRequest).playerId,
+      ),
+    })),
+
+    // The asker may be away, so the answer waits for them with the results.
+    // Read from the request, before the next action closes it.
+    tellAsker: assign(({ context, event }) => ({
+      results: withResult(context.results, {
+        kind: "denied",
+        ...(denialNotice(context, event) as Denial),
+      }),
+    })),
+
     // However a ritual ends, its outcome is on its own status.
     recordRitual: assign(({ context }, ritual: Ritual) => ({
       results: withResult(context.results, { kind: "ritual", ritual }),
@@ -1722,12 +1744,12 @@ export const gameMachine = setup({
             CABIN_SEARCH_REQUEST: {
               guard: and(["cabinSearchNotAtLimit", "canAsk"]),
               target: "cabinSearchAction",
-              actions: "startCaptainCabinSearch",
+              actions: ["putAwayDenial", "startCaptainCabinSearch"],
             },
             FLOGGING_REQUEST: {
               guard: and(["floggingNotUsed", "canAsk"]),
               target: "floggingAction",
-              actions: "startFlogging",
+              actions: ["putAwayDenial", "startFlogging"],
             },
             // Marking a player out again, or one not at the table, changes nothing.
             DENIAL_OF_COMMAND: { actions: "eliminatePlayer" },
@@ -1744,12 +1766,12 @@ export const gameMachine = setup({
             FEED_THE_KRAKEN_REQUEST: {
               guard: and(["feedTheKrakenNotAtLimit", "canAsk"]),
               target: "feedTheKraken",
-              actions: "startFeedTheKraken",
+              actions: ["putAwayDenial", "startFeedTheKraken"],
             },
             OFF_WITH_TONGUE_REQUEST: {
               guard: and(["offWithTongueNotUsed", "canAsk"]),
               target: "offWithTongueAction",
-              actions: "startOffWithTongue",
+              actions: ["putAwayDenial", "startOffWithTongue"],
             },
             BACK_TO_LOBBY: {
               guard: "isHost",
@@ -1812,7 +1834,7 @@ export const gameMachine = setup({
               {
                 guard: "isPromptedPlayer",
                 target: "idle",
-                actions: "clearCaptainCabinSearchStatus",
+                actions: ["tellAsker", "clearCaptainCabinSearchStatus"],
               },
             ],
             // A no, or the searcher or the host calling it off, uses
@@ -1855,7 +1877,7 @@ export const gameMachine = setup({
               {
                 guard: "isPromptedPlayer",
                 target: "idle",
-                actions: "clearFloggingStatus",
+                actions: ["tellAsker", "clearFloggingStatus"],
               },
             ],
           },
@@ -1983,7 +2005,7 @@ export const gameMachine = setup({
               {
                 guard: "isPromptedPlayer",
                 target: "idle",
-                actions: "cancelFeedTheKraken",
+                actions: ["tellAsker", "cancelFeedTheKraken"],
               },
             ],
           },
@@ -2022,7 +2044,7 @@ export const gameMachine = setup({
               {
                 guard: "isPromptedPlayer",
                 target: "idle",
-                actions: "clearOffWithTongueStatus",
+                actions: ["tellAsker", "clearOffWithTongueStatus"],
               },
             ],
           },

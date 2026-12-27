@@ -10,7 +10,7 @@ import { openRequest } from "../../utils/voyage-actions";
 import { Avatar } from "../Avatar";
 import { ConfirmationModal } from "../ConfirmationModal";
 import { GameHeader } from "../GameHeader";
-import { InlineError } from "../InlineError";
+import { Notices } from "../Notices";
 import { PlayerSelectionList } from "../PlayerSelectionList";
 import { RoleReveal } from "../RoleReveal";
 import { WaitingOverlay } from "../WaitingOverlay";
@@ -26,7 +26,6 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
     handleCabinSearch,
     cancelRemovalRequest,
     cabinSearchResult,
-    error,
     setError,
   } = useGame();
   const { t } = useT("common");
@@ -109,12 +108,7 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
           icon={<Anchor className="w-5 h-5" />}
         />
 
-        {/* Error Toast */}
-        {error && (
-          <div className="mx-6 mt-4">
-            <InlineError message={error} onDismiss={() => setError(null)} />
-          </div>
-        )}
+        <Notices className="mx-6 mt-4" />
 
         <div className="flex-1 p-6 flex flex-col">
           <div className="flex-1 flex flex-col h-full">

@@ -37,6 +37,7 @@ export type SeatView = { value: GameSnapshot["value"]; context: SeatContext };
  *   roles;
  * - a converted player: the Cult Leader and their own conversion;
  * - the searcher of a Captain's Cabin Search: its result.
+ * An answer that somebody declined is for the player who asked.
  * Of the quizzes of the Cult's Conversion, Guns Stash and Cabin Search, each
  * seat sees only its own question, answer and result.
  * A connection without a seat, or whose player left the roster, sees no role. The initial deal kept for resets
@@ -106,7 +107,9 @@ export function viewFor(seat: string | undefined, snapshot: State): SeatView {
       assignments: assignments && current,
       originalRoles: originalRoles && original,
       results: results.filter(
-        (r) => r.kind !== "search" || r.searcherId === me,
+        (r) =>
+          (r.kind !== "search" || r.searcherId === me) &&
+          (r.kind !== "denied" || r.to === me),
       ),
       convertedPlayerIds: leads
         ? convertedPlayerIds

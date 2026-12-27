@@ -1,7 +1,8 @@
 /**
  * This oracle owns the list of what a voyage has produced for its players to
  * read, which every phone takes its result windows from: the First Captain,
- * each ritual, search and flogging, and each player fed to the Kraken.
+ * each ritual, search and flogging, each player fed to the Kraken, and each
+ * request that somebody declined.
  *
  * ```ts
  * actor.send({ type: "FEED_THE_KRAKEN_RESPONSE", playerId: "p8", confirmed: true }) // → p8's result after p7's, which stays
@@ -20,6 +21,10 @@
  * shows each result until its player closes that one, even if it slept
  * through it (the result windows oracle). Decision by Tuomas Ukkola (GitHub
  * toumas), 2026-12-25.
+ *
+ * For every request a player declines, the asker is told until they close the
+ * message, so the game keeps that answer too, until the asker asks again.
+ * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27.
  *
  * The model numbers the results in the order they come and knows whom each is
  * about, what a search finds after a conversion, and which acts the voyage
@@ -69,6 +74,10 @@ type Deed =
   | "feed"
   | "win" // the Cult Leader is fed
   | "refuse" // someone declines to be fed
+  | "refuse search"
+  | "refuse flog"
+  | "refuse silence"
+  | "refuse another" // p10 asks, and not p9 as for every other act
   | "reset"
   | "voyage";
 /** The message that begins each act. */
@@ -82,12 +91,18 @@ const BEGINS: Partial<Record<Deed, string>> = {
   feed: "FEED_THE_KRAKEN_REQUEST",
   win: "FEED_THE_KRAKEN_REQUEST",
   refuse: "FEED_THE_KRAKEN_REQUEST",
+  "refuse search": "CABIN_SEARCH_REQUEST",
+  "refuse flog": "FLOGGING_REQUEST",
+  "refuse silence": "OFF_WITH_TONGUE_REQUEST",
+  "refuse another": "OFF_WITH_TONGUE_REQUEST",
 };
 const deeds = fc.array(
   fc.constantFrom<Deed>(
     ...["convert", "search", "feed"].flatMap((x) => [x, x] as Deed[]),
     ...(["interrupt", "inspect", "arm", "flog"] as const),
     ...(["refuse", "reset", "voyage", "win"] as const),
+    ...(["refuse search", "refuse flog"] as const),
+    ...(["refuse silence", "refuse another"] as const),
   ),
   { maxLength: 12, size: "max" },
 );
@@ -103,6 +118,18 @@ const RITUALS = {
   inspect: "cabinSearch",
   arm: "gunsStash",
 } as const;
+
+/** What each refusal says, and the act whose limit it shares. */
+const REFUSED: Partial<Record<Deed, [string, Deed?, number?]>> = {
+  refuse: ["errors.feedTheKrakenDenied", "feed", 2],
+  "refuse search": ["errors.cabinSearchDenied", "search", 2],
+  "refuse flog": ["errors.floggingDenied", "flog", 1],
+  "refuse silence": ["errors.offWithTongueDenied"],
+  "refuse another": ["errors.offWithTongueDenied"],
+};
+const ASKS = ["search", "flog", "feed", "win", ...Object.keys(REFUSED)];
+
+const askerOf = (deed: Deed) => (deed === "refuse another" ? "p10" : "p9");
 
 // --- Model -----------------------------------------------------------------
 
@@ -123,9 +150,12 @@ function resolve(history: Deed[]): Move[] {
       return { deed, target: "" };
     }
     if (used.win) return { deed, target: null };
-    if (deed === "refuse" || deed === "interrupt") {
-      const full = deed === "refuse" ? used.feed === 2 : used.convert === 3;
-      return { deed, target: full ? null : "p1" };
+    if (deed === "interrupt")
+      return { deed, target: used.convert === 3 ? null : "p1" };
+    const refusal = REFUSED[deed];
+    if (refusal) {
+      const [, act, limit] = refusal;
+      return { deed, target: act && used[act] === limit ? null : "p1" };
     }
     if (deed === "win" && used.feed === 2) return { deed, target: null };
     const n = used[deed] ?? 0;
@@ -134,7 +164,7 @@ function resolve(history: Deed[]): Move[] {
         ? [...TARGETS.convert, "p10"].find(
             (p) => !converted.includes(p) && !safe.includes(p),
           )
-        : TARGETS[deed][n];
+        : TARGETS[deed as keyof typeof TARGETS][n];
     if (target === undefined) return { deed, target: null };
     used[deed] = n + 1;
     if (deed === "convert") converted.push(target);
@@ -154,6 +184,16 @@ function lists(moves: Move[]) {
     kept = [...kept, [count++, kind, ...says]];
   };
   for (const { deed, target } of moves) {
+    // Whoever asks again has read the last answer.
+    if (target !== null && ASKS.includes(deed)) {
+      const mine = ([, kind, to]: Entry) =>
+        kind === "denied" && to === askerOf(deed);
+      if (kept.some(mine)) reached.add("asked again");
+      kept = kept.filter((entry) => !mine(entry));
+      if (kept.some(([, kind]) => kind === "denied"))
+        reached.add("another asks");
+    }
+    const refusal = REFUSED[deed];
     if (target === null) reached.add("refused");
     else if (deed in RITUALS) {
       if (kept.some(([, kind]) => kind === "ritual")) reached.add("put away");
@@ -162,6 +202,9 @@ function lists(moves: Move[]) {
       if (deed === "convert") roles[Number(target.slice(1))] = "CULTIST";
       add("ritual", RITUALS[deed as keyof typeof RITUALS]);
       reached.add(NAMED[deed as keyof typeof RITUALS]);
+    } else if (refusal) {
+      add("denied", askerOf(deed), refusal[0]);
+      reached.add(`no: ${deed}`);
     } else if (deed === "search") {
       const seat = Number(target.slice(1));
       add("search", "p9", target, roles[seat], DEAL[seat]);
@@ -227,6 +270,7 @@ function keep(moves: Move[], observe: (c: string, v: unknown) => void) {
           if (r.kind === "feeding")
             return [n, r.kind, r.targetPlayerId, r.cultVictory];
           if (r.kind === "captain") return [n, r.kind];
+          if (r.kind === "denied") return [n, r.kind, r.to, r.message];
           // The role it rules out is a draw, which the roster shows too.
           const seat = players().find((p) => p.id === r.targetPlayerId);
           return [
@@ -246,7 +290,7 @@ function keep(moves: Move[], observe: (c: string, v: unknown) => void) {
         });
       };
       const begin = (deed: Deed, targetPlayerId = "p10") =>
-        send(BEGINS[deed] as string, "p9", { targetPlayerId });
+        send(BEGINS[deed] as string, askerOf(deed), { targetPlayerId });
       const ritual = (deed: Deed, agree: () => void) => {
         begin(deed);
         look();
@@ -255,7 +299,7 @@ function keep(moves: Move[], observe: (c: string, v: unknown) => void) {
       };
       const ask = (deed: Deed, answer: string) => (target: string) => {
         begin(deed, target);
-        send(answer, target, { confirmed: deed !== "refuse" });
+        send(answer, target, { confirmed: !(deed in REFUSED) });
       };
       const acts: Record<Deed, (target: string) => void> = {
         convert: (targetId) =>
@@ -287,6 +331,10 @@ function keep(moves: Move[], observe: (c: string, v: unknown) => void) {
         feed: ask("feed", "FEED_THE_KRAKEN_RESPONSE"),
         win: ask("win", "FEED_THE_KRAKEN_RESPONSE"),
         refuse: ask("refuse", "FEED_THE_KRAKEN_RESPONSE"),
+        "refuse search": ask("refuse search", "CABIN_SEARCH_RESPONSE"),
+        "refuse flog": ask("refuse flog", "FLOGGING_CONFIRMATION_RESPONSE"),
+        "refuse silence": ask("refuse silence", "OFF_WITH_TONGUE_RESPONSE"),
+        "refuse another": ask("refuse another", "OFF_WITH_TONGUE_RESPONSE"),
         reset: () => send("RESET_GAME", "p0"),
         voyage: () => {
           send("BACK_TO_LOBBY", "p0");
@@ -296,9 +344,10 @@ function keep(moves: Move[], observe: (c: string, v: unknown) => void) {
       };
       deal();
       look();
-      for (const { deed, target } of moves) {
-        // People take their time, but two feedings may come at once.
-        if (deed !== "feed") now += 1_000;
+      for (const [i, { deed, target }] of moves.entries()) {
+        // People take their time, but two feedings may come at once. Nobody
+        // reads a refusal and asks again within the same millisecond.
+        if (deed !== "feed" || moves[i - 1]?.deed in REFUSED) now += 1_000;
         // A refused act is sent all the same, about someone it could be about.
         if (target !== null) acts[deed](target);
         else begin(deed);
@@ -325,8 +374,8 @@ oracleProperty<Deed[], Entry[][], Move[]>({
   ],
   law: {
     statement:
-      "For every finished result, and each voyage's First Captain, the game keeps it for the phones, told apart from every other, until the voyage ends or is reset; starting a new ritual puts away earlier ritual results, and a reset keeps the First Captain.",
-    authority: `${by}a phone shows every finished result, and each voyage's First Captain, until its player closes that one, even if it slept through it; a new ritual puts away earlier ritual results.`,
+      "For every finished result, and each voyage's First Captain, the game keeps it for the phones, told apart from every other, until the voyage ends or is reset; starting a new ritual puts away earlier ritual results, and a reset keeps the First Captain. For every request a player declines, it keeps the answer until the asker asks again.",
+    authority: `${by}a phone shows every finished result, and each voyage's First Captain, until its player closes that one, even if it slept through it; a new ritual puts away earlier ritual results. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: the asker of a declined request is told, even if they were offline or reloading, until they close the message.`,
     limits:
       "Eleven players on a deal made by hand, acts one after the other. Nobody leaves; who may see a result is the visibility oracle's.",
   },
@@ -342,6 +391,13 @@ oracleProperty<Deed[], Entry[][], Move[]>({
     "fed twice": ["feed", "feed"],
     won: ["win", "inspect"],
     refused: ["flog", "flog"],
+    "no: refuse": ["refuse"],
+    "no: refuse search": ["refuse search"],
+    "no: refuse flog": ["refuse flog"],
+    "no: refuse silence": ["refuse silence"],
+    "asked again": ["refuse", "feed"],
+    "no: refuse another": ["refuse another"],
+    "another asks": ["refuse another", "feed"],
     reset: ["feed", "flog", "reset"],
     "next voyage": ["feed", "voyage", "feed"],
   }),

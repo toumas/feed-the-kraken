@@ -75,6 +75,9 @@ export function isAsker(
   return (promptFor(context, response) as Prompt).initiatorId === sender(event);
 }
 
+/** What `to`, who asked, is told. */
+export type Denial = { to: string; message: string };
+
 /**
  * The notice the asker gets when the prompted player declines, read from the
  * context before the answer closes the prompt.
@@ -82,7 +85,7 @@ export function isAsker(
 export function denialNotice(
   context: GameContext,
   event: GameEvent,
-): { to: string; message: string } | undefined {
+): Denial | undefined {
   const prompt = promptFor(context, event.type);
   if (!answers(prompt, event) || (event as { confirmed?: boolean }).confirmed)
     return undefined;

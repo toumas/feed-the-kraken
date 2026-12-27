@@ -197,12 +197,17 @@ export class GameServer extends Server<Env> {
       if (before.matches("lobby") && after.matches("playing"))
         this.broadcast(JSON.stringify(gameStarted(after)));
 
-      // Tell the asker when the prompted player declines.
+      // Tell the asker when the prompted player declines. The game keeps the
+      // answer for them; this is for pages loaded before it did.
       if (notice)
         for (const conn of this.getConnections())
           if (this.identity.seats.get(conn.id) === notice.to)
             conn.send(
-              JSON.stringify({ type: "ERROR", message: notice.message }),
+              JSON.stringify({
+                type: "ERROR",
+                message: notice.message,
+                isKept: true,
+              }),
             );
     } catch (error) {
       console.error("Error handling message:", error);

@@ -96,6 +96,8 @@ export interface GameContextValue {
   captainAnnouncement: Unread<"captain">;
   ritualResult: Unread<"ritual">;
   cancelledPicks: Unread<"picks">;
+  /** Somebody declined what the player asked for. */
+  declined: Unread<"denied">;
 
   // Reset Game
   handleResetGame: () => boolean;
@@ -277,6 +279,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const cabinSearchResult = unread("search");
   const floggingReveal = unread("flogging");
   const feedTheKrakenResult = unread("feeding");
+  const declined = unread("denied");
 
   const cabinSearchPrompt = useMemo(() => {
     if (
@@ -443,6 +446,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             break;
           }
           case "ERROR":
+            // The table keeps this one, and the phone shows it from there.
+            if (data.isKept) break;
             if (data.joinRejected) disconnectFromLobby();
             setError(messageText(data.message, tRef.current));
             break;
@@ -725,6 +730,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         captainAnnouncement,
         ritualResult,
         cancelledPicks,
+        declined,
 
         floggingConfirmationPrompt,
         floggingReveal,

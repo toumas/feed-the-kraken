@@ -145,6 +145,8 @@ export type VoyageResult = { at: number } & (
     }
   | { kind: "flogging"; targetPlayerId: string; notRole: Role }
   | { kind: "feeding"; targetPlayerId: string; cultVictory: boolean }
+  /** Somebody declined what the player `to` asked for. */
+  | { kind: "denied"; to: string; message: string }
 );
 
 export interface GameContext {

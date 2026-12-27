@@ -26,6 +26,7 @@ import { DevStateImporter } from "../../components/DevStateImporter";
 import { FeedbackModal } from "../../components/FeedbackModal";
 import { GameView } from "../../components/GameView";
 import { InlineError } from "../../components/InlineError";
+import { Notices } from "../../components/Notices";
 import { ReadyCheckModal } from "../../components/ReadyCheckModal";
 // Import Views
 import { CabinSearchView } from "../../components/views/CabinSearchView";
@@ -290,11 +291,7 @@ export default function GamePage() {
           <div className="fixed inset-0 opacity-20 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] pointer-events-none mix-blend-overlay" />
 
           <main className="relative z-10 max-w-md mx-auto w-full flex-1 flex flex-col p-4">
-            {error && (
-              <div className="mb-4">
-                <InlineError message={error} onDismiss={() => setError(null)} />
-              </div>
-            )}
+            <Notices className="mb-4" />
             <GameView
               lobby={lobby}
               myRole={myRole}

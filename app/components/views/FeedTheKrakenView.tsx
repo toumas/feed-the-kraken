@@ -6,7 +6,7 @@ import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import { openRequest } from "../../utils/voyage-actions";
 import { GameHeader } from "../GameHeader";
-import { InlineError } from "../InlineError";
+import { Notices } from "../Notices";
 import { PlayerSelectionList } from "../PlayerSelectionList";
 import { WaitingOverlay } from "../WaitingOverlay";
 
@@ -17,7 +17,6 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
     handleFeedTheKrakenRequest,
     isFeedTheKrakenPending,
     feedTheKrakenResult,
-    error,
     setError,
     cancelRemovalRequest,
   } = useGame();
@@ -53,12 +52,7 @@ export function FeedTheKrakenView({ onDismiss }: { onDismiss: () => void }) {
           icon={<Skull className="w-5 h-5 text-red-500" />}
         />
 
-        {/* Error Toast */}
-        {error && (
-          <div className="mx-6 mt-4">
-            <InlineError message={error} onDismiss={() => setError(null)} />
-          </div>
-        )}
+        <Notices className="mx-6 mt-4" />
 
         <div className="flex-1 p-6 flex flex-col">
           <div className="flex-1 flex flex-col h-full">
