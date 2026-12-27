@@ -416,6 +416,7 @@ const NO_VOYAGE = {
   assignments: undefined,
   originalRoles: undefined,
   captainId: undefined,
+  departed: {},
   results: [],
   roleSelectionStatus: undefined,
 } satisfies Partial<GameContext>;
@@ -509,11 +510,12 @@ const isOpen = ({ state }: { state: string }) =>
  * waited on the table is cancelled as its own cancel would cancel it,
  * naming who left. Nobody who has left answers anything, so it would
  * otherwise wait for good. The role counts stay as dealt, which is what
- * Team Composition shows.
+ * Team Composition shows. The voyage's results and the role cards go on
+ * naming who left, so it remembers them.
  */
 function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
   const { players } = context;
-  const name = nameOf(players, playerId);
+  const { name, photoUrl } = players.find((p) => p.id === playerId) as Player;
   const ritual = context.conversionStatus;
   const cabin = context.cabinSearchStatus;
   const guns = context.gunsStashStatus;
@@ -523,6 +525,7 @@ function walkOut(context: GameContext, playerId: string): Partial<GameContext> {
     status && isOpen(status) ? undefined : status;
   return {
     players: unseat(context, playerId),
+    departed: { ...context.departed, [playerId]: { name, photoUrl } },
     ...(ask && isOpen(ask) && cancelFeedTheKraken(ask)),
     conversionStatus:
       ritual && isOpen(ritual)

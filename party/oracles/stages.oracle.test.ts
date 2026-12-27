@@ -569,6 +569,7 @@ oracleProperty<Used, unknown>({
         },
       ],
       kickedPlayerIds: [],
+      departed: {},
       results: [],
       roleDistributionMode: "automatic",
       // One player's counts at this table: the Cult Leader every table has.

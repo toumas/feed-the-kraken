@@ -20,6 +20,7 @@ export type LobbyState = {
   code: string;
   players: Player[];
   status: "WAITING" | "PLAYING";
+  departed?: Record<string, Pick<Player, "name" | "photoUrl">>; // Who has left the voyage
   results?: VoyageResult[]; // What the voyage has produced to read, oldest first
   roleDistributionMode?: "automatic" | "manual"; // Defaults to "automatic"
   roleCounts?: RoleCounts;

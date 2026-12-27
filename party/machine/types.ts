@@ -154,6 +154,8 @@ export interface GameContext {
   players: Player[];
   /** Whom the host removed and who has not joined again since. */
   kickedPlayerIds: string[];
+  /** Who has left the voyage, for its results and role cards to name. */
+  departed: Record<string, Pick<Player, "name" | "photoUrl">>;
   /** The voyage's results, the oldest first. */
   results: VoyageResult[];
   roleDistributionMode: "automatic" | "manual";

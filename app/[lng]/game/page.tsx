@@ -39,6 +39,7 @@ import { RoleSelectionView } from "../../components/views/RoleSelectionView";
 import { useGame } from "../../context/GameContext";
 import { useT } from "../../i18n/client";
 import { anonymizeGameState } from "../../utils/anonymize-game-state";
+import { sailor } from "../../utils/crew";
 import { messageText } from "../../utils/message-text";
 import { getRoleColor, sortPlayersWithSelfFirst } from "../../utils/role-utils";
 import {
@@ -105,7 +106,10 @@ export default function GamePage() {
   if (!lobby || !isHere)
     return isHere ? <ConnectingView title={t("game.loading")} /> : null;
 
-  const firstCaptain = lobby.players.find((p) => p.id === lobby.captainId);
+  // They may have left before this player reads of them.
+  const firstCaptain = sailor(lobby, lobby.captainId);
+  const flogged = sailor(lobby, floggingReveal?.targetPlayerId);
+  const fed = sailor(lobby, feedTheKrakenResult?.targetPlayerId);
 
   // Check if the current player is eliminated
   const me = lobby.players.find((p) => p.id === myPlayerId);
@@ -391,20 +395,12 @@ export default function GamePage() {
                 <div className="space-y-6">
                   <div className="flex flex-col items-center">
                     <Avatar
-                      url={
-                        lobby.players.find(
-                          (p) => p.id === floggingReveal.targetPlayerId,
-                        )?.photoUrl || null
-                      }
+                      url={flogged?.photoUrl}
                       size="lg"
                       className="mb-4 ring-4 ring-amber-500/50"
                     />
                     <h3 className="text-xl font-bold text-white mb-2">
-                      {
-                        lobby.players.find(
-                          (p) => p.id === floggingReveal.targetPlayerId,
-                        )?.name
-                      }
+                      {flogged?.name}
                     </h3>
                     <div className="bg-slate-800/80 p-6 rounded-2xl border border-slate-700 text-center">
                       <p className="text-slate-400 text-sm uppercase font-bold mb-2">
@@ -554,22 +550,12 @@ export default function GamePage() {
                 </h2>
                 <div className="flex items-center gap-3 mb-6">
                   <Avatar
-                    url={
-                      lobby.players.find(
-                        (p) => p.id === feedTheKrakenResult.targetPlayerId,
-                      )?.photoUrl || null
-                    }
+                    url={fed?.photoUrl}
                     size="lg"
                     className="ring-4 ring-red-500/50"
                   />
                   <div>
-                    <p className="text-lg font-bold text-white">
-                      {
-                        lobby.players.find(
-                          (p) => p.id === feedTheKrakenResult.targetPlayerId,
-                        )?.name
-                      }
-                    </p>
+                    <p className="text-lg font-bold text-white">{fed?.name}</p>
                     <p className="text-sm text-red-400">
                       {t("game.eliminated")}
                     </p>
@@ -577,9 +563,7 @@ export default function GamePage() {
                 </div>
                 <p className="text-sm font-bold text-amber-500 mt-1 mb-6">
                   {t("feedTheKraken.notCultLeader", {
-                    name: lobby.players.find(
-                      (p) => p.id === feedTheKrakenResult.targetPlayerId,
-                    )?.name,
+                    name: fed?.name,
                   })}
                 </p>
               </>
