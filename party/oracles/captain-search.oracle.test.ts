@@ -14,8 +14,7 @@
  * ```
  *
  * Why does a bad target matter so much? While a search waits, nothing else
- * in the game moves, not even the host's Back to Lobby, until the target
- * answers or someone calls it off. A search of a seat that nobody holds can
+ * in the game moves until the target answers or someone calls it off. A search of a seat that nobody holds can
  * never be answered.
  *
  * Two parts decide everything: the open search (who searches whom) and the
@@ -31,8 +30,8 @@
  * Ukkola (GitHub tuk-solita), 2026-12-18: a search only of another player
  * still in the game.
  * For every open search, nothing but the target's answer, the host's
- * call-off and Reset Game changes the game: another request, Denial of
- * Command, a ritual and Back to Lobby wait.
+ * call-off, Reset Game and Back to Lobby changes the game: another request,
+ * Denial of Command and a ritual wait.
  * For every yes, the search completes with the target's role and original
  * role for the searcher, the target becomes unconvertible ("A player
  * affected by the Cabin Search can not be turned into a Cultist anymore"),
@@ -242,8 +241,7 @@ function walk({ turn, out: eliminated, steps }: History): Walked[] {
         },
         { type: "DENIAL_OF_COMMAND", playerId: id(by) },
         { type: "START_CONVERSION", initiatorId: id(by) },
-        { type: "BACK_TO_LOBBY", playerId: id(0) },
-      ][arg % 4];
+      ][arg % 3];
     } else if (kind === "reset") {
       // The host resets; Reset Game starts the same deal over.
       event = { type: "RESET_GAME", playerId: id(0) };
@@ -254,10 +252,9 @@ function walk({ turn, out: eliminated, steps }: History): Walked[] {
       shown = null;
       done = 0;
     } else {
-      // Back to Lobby is tried only when no search waits.
-      if (open) continue;
       event = { type: "BACK_TO_LOBBY", playerId: id(0) };
-      [law, state] = ["reset", "lobby"];
+      [law, state] = ["reset", open ? "waitingLobby" : "lobby"];
+      open = null;
       lobby = true;
       searched.clear();
       shown = null;
@@ -359,6 +356,11 @@ const cases: Record<string, History> = {
     out: [],
     steps: [ask(0, 1), ["reset", 0, 0], ask(0, 1)],
   },
+  waitingLobby: {
+    turn: 0,
+    out: [],
+    steps: [ask(0, 1), ["lobby", 0, 0]],
+  },
   lobby: {
     turn: 0,
     out: [],
@@ -394,7 +396,7 @@ for (const [law, statement, authority] of [
   ],
   [
     "waiting",
-    "For every open search, another request, Denial of Command, a ritual or Back to Lobby changes nothing.",
+    "For every open search, another request, Denial of Command or a ritual changes nothing.",
     "Decision by Tuomas Ukkola (GitHub tuk-solita), 2026-12-18: while a search waits for an answer, other requests are ignored.",
   ],
   [
@@ -429,8 +431,8 @@ for (const [law, statement, authority] of [
   ],
   [
     "reset",
-    "For every Reset Game, the same deal starts over with no search open or used and nobody protected; Back to Lobby, when no search waits, ends the game the same way.",
-    'gameMachine.test.ts "should reset all action flags and counts on RESET_GAME"; resetGame "Clear all game status fields (matching backToLobby)".',
+    "For every Reset Game, the same deal starts over with no search open or used and nobody protected; Back to Lobby ends the game the same way, also while a search waits.",
+    'Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: everyone returns to the lobby even if a request is waiting. gameMachine.test.ts "should reset all action flags and counts on RESET_GAME"; resetGame "Clear all game status fields (matching backToLobby)".',
   ],
   [
     "crash",

@@ -6,7 +6,7 @@
  * party/machine/gameMachine.ts.
  *
  * ```ts
- * actor.send({ type: "BACK_TO_LOBBY", playerId: "p0" }) // → the lobby, every seat fresh, when p0 hosts between actions or after the game
+ * actor.send({ type: "BACK_TO_LOBBY", playerId: "p0" }) // → the lobby, every seat fresh, when p0 hosts, whatever the voyage waits for
  * actor.send({ type: "BACK_TO_LOBBY", playerId: "p3" }) // → nothing: p3 is not the host
  * actor.send({ type: "DENIAL_OF_COMMAND", playerId: "p2" }) // → nothing once the Cult has won
  * actor.send({ type: "LEAVE_LOBBY", playerId: "p4" }) // → p4 is gone, and whatever waited is cancelled naming p4
@@ -26,11 +26,11 @@
  * search, stash or pick the voyage is waiting on, if any. The table: the
  * players still in the room; when nobody is left, the room is empty.
  *
- * For every Back to Lobby, it works only from the host, between actions or
- * after the game is over, never while a ritual waits for answers; everyone
- * at the table returns to the lobby with a fresh seat and no role, the host
- * stays the host, and nothing of the voyage is kept; anyone else's Back to
- * Lobby changes nothing. For every message after the Cult has won, only the
+ * For every Back to Lobby the host sends during a voyage, everyone at the
+ * table returns to the lobby with a fresh seat and no role, even if a request
+ * is waiting or a ritual is running; the host stays the host, and nothing of
+ * the voyage is kept; anyone else's Back to Lobby changes nothing (Decision
+ * by Tuomas Ukkola, GitHub toumas, 2026-12-27). For every message after the Cult has won, only the
  * host's Back to Lobby or Reset and a player leaving change anything
  * ("the Cult Leader and all Cultists immediately win the game"). For every
  * leave by a player at the table, they are gone at once, and whatever waited
@@ -301,9 +301,9 @@ function step(s: State, m: Omit<Move, "at">): State {
     return s.phase === "empty"
       ? { ...fresh(s, "lobby"), table: [STRANGER], status: none() }
       : s;
-  // Only the host ends a voyage, and never while it waits.
+  // Only the host ends a voyage, whatever it waits for.
   if (kind === "lobby")
-    return by === host(s) && (s.phase === "idle" || s.phase === "over")
+    return by === host(s) && dealt(s)
       ? { ...fresh(s, "lobby"), status: none() }
       : s;
   // Reset keeps the picks that made the deal it restores.
@@ -390,10 +390,7 @@ function record(s: State) {
 // finished game's for anything else sent after the Cult won, a leave's,
 // and the empty room's for the last leave and a new lobby.
 function checkpointOf(before: State, m: Omit<Move, "at">) {
-  if (m.kind === "lobby")
-    return before.phase === "waiting" && before.wait !== "ritual"
-      ? "step"
-      : "lobby";
+  if (m.kind === "lobby") return "lobby";
   if (m.kind === "leave")
     return before.table.length === 1 && before.table[0] === m.by
       ? "empty"
@@ -596,12 +593,18 @@ const game = (steps: Step[], leader = 1, picking = false): History => ({
 });
 const cases: Record<string, History> = {
   guest: game([s("deny", 4), s("lobby", 3), s("lobby", 0)]),
-  "during a ritual": game([
-    s("ritual", 2),
-    s("lobby", 0),
-    s("no", 2),
-    s("lobby", 0),
-  ]),
+  // Whatever the voyage waits for, only the host's word ends it.
+  ...Object.fromEntries(
+    WAITS.map((wait) => [
+      `during the ${wait}`,
+      game([
+        ...(wait === "quiz" ? [s("ritual", 2)] : []),
+        s(wait, 2, 3),
+        s("lobby", 3),
+        s("lobby", 0),
+      ]),
+    ]),
+  ),
   "new host": game([s("feed", 2, 3), s("leave", 0), s("lobby", 1)]),
   over: game([
     s("feed", 2, 1),
@@ -662,8 +665,7 @@ function reached({ leader, picking, moves }: Plan) {
     state = step(state, m);
     if (m.kind === "lobby" && dealt(before) && m.by !== host(before))
       out.add("guest");
-    if (m.kind === "lobby" && before.wait === "ritual")
-      out.add("during a ritual");
+    if (m.kind === "lobby" && before.wait) out.add(`during the ${before.wait}`);
     if (state.phase === "lobby" && m.kind === "lobby" && m.by !== id(0))
       out.add("new host");
     if (m.at === "over" && state === before) out.add("over");
@@ -701,8 +703,8 @@ const laws = [
   [
     "endgame-lobby",
     "lobby",
-    "For every Back to Lobby, it works only from the host, between actions or after the game is over, never while a ritual waits; everyone at the table returns to the lobby with a fresh seat and no role, the host stays the host, and nothing of the voyage is kept; anyone else's Back to Lobby changes nothing.",
-    `${decision} The Back to Lobby button shows only to the host (app/components/views/GameView.tsx).`,
+    "For every Back to Lobby the host sends during a voyage, everyone at the table returns to the lobby with a fresh seat and no role, even if a request is waiting or a ritual is running; the host stays the host, and nothing of the voyage is kept; anyone else's Back to Lobby changes nothing.",
+    `${decision} Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: everyone returns to the lobby even if a request is waiting or a ritual is running. The Back to Lobby button shows only to the host (app/components/views/GameView.tsx).`,
     "guest",
   ],
   [

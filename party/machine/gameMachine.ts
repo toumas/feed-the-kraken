@@ -1697,6 +1697,12 @@ export const gameMachine = setup({
           target: ".idle",
           actions: "resetGame",
         },
+        // The host ends the voyage whatever it waits for.
+        BACK_TO_LOBBY: {
+          guard: and(["isHost", "hasDealtRoles"]),
+          target: "#game.lobby.waiting",
+          actions: "backToLobby",
+        },
       },
       initial: "idle",
       states: {
@@ -1772,11 +1778,6 @@ export const gameMachine = setup({
               guard: and(["offWithTongueNotUsed", "canAsk"]),
               target: "offWithTongueAction",
               actions: ["putAwayDenial", "startOffWithTongue"],
-            },
-            BACK_TO_LOBBY: {
-              guard: "isHost",
-              target: "#game.lobby.waiting",
-              actions: "backToLobby",
             },
           },
         },
@@ -2011,16 +2012,8 @@ export const gameMachine = setup({
           },
         },
 
-        // The Cult won: nothing in the game moves until Back to Lobby.
-        over: {
-          on: {
-            BACK_TO_LOBBY: {
-              guard: "isHost",
-              target: "#game.lobby.waiting",
-              actions: "backToLobby",
-            },
-          },
-        },
+        // The Cult won: only a reset, Back to Lobby or a leave changes anything.
+        over: {},
 
         offWithTongueAction: {
           on: {

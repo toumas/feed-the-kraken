@@ -474,9 +474,21 @@ const cases = {
       { k: "join", phone: 1 },
       { k: "ask", kind: "flog", phone: 1, target: 2, yes: false },
       { k: "claim", phone: 1, role: "CREW" },
-      { k: "back", phone: 0 },
       { k: "cancel", phone: 0 },
       { k: "claim", phone: 1, role: "CREW" },
+    ],
+  },
+  // Back to Lobby ends the voyage under a waiting request, so a newcomer
+  // may join.
+  waitingBack: {
+    ...plain,
+    acts: [
+      ...voyage,
+      { k: "restart" },
+      { k: "join", phone: 0 },
+      { k: "ask", kind: "flog", phone: 0, target: 2, yes: false },
+      { k: "back", phone: 0 },
+      { k: "join", phone: 6 },
     ],
   },
 } satisfies Record<string, History>;
@@ -519,7 +531,7 @@ function model(h: History) {
   const used = new Set<Kind>();
   const silenced = new Set<string>();
   // A request waits until its target answers or the asker or host calls it
-  // off; nothing else happens in the voyage meanwhile.
+  // off, or the host ends the voyage; nothing else happens meanwhile.
   let waiting: { kind: Kind; asker: string; target: string } | undefined;
   const open = new Set<number>();
   const steps: Step[] = [];
@@ -693,7 +705,10 @@ function model(h: History) {
         }
         break;
       case "back":
-        if (idle() && seated && mine === host) {
+        // It ends the voyage, and a waiting request with it.
+        if (phase === "playing" && seated && mine === host) {
+          if (waiting) reach.add("waitingBack");
+          waiting = undefined;
           phase = "lobby";
           shown = {};
           used.clear();

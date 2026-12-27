@@ -187,7 +187,7 @@ type Row = Partial<Record<Type, Who | "asker or host">>;
 // Any stage of a voyage: a player drops or leaves.
 const aboard: Row = { PLAYER_DISCONNECTED: "seat", LEAVE_LOBBY: "seat" };
 // Once the roles are dealt, the host may also deal the voyage again.
-const dealt: Row = { ...aboard, RESET_GAME: "host" };
+const dealt: Row = { ...aboard, RESET_GAME: "host", BACK_TO_LOBBY: "host" };
 const request = (response: Type): Row => ({
   ...dealt,
   [response]: "target",
@@ -253,7 +253,6 @@ const STAGES = {
     path: [...idle, { type: "DENIAL_OF_COMMAND", playerId: SEATS[5] }],
     accepts: {
       ...dealt,
-      BACK_TO_LOBBY: "host",
       DENIAL_OF_COMMAND: "seat",
       START_CONVERSION: "seat",
       START_CULT_CABIN_SEARCH: "seat",
@@ -345,7 +344,7 @@ const STAGES = {
         confirmed: true,
       },
     ],
-    accepts: { ...dealt, BACK_TO_LOBBY: "host" },
+    accepts: dealt,
   },
 } satisfies Record<string, { path: GameEvent[]; accepts: Row }>;
 type Stage = keyof typeof STAGES;

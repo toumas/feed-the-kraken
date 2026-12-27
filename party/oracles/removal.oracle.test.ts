@@ -14,8 +14,7 @@
  * ```
  *
  * Why does a bad target matter so much? While a request waits, nothing else
- * in the game moves, not even the host's Back to Lobby, until the target
- * answers or the host calls it off. A request to someone who is not at the
+ * in the game moves until the target answers or the host calls it off. A request to someone who is not at the
  * table can never be answered.
  *
  * For every removal request, the asked player is asked only when the voyage
@@ -30,7 +29,8 @@
  * cannot feed themselves to the Kraken".
  *
  * For every open request, only the asked player's answer, the asker's
- * cancel, the host's cancel or a player leaving the table closes it: yes
+ * cancel, the host's cancel, a player leaving the table or the end of the
+ * voyage closes it: yes
  * carries the action out; no, a cancel or a leave leaves everything else as
  * it was and uses nothing up
  * (party/machine/prompts.ts "Only the player a prompt asked may answer it";
@@ -67,8 +67,7 @@
  * draws in the history, so the flogging card varies; it is checked as an
  * allowed pair, never as one answer.
  *
- * Limits: Back to Lobby still waits for an open request to close: the host
- * cancels it first. Back to Lobby is tried only
+ * Limits: Back to Lobby is tried only
  * while all six players are at the table. No conversion happens, so no seat
  * is a converted Cultist. GameServer's sockets are not driven.
  */
@@ -341,7 +340,7 @@ function predict(h: History): Expected {
         result = [open.action, null];
         open = null;
         present.delete(s.by);
-      } else if (open) {
+      } else if (open && s.kind !== "lobby") {
         reach("whileOpen");
       } else if (s.kind === "deny") {
         if (present.has(s.by) && !over) out.add(s.by);
@@ -349,6 +348,9 @@ function predict(h: History): Expected {
         present.delete(s.by);
       } else if (present.size === SEATS) {
         if (feeds || used.tongue || used.flog) reach("lobbyRestores");
+        // It ends the voyage, and the open request with it.
+        if (open) reach("lobbyCloses");
+        open = null;
         over = false;
         present = new Set(roster);
         out = new Set();
@@ -619,6 +621,13 @@ const cases: Record<string, History> = {
     ask("flog", 1, 2),
     yes("flog"),
   ]),
+  lobbyCloses: base([
+    ask("feed", 1, 2),
+    { kind: "lobby" },
+    yes("feed", 2),
+    ask("flog", 1, 2),
+    yes("flog"),
+  ]),
   // Whoever leaves while a request waits closes it, and nothing is used up:
   // the Kraken is still fed twice after.
   leaveCloses: base([
@@ -722,8 +731,8 @@ for (const [field, statement, authority, constructed, wrong] of [
   ],
   [
     "answer",
-    "For every open removal request, only the asked player's answer, the asker's cancel, the host's cancel or a player leaving the table closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, a cancel or a leave leaves everything else as it was and uses nothing up.",
-    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, the host can call off a waiting request, and the asker can cancel their own; ${decision.replace("2026-12-12", "2026-12-20")}a leave always counts and cancels whatever was waiting; ` +
+    "For every open removal request, only the asked player's answer, the asker's cancel, the host's cancel, a player leaving the table or the end of the voyage closes it: yes carries the action out, feeding the Cult Leader ending the voyage; no, a cancel or a leave leaves everything else as it was and uses nothing up.",
+    `${decision.replace("2026-12-12", "2026-12-18")}feeding the Cult Leader ends the voyage, the host can call off a waiting request, and the asker can cancel their own; ${decision.replace("2026-12-12", "2026-12-20")}a leave always counts and cancels whatever was waiting; Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: Back to Lobby works even if a request is waiting; ` +
       PROMPT_AUTHORITY,
     "feed",
     ["feedTheKraken", ["p1", "p2"], null, null],
@@ -769,7 +778,7 @@ for (const [field, statement, authority, constructed, wrong] of [
       statement,
       authority,
       limits:
-        "Six seats on a manual deal and no conversion. Back to Lobby still waits for an open request to close: the host cancels it first. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
+        "Six seats on a manual deal and no conversion. Back to Lobby is tried only with all six players at the table. GameServer's sockets are not driven.",
     },
     histories: histories(arbitrary, cases),
     reached: (h) => reached(h),
