@@ -31,6 +31,7 @@ import {
   getDefaultRoleCountsForPlayerCount,
   isValidRoleCounts,
 } from "../utils/role-utils";
+import { resumeLeaving, server, startLeaving, stopLeaving } from "./leaving";
 import {
   ask,
   forget,
@@ -475,13 +476,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   // --- usePartySocket Hook (handles auto-reconnect) ---
   const socket = usePartySocket({
-    host: process.env.NEXT_PUBLIC_PARTYKIT_HOST || "localhost:1999",
-    // PartySocket defaults private IPs to ws://, which is blocked as mixed
-    // content when the app itself is served over HTTPS.
-    protocol:
-      typeof window !== "undefined" && window.location.protocol === "https:"
-        ? "wss"
-        : undefined,
+    ...server(),
     room: room ?? "none",
     startClosed: !room,
 
@@ -519,6 +514,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentLobbyCode, room, socket]);
 
+  // The seats that the player has left and may still have.
+  const whoLeaves = useCallback(
+    () => ({ ...introduce(), secret: mySecretRef.current }),
+    [introduce],
+  );
+  useEffect(() => resumeLeaving(whoLeaves()), [whoLeaves]);
+
   // --- Actions ---
 
   const sendMessage = useCallback(
@@ -539,6 +541,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     lobbyCode: string,
     request: Request = "JOIN_LOBBY",
   ) => {
+    stopLeaving(lobbyCode);
     isAskingRef.current = true;
     remember(request);
     seatRef.current = { joining: true };
@@ -633,6 +636,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const leaveLobby = () => {
     const sent = sendMessage({ type: "LEAVE_LOBBY", playerId: myPlayerId });
     if (sent) {
+      if (currentLobbyCode) startLeaving(currentLobbyCode, whoLeaves());
       disconnectFromLobby();
       setError(null);
     }
@@ -640,7 +644,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const cancelConnecting = () => {
-    takeBack(socket);
+    if (takeBack(socket) && currentLobbyCode)
+      startLeaving(currentLobbyCode, whoLeaves());
     disconnectFromLobby();
     setError(null);
   };

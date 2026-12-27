@@ -40,9 +40,18 @@ const LAW = "cancelled-join";
 
 const AFTER = ["back", "reopen", "wait"] as const;
 interface History {
-  how: "join" | "create" | "return" | "voyage" | "retry" | "reload";
+  how:
+    | "join"
+    | "create"
+    | "return"
+    | "voyage"
+    | "retry"
+    | "reload"
+    | "stranded";
   /** Whether the phone has a network. */
   up: boolean;
+  /** What the phone sends on that connection arrives late. */
+  slow: boolean;
   /** Milliseconds from the join to Cancel. A lobby appears after 20. */
   cancel: number;
   after: (typeof AFTER)[number][];
@@ -51,10 +60,20 @@ interface History {
 const arbitrary: fc.Arbitrary<History> = fc.record({
   // A retry: the first request arrived, but the network took its answer. A
   // reload: a lobby created offline, and asked for once the page is back.
+  // Stranded: a retry whose Cancel comes before the network is back.
   // Voyage: a return, by a player who asked for the seat they had on a voyage
   // under another name, which it does not take.
-  how: fc.constantFrom("join", "create", "return", "voyage", "retry", "reload"),
+  how: fc.constantFrom(
+    "join",
+    "create",
+    "return",
+    "voyage",
+    "retry",
+    "reload",
+    "stranded",
+  ),
   up: fc.boolean(),
+  slow: fc.boolean(),
   cancel: fc.integer({ min: 0, max: 15 }),
   after: fc.array(fc.constantFrom(...AFTER), { maxLength: 3 }),
   again: fc.boolean(),
@@ -62,12 +81,14 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
 const plain: History = {
   how: "join",
   up: true,
+  slow: false,
   cancel: 3,
   after: ["back"],
   again: false,
 };
 const cases: Record<string, History> = {
   "join on its way": { ...plain, cancel: 12 },
+  "slow join": { ...plain, slow: true, cancel: 12 },
   "create on its way": { ...plain, how: "create", cancel: 12 },
   "not yet open": plain,
   "join offline": { ...plain, up: false },
@@ -84,6 +105,12 @@ const cases: Record<string, History> = {
   "voyage on its way": { ...plain, how: "voyage" },
   "retry on its way": { ...plain, how: "retry" },
   "reload on its way": { ...plain, how: "reload" },
+  stranded: { ...plain, how: "stranded" },
+  "stranded, reopened": {
+    ...plain,
+    how: "stranded",
+    after: ["reopen", "back"],
+  },
   reopened: { ...plain, up: false, after: ["back", "reopen"] },
   "joined again": { ...plain, up: false, again: true },
 };
@@ -103,7 +130,12 @@ function model(h: History): Look[] {
     remembers: false,
     seat: isReturn(h) ? "offline" : null,
   };
-  const looks = [out, ...h.after.map(() => out)];
+  // The seat it got before the network went is given up once it is back.
+  let stranded = h.how === "stranded";
+  const looks = [null, ...h.after].map((what): Look => {
+    if (what === "back") stranded = false;
+    return stranded ? { ...out, seat: "offline" } : out;
+  });
   if (h.again)
     looks.push({
       page: h.how === "voyage" ? "/en/game" : "/en/lobby",
@@ -113,14 +145,24 @@ function model(h: History): Look[] {
   return looks;
 }
 function reached(h: History) {
-  const { how, up, cancel, after, again } = h;
+  const { how, up, slow, cancel, after, again } = h;
   if (how === "retry" || how === "reload") return [`${how} on its way`];
+  if (how === "stranded") {
+    const [first, second] = after;
+    return [
+      ...(first === "back" ? ["stranded"] : []),
+      ...(first === "reopen" && second === "back"
+        ? ["stranded, reopened"]
+        : []),
+    ];
+  }
   if (isReturn(h) && up) return [`${how} on its way`];
   const offline = !up;
   const returns = after.includes("back");
   if (!offline)
     return [
       ...(cancel > 10 ? [`${how} on its way`] : []),
+      ...(cancel > 10 && slow && how === "join" ? ["slow join"] : []),
       ...(cancel < 10 ? ["not yet open"] : []),
     ];
   return [
@@ -152,20 +194,22 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
       await phone.load(
         `/en/identify?next=${h.how === "create" ? "create" : `join&code=${CODE}`}`,
       );
-      const retry = h.how === "retry";
+      const stranded = h.how === "stranded";
+      const retry = h.how === "retry" || stranded;
       const reload = h.how === "reload";
       if (reload || (!h.up && !retry)) await phone.drop();
+      if (h.slow && h.up && !retry && !reload) phone.slowNext();
       await press("Save Profile", undefined, 0);
       await phone.pass(retry ? 16 : h.cancel);
       if (retry || reload) {
         if (retry) await phone.drop();
         else await phone.load("/en/lobby");
-        await phone.reach();
+        if (!stranded) await phone.reach();
       }
     }
     const code = localStorage.getItem("kraken_lobby_code") as string;
     await press("Cancel", undefined, 0);
-    await phone.pass(100);
+    await phone.pass(250);
     const look = (where: string) => {
       const seat = phone.at(where).context.players.find((p) => p.id === ME);
       observe("phone", {

@@ -33,6 +33,7 @@ const SOURCES = [
   "app/components/PlayerSelectionList.tsx",
   "app/components/RoleReveal.tsx",
   "app/components/WaitingOverlay.tsx",
+  "app/context/leaving.ts",
   "app/context/seat.ts",
   "app/hooks/useCountdown.ts",
   "app/hooks/useDraft.ts",

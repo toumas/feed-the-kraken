@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { type ComponentType, createElement, useState } from "react";
+import { renderToString } from "react-dom/server";
 import { vi } from "vitest";
 import GamePage from "../../app/[lng]/game/page";
 import IdentifyPage from "../../app/[lng]/identify/page";
@@ -25,7 +26,10 @@ type Wire = { id: string; send(text: string): void };
 interface Room {
   name: string;
   wires: Map<string, Wire>;
-  gameActor: { getSnapshot(): { value: unknown; context: GameContext } };
+  gameActor: {
+    getSnapshot(): { value: unknown; context: GameContext };
+    subscribe(look: () => void): void;
+  };
   onStart(): Promise<void>;
   onConnect(wire: Wire, request: object): Promise<void>;
   onMessage(wire: Wire, text: string): Promise<void>;
@@ -56,16 +60,21 @@ const router = vi.hoisted(() => ({
   go: {} as Record<"push" | "replace" | "prefetch" | "back", unknown>,
 }));
 vi.mock("next/navigation", () => {
-  const go = (path: string) => {
-    window.history.pushState({}, "", path);
+  const go = (how: "pushState" | "replaceState") => (path: string) => {
+    window.history[how]({}, "", path);
     router.show(path);
   };
-  router.go = { push: go, replace: go, prefetch() {}, back() {} };
+  router.go = {
+    push: go("pushState"),
+    replace: go("replaceState"),
+    prefetch() {},
+    back() {},
+  };
   return {
     useRouter: () => router.go,
-    useParams: () => ({ lng: window.location.pathname.split("/")[1] || "en" }),
-    usePathname: () => window.location.pathname,
-    useSearchParams: () => new URLSearchParams(window.location.search),
+    useParams: () => ({ lng: location.pathname.split("/")[1] || "en" }),
+    usePathname: () => location.pathname,
+    useSearchParams: () => new URLSearchParams(location.search),
   };
 });
 
@@ -89,6 +98,16 @@ Object.assign(navigation, {
   },
 });
 
+// Whether the page came over HTTPS, as the real one does.
+let secure = false;
+Object.defineProperty(navigation, "protocol", {
+  configurable: true,
+  get: () => (secure ? "https:" : "http:"),
+});
+export const goSecure = () => {
+  secure = true;
+};
+
 /** Whether "Leave site?" has come up since the last call. */
 export function asked() {
   const was = objected;
@@ -103,6 +122,8 @@ const sockets = new Set<Socket>();
 let up = true;
 /** The network goes as my phone next asks to join, and takes the join along. */
 let failing = false;
+/** What my phone sends on its next connection takes this long to arrive. */
+let slow = LAG;
 /** The network drops the next message of my phone and stays up. */
 let dropping = false;
 let wires = 0;
@@ -136,9 +157,14 @@ class Socket extends EventTarget {
   /** What is still on its way to the server never gets there. */
   lost = false;
   private wire: Wire;
+  private readonly lag = slow;
 
   constructor(url: string) {
     super();
+    slow = LAG;
+    // A secure page may open no other socket, and a server without TLS, as
+    // in development, answers no secure one.
+    const blocked = url.startsWith("wss:") !== secure;
     sockets.add(this);
     this.wire = {
       id: `mine-${++wires}`,
@@ -155,7 +181,7 @@ class Socket extends EventTarget {
     };
     setTimeout(() => {
       if (this.readyState !== Socket.CONNECTING) return;
-      if (!up) {
+      if (!up || blocked) {
         this.readyState = Socket.CLOSED;
         sockets.delete(this);
         this.dispatchEvent(new Event("error"));
@@ -168,6 +194,23 @@ class Socket extends EventTarget {
       this.readyState = Socket.OPEN;
       this.dispatchEvent(new Event("open"));
     }, 2 * LAG);
+  }
+
+  // A browser says when a listener throws; jsdom keeps it to itself.
+  private heard = new Map<unknown, (event: Event) => void>();
+  addEventListener(type: string, listener: (event: Event) => void) {
+    const loud = (event: Event) => {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+    this.heard.set(listener, loud);
+    super.addEventListener(type, loud);
+  }
+  removeEventListener(type: string, listener: (event: Event) => void) {
+    super.removeEventListener(type, this.heard.get(listener) ?? listener);
   }
 
   send(text: string) {
@@ -185,7 +228,7 @@ class Socket extends EventTarget {
       if (this.lost || !server?.wires.has(wire.id)) return;
       received.push(JSON.parse(text));
       void server.onMessage(wire, text);
-    }, LAG);
+    }, this.lag);
   }
 
   close(code = 1000) {
@@ -197,7 +240,7 @@ class Socket extends EventTarget {
       setTimeout(() => {
         server.wires.delete(wire.id);
         void server.onClose(wire);
-      }, LAG + 1);
+      }, this.lag + 1);
     this.dispatchEvent(new CloseEvent("close", { code }));
   }
 }
@@ -214,8 +257,8 @@ const PAGES: Record<string, ComponentType> = {
 let game: Game;
 function Page() {
   game = useGame();
-  const [path, show] = useState(window.location.pathname);
-  router.show = (next) => show(new URL(next, window.location.href).pathname);
+  const [path, show] = useState(location.pathname);
+  router.show = (next) => show(new URL(next, location.href).pathname);
   return createElement(PAGES[path.replace(/^\/fi/, "/en")]);
 }
 
@@ -248,8 +291,24 @@ export async function shut() {
 export async function load(path: string) {
   await shut();
   window.history.pushState({}, "", path);
+  // The server draws the page first, knowing nothing of this phone, and the
+  // phone takes over what it drew.
+  const page = createElement(GameProvider, null, createElement(Page));
+  const container = document.createElement("div");
+  const browser = window;
+  vi.stubGlobal("window", undefined);
+  try {
+    container.innerHTML = renderToString(page);
+  } finally {
+    vi.stubGlobal("window", browser);
+  }
+  document.body.append(container);
   await act(async () => {
-    render(createElement(GameProvider, null, createElement(Page)));
+    render(page, {
+      container,
+      hydrate: true,
+      onRecoverableError: (error) => console.error(String(error)),
+    });
   });
   await pass(200);
 }
@@ -275,11 +334,20 @@ export async function drop() {
 }
 
 /**
+ * The network is gone, and my phone has yet to notice: its sockets stay open,
+ * and whatever it sends or has just sent is lost.
+ */
+export function mute() {
+  up = false;
+  for (const socket of sockets) socket.lost = true;
+}
+
+/**
  * What the phone has just sent is lost, and then the network. The table's own
  * last words still arrive.
  */
 export async function cut() {
-  for (const socket of sockets) socket.lost = true;
+  mute();
   await pass(LAG);
   await drop();
 }
@@ -289,6 +357,11 @@ export async function reach() {
   up = true;
   while (![...sockets].some((s) => s.readyState === 1)) await pass(3);
 }
+
+/** The network is back, and the phone has yet to notice. */
+export const heal = () => {
+  up = true;
+};
 
 /** The network is back, and the phone has had time to reconnect. */
 export async function back() {
@@ -302,6 +375,11 @@ export const loseNext = () => {
 };
 export const keepNext = () => {
   dropping = false;
+};
+
+/** What my phone sends on its next connection arrives late, in order. */
+export const slowNext = () => {
+  slow = 200;
 };
 
 /** The page stops running but keeps its socket. */
@@ -463,6 +541,22 @@ export const at = (code: string) => room(code).gameActor.getSnapshot();
 export const seated = (code: string) =>
   at(code).context.players.some((p) => p.id === ME);
 
+/** How many connections my phone holds open. */
+export const connections = () =>
+  [...sockets].filter((s) => s.readyState === Socket.OPEN).length;
+
+/** Counts how often my player gets a seat in a room from now on. */
+export function comings(code: string) {
+  let was = seated(code);
+  let count = 0;
+  room(code).gameActor.subscribe(() => {
+    const is = seated(code);
+    if (is && !was) count++;
+    was = is;
+  });
+  return () => count;
+}
+
 /**
  * Sets up the phone and rooms of five players each, runs one history, and
  * clears everything away. An error of the app or the driver is an
@@ -484,7 +578,8 @@ export async function withPhone(
   sockets.clear();
   received.length = 0;
   up = true;
-  failing = dropping = false;
+  failing = dropping = secure = false;
+  slow = LAG;
   frozen = null;
   leaving = null;
   objected = false;

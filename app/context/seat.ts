@@ -87,8 +87,11 @@ export function settle(seat: Player, me: Me, isPlaying: boolean) {
 
 /**
  * Takes back a request whose answer the player did not wait for: it may be on
- * its way already. A seat that the phone came back to by itself stays.
+ * its way already, or have arrived with its answer lost. Says whether there was
+ * one: a seat that the phone came back to by itself stays.
  */
 export function takeBack(socket: PartySocket) {
-  if (request()) send(socket, { type: "LEAVE_LOBBY" });
+  const asked = request() !== null;
+  if (asked) send(socket, { type: "LEAVE_LOBBY" });
+  return asked;
 }

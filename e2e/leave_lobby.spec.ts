@@ -56,7 +56,8 @@ test("a phone that leaves connects to no other room, and can rejoin", async ({
   await expect(hostPage.getByText("Crew Manifest (1)")).toBeVisible();
   const second = await createVoyage(guestPage);
 
-  expect(rooms).toEqual([first, first, second]);
+  // After each leave the phone looks once more whether its seat is gone.
+  expect(rooms).toEqual([first, first, first, first, second]);
 });
 
 test("a refused join connects to no other room", async ({ page }) => {
