@@ -38,6 +38,7 @@ const SOURCES = [
   "app/components/views/DenialView.tsx",
   "app/context/leaving.ts",
   "app/context/seat.ts",
+  "app/hooks/useCopy.ts",
   "app/hooks/useCountdown.ts",
   "app/hooks/useDraft.ts",
   "app/hooks/useLobbyPage.ts",

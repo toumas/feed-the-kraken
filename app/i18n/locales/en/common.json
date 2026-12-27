@@ -44,6 +44,7 @@
     "title": "Ship Crew",
     "shipCode": "Ship Code",
     "copyCode": "Copy Code",
+    "copyFailed": "The code was not copied. Read it out instead.",
     "connectionStatus": "Connection Status",
     "status": {
       "connecting": "connecting",

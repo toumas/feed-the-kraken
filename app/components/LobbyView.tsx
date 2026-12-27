@@ -14,6 +14,7 @@ import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { debugTools } from "@/app/utils/debug-tools";
+import { useCopy } from "../hooks/useCopy";
 import { useDraft } from "../hooks/useDraft";
 import { useStart } from "../hooks/useStart";
 import { useT } from "../i18n/client";
@@ -77,15 +78,8 @@ export function LobbyView({
     playerCount,
     onStart,
   );
-
-  const [copied, setCopied] = useState(false);
+  const code = useCopy(lobby.code);
   const [showQR, setShowQR] = useState(false);
-
-  const copyCode = () => {
-    navigator.clipboard.writeText(lobby.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
 
   const qrUrl =
     typeof window !== "undefined"
@@ -134,12 +128,12 @@ export function LobbyView({
               <QrCode className="w-6 h-6" />
             </button>
             <button
-              onClick={copyCode}
+              onClick={code.copy}
               type="button"
               className="p-3 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
               title={t("lobby.copyCode")}
             >
-              {copied ? (
+              {code.isCopied ? (
                 <CheckCircle2 className="w-6 h-6 text-green-500" />
               ) : (
                 <Copy className="w-6 h-6" />
@@ -148,6 +142,10 @@ export function LobbyView({
           </div>
         </div>
       </div>
+
+      {code.hasFailed && (
+        <InlineError message={t("lobby.copyFailed")} onDismiss={code.close} />
+      )}
 
       {/* QR Code Modal */}
       {showQR && (

@@ -44,6 +44,7 @@
     "title": "Laivan henkilöstö",
     "shipCode": "Laivakoodi",
     "copyCode": "Kopioi laivakoodi",
+    "copyFailed": "Koodia ei kopioitu. Lue se ääneen.",
     "connectionStatus": "Yhteystila",
     "status": {
       "connecting": "yhdistetään",
