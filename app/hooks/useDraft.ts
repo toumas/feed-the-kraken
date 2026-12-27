@@ -9,7 +9,7 @@ const same = (a: unknown, b: unknown) =>
  * answers all count. The answers come in the order of the edits: one to an
  * earlier edit does not undo a later one, also when both wrote the same.
  *
- * An edit that the server does not confirm in three seconds is dropped, e.g.
+ * An edit that the server does not confirm in ten seconds is dropped, e.g.
  * when its message was lost. `send` says whether an edit went at all.
  */
 export function useDraft<T>(saved: T, send: (next: T) => boolean) {
@@ -27,7 +27,7 @@ export function useDraft<T>(saved: T, send: (next: T) => boolean) {
       setSent([...sent, next]);
       setTimeout(
         () => setSent((left) => left.slice(left.indexOf(next) + 1)),
-        3000,
+        10_000,
       );
     },
   };

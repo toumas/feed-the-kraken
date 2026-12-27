@@ -1,21 +1,26 @@
 /**
  * This oracle owns what an editor shows between an edit and the table's
- * answer: the player's own last edit, for three seconds at the most.
+ * answer: the player's own last edit, for ten seconds at the most.
  *
  * ```ts
  * edit(3); edit(2) // → 2
  * tableAnswers(3) // → still 2: that answer is to the first edit
  * tableAnswers(2); somebodyElseSets(5) // → 5
- * edit(4); loseIt(); wait(3000) // → 5 again
+ * edit(4); loseIt(); wait(10_000) // → 5 again
  * ```
  *
- * Why three seconds from the edit, and not from the last news? The table goes
- * on: with somebody joining every two seconds, a number that was never saved
- * would stay on the host's screen for good.
+ * Why ten seconds, when an answer takes a tenth of one? Every edit sends all
+ * the numbers on the screen. Drop one whose answer is only slow, and the next
+ * edit is built on the old numbers and puts them back for good.
+ *
+ * Why from the edit, and not from the last news? The table goes on: with
+ * somebody joining every two seconds, a number that was never saved would
+ * stay on the host's screen for good.
  *
  * For every series of edits, each edit counts, however quickly they are made.
- * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26. An edit that the
- * server does not confirm in three seconds is dropped: useDraft's own words.
+ * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26. An edit without an
+ * answer is dropped after ten seconds. Decision by Tuomas Ukkola (GitHub
+ * toumas), 2026-12-27.
  *
  * The model knows which message each answer is to; the hook is only told the
  * table's new value. The driver draws the hook alone, plays the table, which
@@ -47,8 +52,9 @@ const STEPS = [
   "redraw", // news that leaves the number alone
   "wait 1",
   "wait 1000",
-  "wait 2999",
-  "wait 3000",
+  "wait 5000",
+  "wait 9999",
+  "wait 10000",
 ] as const;
 type Step = (typeof STEPS)[number];
 const steps = fc.array(fc.constantFrom(...STEPS), {
@@ -58,17 +64,18 @@ const steps = fc.array(fc.constantFrom(...STEPS), {
 const cases: Record<string, Step[]> = {
   "quick edits": ["edit 1", "edit 1", "answer", "answer", "other"],
   "there and back": ["edit 1", "edit 3", "edit 1", "answer", "answer"],
-  "never confirmed": ["lost", "wait 2999", "wait 1"],
-  "never confirmed, with news": ["lost", "wait 2999", "other", "wait 1"],
-  "last one lost": ["edit 1", "lost", "wait 1000", "answer", "wait 2999"],
-  "late answer": ["edit 1", "wait 3000", "answer"],
-  "edit after a pause": ["lost", "wait 2999", "edit 1", "wait 1", "answer"],
+  "never confirmed": ["lost", "wait 9999", "wait 1"],
+  "never confirmed, with news": ["lost", "wait 9999", "other", "wait 1"],
+  "last one lost": ["edit 1", "lost", "wait 1000", "answer", "wait 9999"],
+  "slow answer": ["edit 1", "wait 5000", "edit 1", "answer", "answer"],
+  "late answer": ["edit 1", "wait 10000", "answer"],
+  "edit after a pause": ["lost", "wait 9999", "edit 1", "wait 1", "answer"],
   "could not send": ["edit 1", "offline", "answer", "offline"],
 };
 
 // --- Model ------------------------------------------------------------------
 
-const TRUST = 3000;
+const TRUST = 10_000;
 interface Edit {
   value: number;
   at: number;
@@ -117,7 +124,7 @@ function walk(history: readonly Step[]) {
         if (now - edit.at >= TRUST) {
           muddled = true;
           reached.add("late answer");
-        }
+        } else if (now - edit.at >= 5000) reached.add("slow answer");
         if (edit === last) last = null;
         else if (last && lostAt === last.at) reached.add("last one lost");
       }
@@ -181,9 +188,9 @@ oracleProperty<Step[], number[]>({
   owns: ["app/hooks/useDraft.ts"],
   law: {
     statement:
-      "For every series of edits, each edit counts, however quickly they are made: the editor shows the last one until the table answers it, and drops it after three seconds without an answer.",
+      "For every series of edits, each edit counts, however quickly they are made: the editor shows the last one until the table answers it, and drops it after ten seconds without an answer.",
     authority:
-      'Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: every edit counts, however quickly they are made; app/hooks/useDraft.ts: "An edit that the server does not confirm in three seconds is dropped".',
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: every edit counts, however quickly they are made; 2026-12-27: an edit without an answer is dropped after ten seconds.",
     limits:
       "The table answers in order. After a lost or a late message, others change it only if no value was written twice.",
   },
