@@ -157,9 +157,21 @@ function happen(tab: Tab, run: () => void) {
 /** The timers of the test itself, which no tab's sleep holds up. */
 let later = setTimeout;
 
+/** How far the phone's own clock is ahead of the server's. */
+let ahead = 0;
+/** How long the phone slept: its stopwatch stood still meanwhile. */
+let napped = 0;
+export const setClock = (ms: number) => {
+  ahead = ms;
+};
 function setUpTime() {
-  const real = { setTimeout };
+  const real = {
+    setTimeout,
+    now: Date.now,
+    stopwatch: performance.now.bind(performance),
+  };
   later = real.setTimeout;
+  ahead = napped = 0;
   const wrapped = ((
     run: (...a: unknown[]) => void,
     ms?: number,
@@ -175,12 +187,21 @@ function setUpTime() {
   }) as typeof setTimeout;
   // The marks by which the fake clock knows what to put back.
   globalThis.setTimeout = Object.assign(wrapped, real.setTimeout);
+  vi.spyOn(Date, "now").mockImplementation(
+    () => real.now() + (current() === SERVER ? 0 : ahead),
+  );
+  vi.spyOn(performance, "now").mockImplementation(
+    () => real.stopwatch() - napped,
+  );
   // A run that was cut off ends late, when the clock is no longer its own.
   return () => {
     if (globalThis.setTimeout === wrapped)
       globalThis.setTimeout = real.setTimeout;
   };
 }
+/** The time by the server's clock. */
+export const time = () => as(SERVER, () => Date.now());
+
 // "Leave site?" is asked by the tab on the screen alone.
 const listen = window.addEventListener.bind(window);
 const unlisten = window.removeEventListener.bind(window);
@@ -487,6 +508,14 @@ export async function wake(tab: Tab) {
     for (const run of held ?? []) as(tab, run);
   });
   await pass(50);
+}
+
+/** The phone sleeps: its connection goes, and its stopwatch stands still. */
+export async function nap(ms: number) {
+  await sleep(front, false);
+  await pass(ms);
+  napped += ms;
+  await wake(front);
 }
 
 /**

@@ -34,8 +34,9 @@
  * driver mounts the real screen on a fake clock, reads its text and counts
  * the timers waiting on that clock, then closes the screen and counts again.
  *
- * Limits: the phone's clock agrees with the server's, and its timers run on
- * time; a browser slows the timers of a tab in the background.
+ * Limits: the screens are told the table's time, which the table-clock oracle
+ * owns, and the phone's timers run on time; a browser slows the timers of a tab
+ * in the background.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import { act, cleanup, render } from "@testing-library/react";
@@ -48,7 +49,11 @@ import { CultGunsStashView } from "../../app/components/views/CultGunsStashView"
 import { calibration, histories } from "./voyage";
 
 // The game as the phone's screens read it.
-const phone = vi.hoisted(() => ({ lobby: {} as object, myRole: "SAILOR" }));
+const phone = vi.hoisted(() => ({
+  lobby: {} as object,
+  myRole: "SAILOR",
+  clockStart: 0,
+}));
 vi.mock("../../app/context/GameContext", () => ({
   useGame: () => ({ ...phone, myPlayerId: "p1", submitConversionAction() {} }),
 }));
@@ -169,6 +174,7 @@ function lobby(screen: History["screen"], end: number | null) {
 
 function driver(h: History, observe: (c: string, v: unknown) => void) {
   vi.useFakeTimers({ now: 1_800_000_000_000 });
+  phone.clockStart = Date.now() - performance.now();
   phone.myRole = h.leads ? "CULT_LEADER" : "SAILOR";
   const screen = () => createElement(VIEWS[h.screen], { onDismiss() {} });
   const pass = (ms: number) => act(() => vi.advanceTimersByTime(ms));
@@ -235,7 +241,7 @@ for (const [law, at, statement, authority, wrong] of [
       statement,
       authority,
       limits:
-        "Up to 30 seconds left. The phone's clock agrees with the server's, and its timers run on time.",
+        "Up to 30 seconds left. The screens are told the table's time, and the phone's timers run on time.",
     },
     histories: histories(arbitrary, cases),
     model,

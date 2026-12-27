@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { debugTools } from "@/app/utils/debug-tools";
+import { useTableClock } from "../hooks/useTableClock";
 import { type Unread, useUnread } from "../hooks/useUnread";
 import { useT } from "../i18n/client";
 import {
@@ -151,6 +152,9 @@ export interface GameContextValue {
   confirmRole: () => boolean;
   cancelRoleSelection: () => void;
 
+  /** The table's time when this page's stopwatch, performance.now(), began. */
+  clockStart: number;
+
   // UI State
   error: string | null;
   setError: (error: string | null) => void;
@@ -217,6 +221,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   // PartyKit connection
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>("disconnected");
+
+  const { clockStart, hearTime } = useTableClock();
 
   // The lobby this tab is in or connects to
   const [visit, setVisit] = useState(() =>
@@ -421,6 +427,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         switch (data.type) {
           case "STATE_UPDATE": {
             const { context: table, value } = data.snapshot;
+            hearTime(data.time);
             // A late word from another lobby, or a room without one.
             if (table.code !== visit.code) break;
             const seat = readSeat(
@@ -457,7 +464,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         console.error("Error parsing message:", error);
       }
     },
-    [disconnectFromLobby, introduce, loseSeat],
+    [disconnectFromLobby, hearTime, introduce, loseSeat],
   );
 
   /** Creates or joins the lobby on a socket that is open. */
@@ -744,6 +751,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         offWithTonguePrompt,
         isOffWithTonguePending,
 
+        clockStart,
         error,
         setError,
         view: "", // Placeholder

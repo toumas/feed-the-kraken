@@ -76,12 +76,7 @@ export class GameServer extends Server<Env> {
   async onConnect(conn: Connection, _ctx: ConnectionContext) {
     // Send current state to the connecting client. Every connection has an
     // id of its own (see freshConnection), so it holds no seat yet.
-    conn.send(
-      JSON.stringify({
-        type: "STATE_UPDATE",
-        snapshot: viewFor(undefined, this.gameActor.getSnapshot()),
-      }),
-    );
+    conn.send(stateUpdate(undefined, this.gameActor.getSnapshot()));
   }
 
   /**
@@ -235,12 +230,7 @@ export class GameServer extends Server<Env> {
     context: GameSnapshot["context"];
   }) {
     for (const conn of this.getConnections())
-      conn.send(
-        JSON.stringify({
-          type: "STATE_UPDATE",
-          snapshot: viewFor(this.identity.seats.get(conn.id), snapshot),
-        }),
-      );
+      conn.send(stateUpdate(this.identity.seats.get(conn.id), snapshot));
   }
 
   /**
@@ -269,6 +259,20 @@ export default {
     );
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * The game as one seat sees it, and the time here: a phone's own clock may be
+ * off, and it has a quiz to count down.
+ */
+const stateUpdate = (
+  seat: string | undefined,
+  snapshot: Parameters<typeof viewFor>[1],
+) =>
+  JSON.stringify({
+    type: "STATE_UPDATE",
+    time: Date.now(),
+    snapshot: viewFor(seat, snapshot),
+  });
 
 /**
  * Gives every connection an id of its own. A phone sends the same id (_pk)
