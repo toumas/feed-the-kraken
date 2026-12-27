@@ -20,6 +20,7 @@ import {
   type LobbyState,
   type MessagePayload,
   MIN_PLAYERS,
+  type Player,
   type Role,
   type RoleCounts,
 } from "../types";
@@ -38,6 +39,7 @@ import {
   remember,
   type Seat,
   send,
+  settle,
   takeBack,
 } from "./seat";
 import { useGameHandlers } from "./useGameHandlers";
@@ -425,7 +427,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               loseSeat(seat === "removed");
             if (seat !== "seated") break;
             seatRef.current = { taken: true };
-            forget();
+            const me = introduce();
+            const mine = table.players.find(
+              (p: Player) => p.id === me.playerId,
+            );
+            settle(mine, me, "playing" in value);
             setLobby({
               ...table,
               status: "playing" in value ? "PLAYING" : "WAITING",
@@ -444,7 +450,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         console.error("Error parsing message:", error);
       }
     },
-    [disconnectFromLobby, loseSeat],
+    [disconnectFromLobby, introduce, loseSeat],
   );
 
   /** Creates or joins the lobby on a socket that is open. */

@@ -1,19 +1,28 @@
 /**
  * This oracle owns what a player asks for on the profile page, a lobby of
- * their own: they get it, whatever the network does meanwhile.
+ * their own or a seat in another's: they get it, under the name and photo
+ * they saved, whatever the network does meanwhile.
  *
  * ```ts
  * save("Nora", { next: "create" }); lose(); comeBack() // → Nora hosts that lobby
  * save("Nora", { next: "create" }); reloadOffline(); comeBack() // → the same
+ * save("Nora", { next: "join", code: "AAAAAA" }); lose(); comeBack() // → the table shows Nora
+ * // the same, by a player who sits in AAAAAA as Mia already → the table shows Nora
  * ```
  *
  * What can go wrong, when the phone connects again by itself? It then asks
  * for the seat it had. A lobby whose create was lost has no such seat, so its
- * host was told "Lobby not found."
+ * host was told "Lobby not found." And whoever has a seat already keeps the
+ * name on it, so one saved without a network stayed on their phone alone.
  *
  * For every lobby a player creates, the phone keeps trying until that player
  * hosts it or cancels, also if the connection drops or the page is loaded
- * again. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27.
+ * again. For every name and photo a player saves while joining a lobby, the
+ * table shows them once the phone is in, also if the player already had a
+ * seat or was offline. Decisions by Tuomas Ukkola (GitHub toumas), 2026-12-27.
+ * That is asked once: a phone that comes back by itself later leaves the name
+ * at the table alone, as party/machine/gameMachine.ts, addPlayer, says: "the
+ * player's own again, whose profile only UPDATE_PROFILE changes".
  *
  * The model is what the player asked for: no trouble with the network changes
  * it. The driver fills in the profile page, with or without a network, and
@@ -23,9 +32,9 @@
  * phone shows and at the real server's table. Then the player changes their
  * name in another tab, and the phone loses its connection once more.
  *
- * Limits: the lobby is not on a voyage, and nobody removes the player. What
- * Cancel does is the cancelled-join oracle's. The photo is one the phone has,
- * not one just taken.
+ * Limits: the lobby is not on a voyage, where names are fixed, and nobody
+ * removes the player. What Cancel does is the cancelled-join oracle's. The
+ * photo is one the phone has, not one just taken.
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -239,5 +248,29 @@ oracleProperty<History, Look[]>({
     error: true,
     name: undefined,
     photo: undefined,
+  }),
+});
+
+oracleProperty<History, Look[]>({
+  id: "saved-profile",
+  owns: ["app/context/seat.ts"],
+  law: {
+    statement:
+      "For every name and photo a player saves while joining a lobby, the table shows them once the phone is in, also if the player already had a seat or was offline.",
+    authority: `${by}the table shows the name and photo a player saved while joining, once the phone is in.`,
+    limits:
+      "One tab until the player is in. The lobby is not on a voyage, and nobody removes the player.",
+  },
+  histories,
+  model: model(false),
+  reached,
+  driver: driver("join"),
+  check: (_, trace, looks) => check("saved-profile", trace, "lobby", looks),
+  calibrations: calibration("saved-profile", "seated, saved offline", "lobby", {
+    inside: true,
+    host: false,
+    error: false,
+    name: phone.MY_NAME,
+    photo: "data:new",
   }),
 });

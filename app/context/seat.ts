@@ -55,7 +55,8 @@ interface Me {
 /**
  * Asks for the player's seat on a socket that has just opened. An earlier
  * create may have arrived with only its answer lost: the lobby is there then,
- * ignores a second one, and is joined.
+ * ignores a second one, and is joined. A seat the player had keeps its name
+ * and photo when they join, so the ones they saved follow.
  */
 export function ask(
   socket: PartySocket,
@@ -66,6 +67,22 @@ export function ask(
   const say = (message: object) => socket.send(JSON.stringify(message));
   if (asked === "CREATE_LOBBY") say({ type: asked, ...me, ...proof });
   say({ type: "JOIN_LOBBY", ...me, ...proof });
+  if (asked)
+    say({
+      type: "UPDATE_PROFILE",
+      name: me.playerName,
+      photoUrl: me.playerPhoto,
+    });
+}
+
+/**
+ * The table shows the player's seat. They have what they asked for once their
+ * name and photo are on it; a voyage changes neither.
+ */
+export function settle(seat: Player, me: Me, isPlaying: boolean) {
+  const isMine =
+    seat.name === me.playerName && seat.photoUrl === me.playerPhoto;
+  if (isPlaying || isMine) forget();
 }
 
 /**
