@@ -209,6 +209,7 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
 oracleProperty<History, number[]>({
   id: LAW,
   owns: [
+    "app/components/Notices.tsx",
     "party/index.ts#GameServer.onMessage",
     "party/visibility.ts#viewFor",
     "party/machine/prompts.ts#denialNotice",

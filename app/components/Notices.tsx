@@ -3,7 +3,7 @@ import { useT } from "../i18n/client";
 import { messageText } from "../utils/message-text";
 import { InlineError } from "./InlineError";
 
-/** What the player is told in the voyage, each until they close it. */
+/** What the player is told in the lobby and the voyage, until they close it. */
 export function Notices({ className }: { className: string }) {
   const { error, setError, declined } = useGame();
   const { t } = useT("common");

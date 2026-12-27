@@ -7,6 +7,7 @@ import { DevStateImporter } from "../../components/DevStateImporter";
 import { FeedbackModal } from "../../components/FeedbackModal";
 import { InlineError } from "../../components/InlineError";
 import { LobbyView } from "../../components/LobbyView";
+import { Notices } from "../../components/Notices";
 import { useGame } from "../../context/GameContext";
 import { useLobbyPage } from "../../hooks/useLobbyPage";
 import { useT } from "../../i18n/client";
@@ -48,6 +49,7 @@ export default function LobbyPage() {
       <div className="fixed inset-0 opacity-20 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] pointer-events-none mix-blend-overlay" />
 
       <main className="relative z-10 max-w-md mx-auto w-full flex-1 flex flex-col p-4">
+        <Notices className="mb-4" />
         {/* Cancellation Message */}
         {cancelledPicks && (
           <div className="mb-4">

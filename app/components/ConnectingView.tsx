@@ -4,13 +4,13 @@ import { InlineError } from "./InlineError";
 
 /** What a page shows until its lobby is there, with a way out. */
 export function ConnectingView({ title }: { title: string }) {
-  const { connectionStatus, cancelConnecting, error } = useGame();
+  const { connectionStatus, cancelConnecting, error, setError } = useGame();
   const { t } = useT("common");
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-100 font-sans">
       <div className="flex flex-col items-center space-y-4">
         {error ? (
-          <InlineError message={error} onDismiss={cancelConnecting} />
+          <InlineError message={error} onDismiss={() => setError(null)} />
         ) : (
           <>
             <div className="w-16 h-16 border-4 border-cyan-600 border-t-transparent rounded-full animate-spin" />
