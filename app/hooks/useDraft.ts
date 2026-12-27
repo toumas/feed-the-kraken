@@ -10,25 +10,29 @@ const same = (a: unknown, b: unknown) =>
  * earlier edit does not undo a later one, also when both wrote the same.
  *
  * An edit that the server does not confirm in ten seconds is dropped, e.g.
- * when its message was lost. `send` says whether an edit went at all.
+ * when its message was lost. It is only hidden, so that a late answer to it is
+ * not taken for one to a later edit. `send` says whether an edit went at all.
  */
-export function useDraft<T>(saved: T, send: (next: T) => boolean) {
+export function useDraft<T extends object>(
+  saved: T,
+  send: (next: T) => boolean,
+) {
   const [sent, setSent] = useState<T[]>([]);
+  const [dropped, setDropped] = useState<T>();
   const [seen, setSeen] = useState(saved);
   if (!same(saved, seen)) {
     setSeen(saved);
     setSent(sent.slice(sent.findIndex((edit) => same(edit, saved)) + 1));
   }
 
+  // Edits are dropped in order: if the last one is not, it is the one to show.
+  const last = sent.at(-1);
   return {
-    value: sent.at(-1) ?? saved,
+    value: last && last !== dropped ? last : saved,
     edit: (next: T) => {
       if (!send(next)) return;
       setSent([...sent, next]);
-      setTimeout(
-        () => setSent((left) => left.slice(left.indexOf(next) + 1)),
-        10_000,
-      );
+      setTimeout(() => setDropped(next), 10_000);
     },
   };
 }

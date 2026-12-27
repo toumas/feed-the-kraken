@@ -19,8 +19,9 @@
  *
  * For every series of edits, each edit counts, however quickly they are made.
  * Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26. An edit without an
- * answer is dropped after ten seconds. Decision by Tuomas Ukkola (GitHub
- * toumas), 2026-12-27.
+ * answer is dropped after ten seconds, and a late answer to an earlier edit
+ * never replaces a later one, also when both wrote the same. Decision by
+ * Tuomas Ukkola (GitHub toumas), 2026-12-27.
  *
  * The model knows which message each answer is to; the hook is only told the
  * table's new value. The driver draws the hook alone, plays the table, which
@@ -69,6 +70,15 @@ const cases: Record<string, Step[]> = {
   "last one lost": ["edit 1", "lost", "wait 1000", "answer", "wait 9999"],
   "slow answer": ["edit 1", "wait 5000", "edit 1", "answer", "answer"],
   "late answer": ["edit 1", "wait 10000", "answer"],
+  // The first two are dropped; the answer to the first looks like the third's.
+  "late answer to the same edit": [
+    "edit 3",
+    "edit 1",
+    "wait 10000",
+    "edit 3",
+    "answer",
+    "answer",
+  ],
   "edit after a pause": ["lost", "wait 9999", "edit 1", "wait 1", "answer"],
   "could not send": ["edit 1", "offline", "answer", "offline"],
 };
@@ -124,6 +134,9 @@ function walk(history: readonly Step[]) {
         if (now - edit.at >= TRUST) {
           muddled = true;
           reached.add("late answer");
+          if (last && last !== edit && last.value === edit.value)
+            if (now - last.at < TRUST)
+              reached.add("late answer to the same edit");
         } else if (now - edit.at >= 5000) reached.add("slow answer");
         if (edit === last) last = null;
         else if (last && lostAt === last.at) reached.add("last one lost");
@@ -188,9 +201,9 @@ oracleProperty<Step[], number[]>({
   owns: ["app/hooks/useDraft.ts"],
   law: {
     statement:
-      "For every series of edits, each edit counts, however quickly they are made: the editor shows the last one until the table answers it, and drops it after ten seconds without an answer.",
+      "For every series of edits, each edit counts, however quickly they are made: the editor shows the last one until the table answers it, and drops it after ten seconds without an answer. A late answer to an earlier edit never replaces a later one.",
     authority:
-      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: every edit counts, however quickly they are made; 2026-12-27: an edit without an answer is dropped after ten seconds.",
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: every edit counts, however quickly they are made; 2026-12-27: an edit without an answer is dropped after ten seconds, and a late answer to an earlier edit never replaces a later one.",
     limits:
       "The table answers in order. After a lost or a late message, others change it only if no value was written twice.",
   },
