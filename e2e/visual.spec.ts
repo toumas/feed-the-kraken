@@ -1,5 +1,16 @@
 import { completeIdentifyPage } from "./helpers";
-import { expect, test } from "./test";
+import { expect, type Page, test } from "./test";
+
+/** A phone that remembers a lobby and gets no answer from the server. */
+const neverAnswered = (page: Page) =>
+  page.addInitScript(() => {
+    localStorage.setItem("kraken_lobby_code", "AAAAAA");
+    window.WebSocket = class extends EventTarget {
+      readyState = 0;
+      close() {}
+      send() {}
+    } as unknown as typeof WebSocket;
+  });
 
 /**
  * Visual Regression Tests
@@ -70,6 +81,7 @@ test.describe("Visual Regression Tests", () => {
   });
 
   test("Lobby Page - Connecting", async ({ page }) => {
+    await neverAnswered(page);
     await page.goto("/lobby");
 
     // Wait for connecting state to show
@@ -172,6 +184,7 @@ test.describe("Visual Regression Tests", () => {
   });
 
   test("Game Page - Loading", async ({ page }) => {
+    await neverAnswered(page);
     await page.goto("/game");
 
     // Wait for loading state to show

@@ -3,12 +3,10 @@
 import React, {
   type ComponentType,
   type ReactNode,
-  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import { useLocalizedRouter } from "../../hooks/useLocalizedRouter";
+import { useLobbyPage } from "../../hooks/useLobbyPage";
 
 // Activity is available in React 19+ but types might be missing in some versions
 // @ts-expect-error
@@ -22,10 +20,10 @@ import { debugTools } from "@/app/utils/debug-tools";
 import { Avatar } from "../../components/Avatar";
 import { CancellationModal } from "../../components/CancellationModal";
 import { ConfirmationModal } from "../../components/ConfirmationModal";
+import { ConnectingView } from "../../components/ConnectingView";
 import { DevStateImporter } from "../../components/DevStateImporter";
 import { FeedbackModal } from "../../components/FeedbackModal";
 import { GameView } from "../../components/GameView";
-import { InlineError } from "../../components/InlineError";
 import { Notices } from "../../components/Notices";
 import { ReadyCheckModal } from "../../components/ReadyCheckModal";
 // Import Views
@@ -52,14 +50,12 @@ import {
 type LocalView = "NONE" | ActionScreen;
 
 export default function GamePage() {
-  const router = useLocalizedRouter();
+  const isHere = useLobbyPage("/game");
   const {
     lobby,
     myRole,
     myPlayerId,
     leaveLobby,
-    cancelConnecting,
-    error,
     setError,
 
     cabinSearchPrompt,
@@ -101,58 +97,13 @@ export default function GamePage() {
   const [showBackToLobbyConfirm, setShowBackToLobbyConfirm] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
 
-  const isLeavingRef = useRef(false);
-
-  useEffect(() => {
-    if (isLeavingRef.current) return; // Skip redirect during intentional leave
-    if (lobby && lobby.status !== "PLAYING") {
-      router.push("/lobby");
-    } else if (!lobby) {
-      // router.push("/"); // Let loading state handle it or redirect if timeout
-    }
-  }, [lobby, router]);
-
-  const handleLeave = () => {
-    if (!leaveLobby()) return;
-    isLeavingRef.current = true;
-    router.replace("/");
-  };
-
   const handleDismissLocalView = () => {
     setLocalView("NONE");
     setError(null);
   };
 
-  if (!lobby || lobby.status !== "PLAYING") {
-    if (!lobby && error) {
-      const returnHome = () => {
-        cancelConnecting();
-        router.push("/");
-      };
-      return (
-        <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-100 font-sans">
-          <div className="max-w-md p-6 space-y-4">
-            <InlineError message={error} onDismiss={returnHome} />
-            <button
-              type="button"
-              onClick={returnHome}
-              className="text-sm text-red-400 hover:text-red-300 underline"
-            >
-              {t("actions.cancel")}
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-100 font-sans">
-        <div className="flex flex-col items-center space-y-4">
-          <div className="w-16 h-16 border-4 border-cyan-600 border-t-transparent rounded-full animate-spin" />
-          <p className="text-slate-400">{t("game.loading")}</p>
-        </div>
-      </div>
-    );
-  }
+  if (!lobby || !isHere)
+    return isHere ? <ConnectingView title={t("game.loading")} /> : null;
 
   const firstCaptain = lobby.players.find((p) => p.id === lobby.captainId);
 
@@ -296,7 +247,7 @@ export default function GamePage() {
               lobby={lobby}
               myRole={myRole}
               myPlayerId={myPlayerId}
-              onLeave={handleLeave}
+              onLeave={leaveLobby}
               className=""
               // Pass callbacks to open local views
               onOpenCabinSearch={() => {

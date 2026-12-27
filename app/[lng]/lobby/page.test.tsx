@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock next/navigation
 const mockPush = vi.fn();
+const mockReplace = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: mockPush,
-    replace: vi.fn(),
+    replace: mockReplace,
     prefetch: vi.fn(),
   }),
   useParams: () => ({ lng: "en" }),
@@ -84,10 +85,9 @@ describe("LobbyPage", () => {
       expect(screen.queryByText("lobby.connecting")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
       expect(mockCancelConnecting).toHaveBeenCalled();
-      expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
     });
     it("renders null after clicking leave to prevent flash", () => {
-      const { container } = render(<LobbyPage />);
+      const { container, rerender } = render(<LobbyPage />);
 
       // Initially shows lobby view
       expect(screen.getByTestId("lobby-view")).toBeDefined();
@@ -95,10 +95,13 @@ describe("LobbyPage", () => {
       // Click leave
       fireEvent.click(screen.getByTestId("leave-button"));
 
-      // Should render nothing after leaving
-      expect(container.innerHTML).toBe("");
       expect(mockLeaveLobby).toHaveBeenCalled();
-      expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
+
+      // Should render nothing once the lobby is gone
+      mockLobby = null;
+      rerender(<LobbyPage />);
+      expect(container.innerHTML).toBe("");
+      expect(mockReplace).toHaveBeenCalledWith("/en/", undefined);
     });
   });
 

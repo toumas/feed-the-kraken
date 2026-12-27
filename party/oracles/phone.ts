@@ -397,6 +397,15 @@ export async function thaw() {
   await pass(50);
 }
 
+/** Goes to a page inside the app, as the browser's Back does. */
+export async function goTo(path: string) {
+  await act(async () => {
+    window.history.pushState({}, "", path);
+    router.show(path);
+  });
+  await pass(50);
+}
+
 /** What useGame() offers the page now. */
 export const mine = () => game;
 
@@ -439,6 +448,21 @@ export async function press(name: string | RegExp, beside?: string, wait = 50) {
     .pop();
   if (!button) throw new Error(`No button ${name} on ${location.pathname}`);
   await tap(button, wait);
+}
+
+/** Everything drawn while this runs, also what is gone again at once. */
+export async function drawn(run: () => Promise<unknown>) {
+  const seen: string[] = [];
+  const read = (records: MutationRecord[]) => {
+    for (const { addedNodes } of records)
+      for (const node of addedNodes) seen.push(node.textContent ?? "");
+  };
+  const observer = new MutationObserver(read);
+  observer.observe(document.body, { childList: true, subtree: true });
+  await run();
+  read(observer.takeRecords());
+  observer.disconnect();
+  return seen.join("\n");
 }
 
 /** Taps something on the screen. */

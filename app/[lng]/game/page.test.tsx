@@ -206,6 +206,7 @@ const { mockedGameContext } = vi.hoisted(() => ({
     myPlayerId: "p1",
     leaveLobby: vi.fn(),
     error: null as string | null,
+    isConnecting: false,
     setError: vi.fn(),
     cancelConnecting: vi.fn(),
     cabinSearchPrompt: null,
@@ -248,6 +249,7 @@ describe("GamePage", () => {
     mockedGameContext.myPlayerId = "p1";
     mockedGameContext.myRole = "SAILOR";
     mockedGameContext.error = null;
+    mockedGameContext.isConnecting = false;
     mockedGameContext.feedTheKrakenResult = undefined;
     mockedGameContext.cabinSearchPrompt = null;
     mockedGameContext.cabinSearchResult = undefined;
@@ -277,22 +279,30 @@ describe("GamePage", () => {
       expect(screen.queryByText("game.loading")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
       expect(mockedGameContext.cancelConnecting).toHaveBeenCalled();
-      expect(mockPush).toHaveBeenCalledWith("/en/", undefined);
     });
-    it("shows loading state when lobby is null", () => {
+    it("shows loading state, with a way out, while connecting", () => {
       mockedGameContext.lobby = null;
+      mockedGameContext.isConnecting = true;
       render(<GamePage />);
       expect(screen.getByText("game.loading")).toBeDefined();
+      fireEvent.click(screen.getByRole("button", { name: "actions.cancel" }));
+      expect(mockedGameContext.cancelConnecting).toHaveBeenCalled();
     });
 
-    it("shows loading state when lobby status is not PLAYING", () => {
+    it("goes home when there is no lobby to wait for", () => {
+      mockedGameContext.lobby = null;
+      render(<GamePage />);
+      expect(mockReplace).toHaveBeenCalledWith("/en/", undefined);
+    });
+
+    it("goes to the lobby when lobby status is not PLAYING", () => {
       mockedGameContext.lobby = {
         code: "TEST",
         players: [createMockPlayer()],
         status: "WAITING", // Not PLAYING
       };
       render(<GamePage />);
-      expect(screen.getByText("game.loading")).toBeDefined();
+      expect(mockPush).toHaveBeenCalledWith("/en/lobby", undefined);
     });
   });
 

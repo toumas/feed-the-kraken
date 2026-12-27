@@ -56,6 +56,8 @@ export interface GameContextValue {
   lobby: LobbyState | null;
   myRole: Role | null;
   connectionStatus: ConnectionStatus;
+  /** Whether the phone has a lobby to connect to, or is in it. */
+  isConnecting: boolean;
   connectToLobby: (lobbyCode: string) => void;
   disconnectFromLobby: () => void;
   createLobby: (overrideName?: string, overridePhoto?: string | null) => void;
@@ -401,11 +403,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const [, lng, page] = window.location.pathname.split("/");
       // The player is on their way to another lobby.
       if (page === "identify" || page === "join") return;
+      setError(null);
       if (removed)
         localStorage.setItem(
           "kraken_kick_message",
           tRef.current("errors.youWereKicked"),
         );
+      // These go home by themselves, and the message is read there.
+      if (page === "lobby" || page === "game") return;
       window.location.href = `/${lng === "fi" ? "fi" : "en"}/`;
     },
     [disconnectFromLobby],
@@ -713,6 +718,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         lobby,
         myRole,
         connectionStatus,
+        isConnecting: currentLobbyCode !== null,
         connectToLobby,
         disconnectFromLobby,
         createLobby,
