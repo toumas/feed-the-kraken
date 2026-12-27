@@ -2,8 +2,11 @@
 
 import { AlertTriangle } from "lucide-react";
 import { useGame } from "../../context/GameContext";
+import { useRefusal } from "../../hooks/useRefusal";
 import { useT } from "../../i18n/client";
+import { openRequest } from "../../utils/voyage-actions";
 import { GameHeader } from "../GameHeader";
+import { InlineError } from "../InlineError";
 
 interface DenialViewProps {
   onDismiss: () => void;
@@ -13,21 +16,15 @@ export function DenialView({ onDismiss }: DenialViewProps) {
   const { handleDenialOfCommand, lobby } = useGame();
   const { t } = useT("common");
 
+  // The table takes it only once no request is open. The page closes this
+  // screen when the table has marked the player as out, and not before.
+  const { notice, close, refuse } = useRefusal(
+    lobby && openRequest(lobby) ? t("game.requestWaiting") : null,
+  );
+
   const onConfirm = () => {
-    if (handleDenialOfCommand()) onDismiss();
+    if (!refuse()) handleDenialOfCommand();
   };
-
-  const onCancel = () => {
-    onDismiss();
-  };
-
-  if (!lobby) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-slate-400">
-        {t("game.loading")}
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-cyan-900 flex flex-col">
@@ -54,6 +51,7 @@ export function DenialView({ onDismiss }: DenialViewProps) {
               </p>
             </div>
             <div className="w-full space-y-4 pt-8">
+              {notice && <InlineError message={notice} onDismiss={close} />}
               <button
                 onClick={onConfirm}
                 type="button"
@@ -62,7 +60,7 @@ export function DenialView({ onDismiss }: DenialViewProps) {
                 {t("denial.confirm")}
               </button>
               <button
-                onClick={onCancel}
+                onClick={onDismiss}
                 type="button"
                 className="w-full py-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-lg transition-all border border-slate-700 active:scale-95"
               >

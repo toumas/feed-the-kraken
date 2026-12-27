@@ -21,7 +21,6 @@ vi.mock("../../i18n/client", () => ({
         "denial.description": "This action is irreversible.",
         "denial.confirm": "Yes, I Deny Command",
         "actions.cancel": "Cancel",
-        "game.loading": "Loading...",
       };
       return translations[key] || key;
     },
@@ -49,7 +48,7 @@ describe("DenialView", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
-  it("calls handleDenialOfCommand and onDismiss when confirm is clicked", async () => {
+  it("sends the denial and stays open until the table has taken it", async () => {
     const user = userEvent.setup();
     const onDismiss = vi.fn();
     render(<DenialView onDismiss={onDismiss} />);
@@ -59,7 +58,7 @@ describe("DenialView", () => {
     );
 
     expect(mockHandleDenialOfCommand).toHaveBeenCalledTimes(1);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 
   it("stays open when the phone is disconnected and the tap is ignored", async () => {

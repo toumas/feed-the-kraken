@@ -954,6 +954,7 @@ describe("GameView", () => {
     render(
       <GameView
         {...defaultProps}
+        myPlayerId="leader1"
         lobby={lobbyNoConvertible}
         onStartConversion={onStartConversion}
       />,
@@ -1013,6 +1014,7 @@ describe("GameView", () => {
     render(
       <GameView
         {...defaultProps}
+        myPlayerId="leader1"
         lobby={lobbyAllConverted}
         onStartConversion={onStartConversion}
       />,

@@ -1,80 +1,27 @@
-import {
-  AlertTriangle,
-  Anchor,
-  Eye,
-  Gavel,
-  LogOut,
-  MessageSquare,
-  Scissors,
-  Search,
-  Skull,
-  Target,
-  X,
-} from "lucide-react";
+import { Anchor, Eye, LogOut, Scissors, Search, Skull } from "lucide-react";
 import { useState } from "react";
 import { Avatar } from "../components/Avatar";
-import { InlineError } from "../components/InlineError";
 import { RoleReveal } from "../components/RoleReveal";
-import { useRefusal } from "../hooks/useRefusal";
 import { useT } from "../i18n/client";
-import type { LobbyState, Role } from "../types";
+import type { Role } from "../types";
 import { cn } from "../utils";
 import { getRoleColor } from "../utils/role-utils";
-import { hasCultWon, isUsedUp, openRequest } from "../utils/voyage-actions";
-
+import { ActionButtons, type ActionButtonsProps } from "./ActionButtons";
 import { TeamComposition } from "./TeamComposition";
 
-interface GameViewProps {
-  lobby: LobbyState;
+interface GameViewProps extends Omit<ActionButtonsProps, "onEndSession"> {
   myRole: Role | null;
-  myPlayerId: string;
   onLeave: () => void;
-
-  onStartConversion: () => void;
-  // conversionStatus removed
-
-  onStartCabinSearch: () => void;
-  // isCabinSearchDismissed moved
-
-  onStartGunsStash: () => void;
-  // isGunsStashDismissed moved
-
-  onOpenCabinSearch: () => void;
-  onOpenFeedTheKraken: () => void;
-  onOpenFlogging: () => void;
-  onOpenOffWithTongue: () => void;
-  onOpenDenial: () => void;
-
-  onOpenResetGame: () => void;
-  onOpenBackToLobby: () => void;
-  onCancelRemovalRequest: () => void;
-  onOpenFeedback: () => void;
   className?: string;
 }
 
 export function GameView({
-  lobby,
   myRole,
-  myPlayerId,
   onLeave,
-
-  onStartConversion,
-  onStartCabinSearch,
-
-  onStartGunsStash,
-
-  onOpenCabinSearch,
-  onOpenFeedTheKraken,
-  onOpenFlogging,
-  onOpenOffWithTongue,
-  onOpenDenial,
-
-  onOpenResetGame,
-  onOpenBackToLobby,
-  onCancelRemovalRequest,
-  onOpenFeedback,
   className,
+  ...actions
 }: GameViewProps) {
+  const { lobby, myPlayerId } = actions;
   const { t } = useT("common");
   const [showEndSessionConfirm, setShowEndSessionConfirm] = useState(false);
 
@@ -113,24 +60,6 @@ export function GameView({
   };
 
   const roleInfo = getRoleDetails(myRole);
-  const me = lobby.players.find((p) => p.id === myPlayerId);
-  const waitingFor = lobby.players.find(
-    (p) => p.id === openRequest(lobby)?.targetPlayerId,
-  );
-  const { notice, close, refuse } = useRefusal(
-    me?.isEliminated
-      ? t("game.eliminatedCannotAct")
-      : hasCultWon(lobby)
-        ? t("feedTheKraken.cultWinsDesc")
-        : null,
-  );
-  const handleAction = (callback: () => void) => {
-    if (!refuse()) callback();
-  };
-
-  // Only the public limit disables conversion. Whether anyone is left to
-  // convert is secret, so a ritual runs either way.
-  const isConversionDisabled = (lobby.conversionCount || 0) >= 3;
 
   return (
     <div
@@ -140,12 +69,6 @@ export function GameView({
         className,
       )}
     >
-      {notice && (
-        <div className="fixed top-0 inset-x-0 z-50 p-4 animate-in slide-in-from-top duration-300">
-          <InlineError message={notice} onDismiss={close} />
-        </div>
-      )}
-
       {/* Role Reveal Dashboard Hook */}
       <RoleReveal.Root>
         <RoleReveal.Hidden />
@@ -413,278 +336,10 @@ export function GameView({
           </div>
         </div>
 
-        {/* Action buttons with aligned icon/text columns */}
-        <div className="grid grid-cols-[auto] gap-y-3">
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (isUsedUp(lobby, "CABIN_SEARCH")) {
-                  window.alert(t("cabinSearch.limitReached"));
-                } else {
-                  onOpenCabinSearch();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              isUsedUp(lobby, "CABIN_SEARCH")
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Search className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {isUsedUp(lobby, "CABIN_SEARCH")
-                ? `${t("cabinSearch.title")} (${t("flogging.used")})`
-                : t("cabinSearch.title")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (isUsedUp(lobby, "OFF_WITH_TONGUE")) {
-                  window.alert(t("offWithTongue.alreadyUsed"));
-                } else {
-                  onOpenOffWithTongue();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              isUsedUp(lobby, "OFF_WITH_TONGUE")
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Scissors className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {isUsedUp(lobby, "OFF_WITH_TONGUE")
-                ? `${t("offWithTongue.title")} (${t("flogging.used")})`
-                : t("offWithTongue.title")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (isUsedUp(lobby, "FLOGGING")) {
-                  window.alert(t("flogging.alreadyUsed"));
-                } else {
-                  onOpenFlogging();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              isUsedUp(lobby, "FLOGGING")
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Gavel className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {isUsedUp(lobby, "FLOGGING")
-                ? `${t("flogging.title")} (${t("flogging.used")})`
-                : t("flogging.title")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (isUsedUp(lobby, "FEED_KRAKEN")) {
-                  window.alert(t("feedTheKraken.limitReached"));
-                } else {
-                  onOpenFeedTheKraken();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              isUsedUp(lobby, "FEED_KRAKEN")
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-cyan-900/30 hover:bg-cyan-900/50 text-cyan-200 border border-cyan-800/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Skull className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {isUsedUp(lobby, "FEED_KRAKEN")
-                ? `${t("feedTheKraken.title")} (${t("flogging.used")})`
-                : t("feedTheKraken.title")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (isConversionDisabled) {
-                  window.alert(t("conversion.limitReached"));
-                } else {
-                  onStartConversion();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              isConversionDisabled
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-900/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Eye className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {isConversionDisabled
-                ? `${t("conversion.title")} (${t("flogging.used")})`
-                : t("conversion.title")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (lobby.isGunsStashUsed) {
-                  window.alert(t("cultGunsStash.alreadyUsed"));
-                } else {
-                  onStartGunsStash();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              lobby.isGunsStashUsed
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-900/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Target className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {lobby.isGunsStashUsed
-                ? `${t("cultGunsStash.title")} (${t("flogging.used")})`
-                : t("cultGunsStash.title")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              handleAction(() => {
-                if (lobby.isCultCabinSearchUsed) {
-                  window.alert(t("cabinSearch.alreadyUsed"));
-                } else {
-                  onStartCabinSearch();
-                }
-              });
-            }}
-            className={cn(
-              "w-full py-3 px-4 rounded-xl font-bold transition-colors flex items-center gap-3",
-              lobby.isCultCabinSearchUsed
-                ? "bg-slate-800/50 text-slate-500 border border-slate-800"
-                : "bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-900/50",
-            )}
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <Eye className="w-5 h-5" />
-            </span>
-            <span className="text-left">
-              {lobby.isCultCabinSearchUsed
-                ? `${t("cabinSearch.cultTitle")} (${t("flogging.used")})`
-                : t("cabinSearch.cultTitle")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleAction(onOpenDenial)}
-            className="w-full py-3 px-4 bg-red-950/30 hover:bg-red-900/50 text-red-200 border border-red-900/50 rounded-xl font-bold transition-colors flex items-center gap-3"
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <AlertTriangle className="w-5 h-5" />
-            </span>
-            <span className="text-left">{t("denial.title")}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowEndSessionConfirm(true)}
-            className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-colors flex items-center gap-3"
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <LogOut className="w-5 h-5" />
-            </span>
-            <span className="text-left">{t("game.endSession")}</span>
-          </button>
-
-          {me?.isHost && (
-            <>
-              {waitingFor && (
-                <button
-                  type="button"
-                  onClick={onCancelRemovalRequest}
-                  className="w-full py-3 px-4 bg-amber-950/30 hover:bg-amber-900/50 text-amber-200 border border-amber-900/50 rounded-xl font-bold transition-colors flex items-center gap-3"
-                >
-                  <span className="w-8 shrink-0 flex justify-center">
-                    <X className="w-5 h-5" />
-                  </span>
-                  <span className="text-left">
-                    {t("game.cancelRequest", { name: waitingFor.name })}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={onOpenResetGame}
-                className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-colors flex items-center gap-3"
-              >
-                <span className="w-8 shrink-0 flex justify-center">
-                  <AlertTriangle className="w-5 h-5" />
-                </span>
-                <span className="text-left">{t("game.resetGame")}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenBackToLobby}
-                className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-colors flex items-center gap-3"
-              >
-                <span className="w-8 shrink-0 flex justify-center">
-                  <Target className="w-5 h-5" />
-                </span>
-                <span className="text-left">{t("game.backToLobby")}</span>
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenFeedback}
-            className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-colors flex items-center gap-3"
-          >
-            <span className="w-8 shrink-0 flex justify-center">
-              <MessageSquare className="w-5 h-5" />
-            </span>
-            <span className="text-left">{t("feedback.title")}</span>
-          </button>
-        </div>
+        <ActionButtons
+          {...actions}
+          onEndSession={() => setShowEndSessionConfirm(true)}
+        />
       </div>
 
       {/* Modals have been moved to GamePage */}
