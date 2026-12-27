@@ -20,7 +20,6 @@ import {
   type ConnectionStatus,
   type LobbyState,
   type MessagePayload,
-  MIN_PLAYERS,
   type Player,
   type Role,
   type RoleCounts,
@@ -28,10 +27,7 @@ import {
 import type { AnonymizedGameState } from "../utils/anonymize-game-state";
 import { messageText } from "../utils/message-text";
 import { rehydrateGameState } from "../utils/rehydrate-game-state";
-import {
-  getDefaultRoleCountsForPlayerCount,
-  isValidRoleCounts,
-} from "../utils/role-utils";
+import { getDefaultRoleCountsForPlayerCount } from "../utils/role-utils";
 import { createLeaving, server } from "./leaving";
 import {
   ask,
@@ -71,7 +67,7 @@ export interface GameContextValue {
   leaveLobby: () => boolean;
   /** Stays out of the lobby that the phone is still connecting to. */
   cancelConnecting: () => void;
-  startGame: () => void;
+  startGame: () => boolean;
   addBotPlayer: () => void;
   kickPlayer: (targetPlayerId: string) => void;
 
@@ -666,21 +662,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setError(null);
   };
 
-  const startGame = () => {
-    if (!lobby) return;
-    if (lobby.players.length < MIN_PLAYERS) {
-      setError(t("lobby.minPlayers", { min: MIN_PLAYERS }));
-      return;
-    }
-    if (
-      !lobby.roleCounts ||
-      !isValidRoleCounts(lobby.roleCounts, lobby.players.length)
-    ) {
-      setError(t("lobby.invalidRoleCounts"));
-      return;
-    }
+  const startGame = () =>
     sendMessage({ type: "START_GAME", playerId: myPlayerId });
-  };
 
   const addBotPlayer = () => sendMessage({ type: "ADD_BOT" });
 

@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 import type { LobbyState } from "../types";
+import { getDefaultRoleCountsForPlayerCount } from "../utils/role-utils";
 import { LobbyView } from "./LobbyView";
 
 describe("LobbyView", () => {
@@ -37,6 +38,7 @@ describe("LobbyView", () => {
       hasTongue: true,
     })),
     status: "WAITING",
+    roleCounts: getDefaultRoleCountsForPlayerCount(playerCount),
   });
 
   const defaultProps = {
@@ -368,6 +370,7 @@ describe("LobbyView Finnish Language", () => {
         hasTongue: true,
       })),
       status: "WAITING" as const,
+      roleCounts: getDefaultRoleCountsForPlayerCount(playerCount),
     });
 
     const defaultProps = {

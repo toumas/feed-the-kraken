@@ -1,5 +1,4 @@
 import { RotateCcw, Users } from "lucide-react";
-import { useDraft } from "../hooks/useDraft";
 import { useT } from "../i18n/client";
 import type { Role, RoleCounts } from "../types";
 import { cn } from "../utils";
@@ -14,13 +13,12 @@ interface RoleCountEditorProps {
   playerCount: number;
   isHost: boolean;
   isCustomized: boolean;
-  /** Says whether the counts went. */
-  onChange: (counts: RoleCounts) => boolean;
+  onChange: (counts: RoleCounts) => void;
   onReset: () => void;
 }
 
 export function RoleCountEditor({
-  counts: saved,
+  counts,
   playerCount,
   isHost,
   isCustomized,
@@ -28,7 +26,6 @@ export function RoleCountEditor({
   onReset,
 }: RoleCountEditorProps) {
   const { t } = useT("common");
-  const { value: counts, edit } = useDraft(saved, onChange);
   const total = ROLE_KEYS.reduce((sum, role) => sum + counts[role], 0);
   const isValid = isValidRoleCounts(counts, playerCount);
 
@@ -37,7 +34,7 @@ export function RoleCountEditor({
 
     const parsed = Number.parseInt(value, 10);
     const nextValue = Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
-    edit({ ...counts, [role]: nextValue });
+    onChange({ ...counts, [role]: nextValue });
   };
 
   return (

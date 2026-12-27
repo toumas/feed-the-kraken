@@ -14,7 +14,8 @@ import { useParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { debugTools } from "@/app/utils/debug-tools";
-import { useRefusal } from "../hooks/useRefusal";
+import { useDraft } from "../hooks/useDraft";
+import { useStart } from "../hooks/useStart";
 import { useT } from "../i18n/client";
 import {
   type ConnectionStatus,
@@ -23,10 +24,6 @@ import {
   type RoleCounts,
 } from "../types";
 import { cn } from "../utils";
-import {
-  getDefaultRoleCountsForPlayerCount,
-  isValidRoleCounts,
-} from "../utils/role-utils";
 import { Avatar } from "./Avatar";
 import { EditableProfile } from "./EditableProfile";
 import { InlineError } from "./InlineError";
@@ -39,7 +36,8 @@ interface LobbyViewProps {
   /** Says whether the profile was saved. */
   onUpdateProfile: (name: string, photo: string | null) => boolean;
   onLeave: () => void;
-  onStart: () => void;
+  /** Says whether the tap went. */
+  onStart: () => boolean;
   onAddBot: () => void;
   onKickPlayer: (targetPlayerId: string) => void;
   onSetRoleDistributionMode: (mode: "automatic" | "manual") => void;
@@ -69,16 +67,15 @@ export function LobbyView({
   const myPlayer = lobby.players.find((p) => p.id === myPlayerId);
   const isHost = myPlayer?.isHost;
   const playerCount = lobby.players.length;
-  const roleCounts =
-    lobby.roleCounts ?? getDefaultRoleCountsForPlayerCount(playerCount);
-  const canStart =
-    playerCount >= MIN_PLAYERS && isValidRoleCounts(roleCounts, playerCount);
-  const { notice, close, refuse } = useRefusal(
-    canStart
-      ? null
-      : playerCount < MIN_PLAYERS
-        ? t("lobby.minPlayers", { min: MIN_PLAYERS })
-        : t("lobby.invalidRoleCounts"),
+  // The phone fills in the counts of a table that has none.
+  const { value: roleCounts, edit } = useDraft(
+    lobby.roleCounts as RoleCounts,
+    onSetRoleCounts,
+  );
+  const { canStart, notice, close, start } = useStart(
+    roleCounts,
+    playerCount,
+    onStart,
   );
 
   const [copied, setCopied] = useState(false);
@@ -94,10 +91,6 @@ export function LobbyView({
     typeof window !== "undefined"
       ? `${window.location.origin}/identify?next=join&code=${lobby.code}`
       : "";
-
-  const handleStart = () => {
-    if (!refuse()) onStart();
-  };
 
   return (
     <div className="flex flex-col h-full space-y-6 animate-in fade-in">
@@ -291,7 +284,7 @@ export function LobbyView({
         playerCount={playerCount}
         isHost={Boolean(isHost)}
         isCustomized={lobby.roleCountsCustomized === true}
-        onChange={onSetRoleCounts}
+        onChange={edit}
         onReset={onResetRoleCounts}
       />
 
@@ -383,7 +376,7 @@ export function LobbyView({
 
         {isHost ? (
           <button
-            onClick={handleStart}
+            onClick={start}
             type="button"
             className={cn(
               "w-full py-4 bg-linear-to-r from-cyan-600 to-blue-600 text-white rounded-xl font-bold text-xl shadow-lg shadow-cyan-900/20 flex items-center justify-center gap-3 transition-all",
