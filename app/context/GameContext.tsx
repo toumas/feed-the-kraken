@@ -39,6 +39,7 @@ import {
   latestVisit,
   type Request,
   readSeat,
+  request,
   type Seat,
   send,
   settle,
@@ -263,6 +264,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  // The seats that the player has, or has left and may still have.
+  const [leaving] = useState(() =>
+    createLeaving(() => ({ ...introduce(), secret: mySecretRef.current })),
+  );
+  useEffect(() => leaving.resume(), [leaving]);
+
   // Results the player has yet to close
   const picks = lobby?.roleSelectionStatus;
   const unread = useUnread([
@@ -443,6 +450,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             const mine = table.players.find(
               (p: Player) => p.id === me.playerId,
             );
+            if (request(visit)) leaving.arrive(visit.code);
             settle(mine, me, "playing" in value, visit);
             setLobby({
               ...table,
@@ -464,7 +472,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         console.error("Error parsing message:", error);
       }
     },
-    [disconnectFromLobby, hearTime, introduce, loseSeat],
+    [disconnectFromLobby, hearTime, introduce, leaving, loseSeat],
   );
 
   /** Creates or joins the lobby on a socket that is open. */
@@ -532,12 +540,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentLobbyCode, room, socket]);
 
-  // The seats that the player has left and may still have.
-  const [leaving] = useState(() =>
-    createLeaving(() => ({ ...introduce(), secret: mySecretRef.current })),
-  );
-  useEffect(() => leaving.resume(), [leaving]);
-
   // --- Actions ---
 
   const sendMessage = useCallback(
@@ -558,7 +560,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     lobbyCode: string,
     request: Request = "JOIN_LOBBY",
   ) => {
-    leaving.stop(lobbyCode);
+    leaving.go(lobbyCode);
     isAskingRef.current = true;
     seatRef.current = { joining: true };
     visitRef.current = startVisit(lobbyCode, request);

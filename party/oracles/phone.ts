@@ -10,6 +10,7 @@ import { renderToString } from "react-dom/server";
 import { vi } from "vitest";
 import GamePage from "../../app/[lng]/game/page";
 import IdentifyPage from "../../app/[lng]/identify/page";
+import JoinPage from "../../app/[lng]/join/page";
 import LobbyPage from "../../app/[lng]/lobby/page";
 import HomePage from "../../app/[lng]/page";
 import { GameProvider, useGame } from "../../app/context/GameContext";
@@ -229,16 +230,17 @@ let objected = false;
 const [impl] = Object.getOwnPropertySymbols(window.location);
 const navigation = (window.location as unknown as Record<symbol, object>)[impl];
 Object.assign(navigation, {
-  _locationObjectNavigate(url: { path: string[] }) {
+  _locationObjectNavigate(url: { path: string[]; query: string | null }) {
     const who = current();
+    const to = `/${url.path.join("/")}${url.query ? `?${url.query}` : ""}`;
     // Nobody looks at a tab in the background, so it asks nothing.
     if (who !== SERVER && who !== front) {
-      who.path = `/${url.path.join("/")}`;
+      who.path = to;
       who.show(who.path);
       return;
     }
     const question = new Event("beforeunload", { cancelable: true });
-    if (window.dispatchEvent(question)) leaving = `/${url.path.join("/")}`;
+    if (window.dispatchEvent(question)) leaving = to;
     else objected = true;
   },
 });
@@ -264,6 +266,13 @@ export function asked() {
 
 const rooms = new Map<string, Room>();
 const sockets = new Set<Socket>();
+// A connection reconnects after a promise, when it is lost whose code runs. It
+// keeps its id, so it stays with the tab that first opened it.
+const owners = new Map<string, Tab>();
+/** The lobbies that the phone has called, in order. */
+export const calls: string[] = [];
+const roomOf = (url: string) =>
+  decodeURIComponent(new URL(url).pathname.split("/").pop() as string);
 let up = true;
 /** The network goes as my phone next asks to join, and takes the join along. */
 let failing = false;
@@ -303,10 +312,15 @@ class Socket extends EventTarget {
   lost = false;
   private wire: Wire;
   private readonly lag = slow;
-  readonly tab = running === SERVER ? front : (running ?? front);
+  readonly tab: Tab;
 
   constructor(url: string) {
     super();
+    const id = new URL(url).searchParams.get("_pk") as string;
+    const who = current();
+    this.tab = owners.get(id) ?? (who === SERVER ? front : who);
+    owners.set(id, this.tab);
+    calls.push(roomOf(url));
     slow = LAG;
     // A secure page may open no other socket, and a server without TLS, as
     // in development, answers no secure one.
@@ -334,8 +348,7 @@ class Socket extends EventTarget {
         happen(this.tab, () => this.dispatchEvent(new Event("error")));
         return;
       }
-      const code = new URL(url).pathname.split("/").pop() as string;
-      this.server = room(decodeURIComponent(code));
+      this.server = room(roomOf(url));
       this.server.wires.set(this.wire.id, this.wire);
       const { server, wire } = this;
       void as(SERVER, () => server.onConnect(wire, {}));
@@ -400,6 +413,7 @@ class Socket extends EventTarget {
 const PAGES: Record<string, ComponentType> = {
   "/en/": HomePage,
   "/en/identify": IdentifyPage,
+  "/en/join": JoinPage,
   "/en/lobby": LobbyPage,
   "/en/game": GamePage,
 };
@@ -685,12 +699,13 @@ export async function pick(id: string, wait = 50) {
   await tap(radio, wait);
 }
 
-/** Types into a field on the screen. */
+/** Types into a field on the screen, which cuts off what is too long for it. */
 export async function type(selector: string, value: string, wait = 50) {
-  const [field] = shown(selector);
+  const [field] = shown(selector) as HTMLInputElement[];
   if (!field) throw new Error(`No field ${selector} on ${location.pathname}`);
+  const kept = field.maxLength < 0 ? value : value.slice(0, field.maxLength);
   await act(async () => {
-    fireEvent.change(field, { target: { value } });
+    fireEvent.change(field, { target: { value: kept } });
   });
   if (wait) await pass(wait);
 }
@@ -718,14 +733,19 @@ export async function atOnce(run: () => Promise<void>) {
 }
 
 /** What another player's phone sends. */
-export async function tell(code: string, id: string, message: Message) {
+export async function tell(
+  code: string,
+  id: string,
+  message: Message,
+  wait = 4 * LAG,
+) {
   const server = room(code);
   const wire = { id: `${code}-${id}`, send() {} };
   if (!server.wires.has(wire.id)) server.wires.set(wire.id, wire);
   await act(async () => {
     await as(SERVER, () => server.onMessage(wire, JSON.stringify(message)));
   });
-  if (!hurry) await pass(4 * LAG);
+  if (wait && !hurry) await pass(wait);
 }
 
 /** Another player's phone goes offline. */
@@ -811,7 +831,7 @@ export async function withPhone(
   });
   rooms.clear();
   sockets.clear();
-  received.length = 0;
+  received.length = calls.length = 0;
   up = true;
   failing = dropping = secure = false;
   slow = LAG;

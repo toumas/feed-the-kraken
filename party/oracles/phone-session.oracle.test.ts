@@ -579,7 +579,8 @@ const journeys: Record<string, Step[]> = {
   "kicked then moved": ["drop -", "kick AAAAAA", "scan BBBBBB"],
   moved: ["scan BBBBBB", "reopen -"],
   "moved mid-voyage": ["start AAAAAA", "scan BBBBBB"],
-  "kicked behind": ["scan BBBBBB", "kick AAAAAA", "drop -", "back -"],
+  // The host removes me just before I give up that seat for another.
+  "kicked behind": ["lost BBBBBB", "kick AAAAAA", "back -"],
   "join lost": ["lost BBBBBB", "back -"],
   "turned away": ["kick AAAAAA", "start AAAAAA", "scan AAAAAA"],
   "someone else": ["other AAAAAA", "drop -", "other AAAAAA", "back -"],
@@ -607,12 +608,17 @@ function walk(history: readonly Step[]) {
   let online = true;
   const looks: Look[] = [];
   const reached = new Set<string>();
+  // Whoever joins a lobby gives up the other: the one-lobby oracle's law.
+  const sit = (at: Code) => {
+    seats.clear();
+    seats.add(at);
+  };
   // A phone whose join was lost asks again, by itself, once it is connected.
   const ask = () => {
     if (!lobby || seats.has(lobby) || kicked.has(lobby)) return;
     reached.add("join lost");
     if (playing.has(lobby)) lobby = null;
-    else seats.add(lobby);
+    else sit(lobby);
   };
   // A connected phone learns at once that its seat is gone.
   const learn = (how: string) => {
@@ -646,7 +652,7 @@ function walk(history: readonly Step[]) {
       reached.add(!seats.has(from) ? "kicked then moved" : "moved");
       if (playing.has(from)) reached.add("moved mid-voyage");
     }
-    seats.add(at);
+    sit(at);
     kicked.delete(at);
     lobby = at;
   };

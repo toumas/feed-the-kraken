@@ -53,16 +53,21 @@ export const latestVisit = (): Visit | null => {
   return code ? { code, id: localStorage.getItem(VISIT) ?? "" } : null;
 };
 // What the player asked for on the profile page and has yet to get. It is
-// kept too, so that it outlives a lost message and a reload.
-const requestOf = ({ id }: Visit) => `kraken_request_${id}`;
-const request = (visit: Visit) =>
-  localStorage.getItem(requestOf(visit)) as Request | null;
+// kept too, so that it outlives a lost message and a reload. Only their last
+// word counts: a tab that slept through a later visit has nothing to ask.
+const REQUEST = "kraken_request";
+const isLatest = ({ id }: Visit) => localStorage.getItem(VISIT) === id;
+export const request = (visit: Visit) =>
+  isLatest(visit) ? (localStorage.getItem(REQUEST) as Request | null) : null;
+const fulfil = (visit: Visit) => {
+  if (isLatest(visit)) localStorage.removeItem(REQUEST);
+};
 
 export function startVisit(code: string, asked: Request): Visit {
   const visit = { code, id: crypto.randomUUID() };
   localStorage.setItem(CODE, code);
   localStorage.setItem(VISIT, visit.id);
-  localStorage.setItem(requestOf(visit), asked);
+  localStorage.setItem(REQUEST, asked);
   return visit;
 }
 
@@ -72,7 +77,7 @@ export function startVisit(code: string, asked: Request): Visit {
  * behind the times: the player can have joined again since.
  */
 export function endVisit(visit: Visit, byPlayer: boolean) {
-  localStorage.removeItem(requestOf(visit));
+  fulfil(visit);
   const latest = latestVisit();
   if (byPlayer ? latest?.code === visit.code : latest?.id === visit.id)
     localStorage.removeItem(CODE);
@@ -117,7 +122,7 @@ export function ask(
 export function settle(seat: Player, me: Me, isPlaying: boolean, visit: Visit) {
   const isMine =
     seat.name === me.playerName && seat.photoUrl === me.playerPhoto;
-  if (isPlaying || isMine) localStorage.removeItem(requestOf(visit));
+  if (isPlaying || isMine) fulfil(visit);
 }
 
 /**

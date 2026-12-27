@@ -1,9 +1,9 @@
 /**
  * This oracle owns what a phone with several tabs open keeps of its player's
- * lobbies: the seat they have in each, and the lobby it brings them back to.
+ * lobby: the seat they have, and the lobby it brings them back to.
  *
  * ```ts
- * scan("AAAAAA"); scan("BBBBBB"); host("AAAAAA").removes(me); reopen() // → back in BBBBBB
+ * scan("AAAAAA"); sleep(); host("AAAAAA").removes(me); scan("BBBBBB"); firstTab.wakes(); reopen() // → back in BBBBBB
  * scan("AAAAAA"); scan("AAAAAA"); press("Abandon Ship"); otherTab.wakes() // → no seat in AAAAAA
  * ```
  *
@@ -17,7 +17,9 @@
  * cancel or lose their seat there, whatever happens to an older lobby in
  * another tab. For every Leave, the seat stays gone until the player joins
  * that lobby again, even if another tab still had the lobby open. Decisions
- * by Tuomas Ukkola (GitHub toumas), 2026-12-27.
+ * by Tuomas Ukkola (GitHub toumas), 2026-12-27. That a join gives up the
+ * seat in the other lobby is the one-lobby oracle's law; the tab that showed
+ * it goes home.
  *
  * The model knows the player's seats and the lobby they joined last, and
  * which tab shows which lobby. The driver runs the app in real tabs on one
@@ -29,9 +31,7 @@
  * act the driver reads both tables, and at the end it wakes every tab and
  * opens the app in a new one.
  *
- * Limits: two lobbies, and up to nine acts. The phone brings its player back
- * to one lobby, the last they joined: a lobby they are in as well stays open
- * in its own tab only. Nobody joins a voyage.
+ * Limits: two lobbies, and up to nine acts. Nobody joins a voyage.
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -112,15 +112,16 @@ const sleep = (tab: number, connected = false): Act => ({
 });
 const wake = (tab: number): Act => ({ k: "wake", tab });
 const cases: Record<string, History> = {
-  "removed from the old": [scan(0), scan(1), { k: "remove", lobby: 0 }],
-  "left the old": [scan(0), scan(1), leave(0)],
-  "left the old at sea": [scan(0), scan(1), { k: "sail", lobby: 0 }, leave(0)],
+  moved: [scan(0), scan(1)],
+  "moved from the sea": [scan(0), { k: "sail", lobby: 0 }, scan(1)],
+  "moved while another slept": [scan(0), sleep(0), scan(1), wake(0)],
+  "moved while another gathered": [scan(0), sleep(0, true), scan(1), wake(0)],
   "left the new": [scan(0), scan(1), leave(1)],
   "removed asleep": [
     scan(0),
     sleep(0),
-    scan(1),
     { k: "remove", lobby: 0 },
+    scan(1),
     wake(0),
   ],
   "left while another slept": [scan(0), scan(0), sleep(0), leave(1), wake(0)],
@@ -144,7 +145,7 @@ const cases: Record<string, History> = {
   "join lost in the same": [scan(0), scan(0, "is lost")],
   cancelled: [scan(0), scan(1, "is cancelled")],
   "cancelled in one of two tabs": [scan(0, "is cancelled in one of two tabs")],
-  "left both": [scan(0), scan(1), leave(1), leave(0)],
+  "left the old after a cancel": [scan(0), scan(1, "is cancelled"), leave(0)],
   "leave lost, joined again late": [
     scan(0),
     leave(0, "lost, joins again late"),
@@ -189,16 +190,22 @@ function walk(acts: History): Walk {
   const sleepers = (note: string) => {
     for (const { slept } of tabs) slept?.add(note);
   };
-  const sit = (at: number) => {
-    if (!seated[at]) comings[at]++;
-    seated[at] = true;
-    last = at;
-  };
   const lose = (at: number) => {
     seated[at] = false;
     if (last === at) last = null;
     for (const t of tabs)
       if (t.shows === at && !(t.slept && t.deaf)) t.shows = null;
+  };
+  const sit = (at: number) => {
+    // Whoever joins a lobby gives up the other.
+    if (seated[1 - at]) {
+      reached.add(atSea[1 - at] ? "moved from the sea" : "moved");
+      sleepers(`moved ${1 - at}`);
+      lose(1 - at);
+    }
+    if (!seated[at]) comings[at]++;
+    seated[at] = true;
+    last = at;
   };
   const rouse = (t: (typeof tabs)[number]) => {
     if (t.shows !== null && !seated[t.shows]) t.shows = null;
@@ -234,7 +241,6 @@ function walk(acts: History): Walk {
     } else if (a.k === "remove") {
       const at = a.lobby;
       if (atSea[at] || !seated[at]) continue;
-      if (last !== null && last !== at) reached.add("removed from the old");
       sleepers(`removed ${at}`);
       lose(at);
     } else if (a.k === "sail") {
@@ -250,6 +256,12 @@ function walk(acts: History): Walk {
         for (const at of [0, 1]) {
           if (!t.slept?.has(`${at}`)) continue;
           const was = (what: string) => t.slept?.has(`${what} ${at}`);
+          if (was("moved") && last === 1 - at)
+            reached.add(
+              t.slept?.has("true")
+                ? "moved while another gathered"
+                : "moved while another slept",
+            );
           if (was("removed") && last === 1 - at) reached.add("removed asleep");
           if (was("left"))
             reached.add(
@@ -265,26 +277,24 @@ function walk(acts: History): Walk {
         }
         rouse(t);
       } else if (a.k === "reload") {
-        if (t.shows !== null && last !== null && t.shows !== last)
-          reached.add("old reloaded");
+        if (t.shows === null && last !== null) reached.add("old reloaded");
         t.shows = last;
       } else {
         const at = t.shows;
         if (at === null) continue;
         const isAgain = a.how !== "at once" && a.how !== "lost";
         if (isAgain && atSea[at]) continue;
-        const isOld = last !== null && last !== at;
-        if (a.how === "at once") {
-          if (isOld)
-            reached.add(atSea[at] ? "left the old at sea" : "left the old");
-          else if (seated[1 - at]) reached.add("left the new");
-        }
+        if (
+          a.how === "at once" &&
+          steps.some((s) => s.k === "scan" && s.lobby !== at)
+        )
+          reached.add("left the new");
         if (
           a.how === "lost" &&
           tabs.some((o) => o !== t && !o.slept && o.shows === at)
         )
           reached.add("leave lost");
-        if (last === null) reached.add("left both");
+        if (last === null) reached.add("left the old after a cancel");
         // The network goes, for the sleeping tabs too.
         if (a.how !== "at once") for (const o of tabs) o.deaf = true;
         sleepers(`left ${at}`);
@@ -415,14 +425,13 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
 // --- Laws -------------------------------------------------------------------
 
 const decision = "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: ";
-const limits =
-  "Two lobbies, and up to nine acts. The phone brings its player back to the lobby they joined last. Nobody joins a voyage.";
+const limits = "Two lobbies, and up to nine acts. Nobody joins a voyage.";
 for (const [id, statement, owed, calibrations] of [
   [
     "remembered",
     "For every lobby a player joins, the phone remembers it until they leave it, cancel or lose their seat there, whatever happens to an older lobby in another tab.",
     (w: Walk) => [["home", [w.home]]],
-    calibration("remembered", "removed from the old", "home", {
+    calibration("remembered", "removed asleep", "home", {
       page: "/en/",
       lobby: null,
     }),

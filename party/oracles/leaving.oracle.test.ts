@@ -97,6 +97,10 @@ const cases: Record<string, History> = {
     ...plain,
     after: ["reopen offline", "join again"],
   },
+  "in it again, then in another": {
+    ...plain,
+    after: ["join again", "join other"],
+  },
   "in it again and offline": {
     ...plain,
     after: ["join again", "offline", "back"],
@@ -141,12 +145,20 @@ function walk(h: History) {
     if (dies === 0 && i === 0) {
       if (act === "reopen") reached.add("lost, then reopened");
       if (act === "join other") reached.add("lost, then in another");
-      if (act === "join again" && !isClosed)
+      if (act === "join again" && !isClosed) {
         reached.add("lost, then in it again");
+        if (after[1] === "join other")
+          reached.add("in it again, then in another");
+      }
     }
-    if (act === "join other") other = true;
+    // Whoever joins a lobby gives up the other: the one-lobby oracle's law.
+    if (act === "join other") {
+      other = true;
+      here = false;
+    }
     if (act === "join again" && !isClosed) {
       here = true;
+      other = false;
       if (after[i + 1] === "offline" && after[i + 2] === "back")
         reached.add("in it again and offline");
     }
@@ -232,6 +244,12 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
     // Leaving never seats the player anew, for the others to see.
     observe("seated anew", comings() - joins);
     observe("connections", phone.connections());
+    phone.calls.length = 0;
+    await phone.load("/en/");
+    observe(
+      "calls",
+      phone.calls.map((code) => (code === here ? "here" : "other")),
+    );
   });
 }
 
@@ -271,6 +289,8 @@ oracleProperty<History, Look[]>({
       ["seated anew", [0]],
       // Once it is done, the phone is connected to its own lobby only.
       ["connections", [here || other ? 1 : 0]],
+      // Nor does it call another when the page is loaded again.
+      ["calls", [here ? ["here"] : other ? ["other"] : []]],
     ];
     const verdicts = owed.map(([what, values]) =>
       check(LAW, trace, what, values),

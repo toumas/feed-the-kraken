@@ -11,13 +11,14 @@ export const server = () => ({
       : undefined,
 });
 
-// The lobbies the player has left and may still have a seat in. The phone
-// keeps them, so that a reload does not forget to give the seat back.
-const LEAVING = "kraken_leaving";
-const lobbies = (): string[] =>
-  JSON.parse(localStorage.getItem(LEAVING) ?? "[]");
-const keep = (codes: string[]) =>
-  localStorage.setItem(LEAVING, JSON.stringify(codes));
+// The lobbies where the player may have a seat, and whether they have left it.
+// The phone keeps them, so that a reload does not forget to give a seat back.
+const SEATS = "kraken_seats";
+const read = (): Record<string, boolean> =>
+  JSON.parse(localStorage.getItem(SEATS) ?? "{}");
+/** Without a word on whether they left, they have no seat there. */
+const mark = (code: string, hasLeft?: boolean) =>
+  localStorage.setItem(SEATS, JSON.stringify({ ...read(), [code]: hasLeft }));
 
 interface Me {
   playerId: string;
@@ -32,15 +33,6 @@ interface Me {
  * died.
  */
 export function createLeaving(whoAmI: () => Me) {
-  const sockets = new Map<string, PartySocket>();
-  const hangUp = (code: string) => sockets.get(code)?.close();
-
-  /** The player is back in this lobby, or has no seat there any more. */
-  const stop = (code: string) => {
-    hangUp(code);
-    keep(lobbies().filter((c) => c !== code));
-  };
-
   /**
    * Gives the seat back on a connection of its own, which tries until it gets
    * through. A new connection holds no seat, and only a seat's own can leave
@@ -49,7 +41,6 @@ export function createLeaving(whoAmI: () => Me) {
    */
   const giveBack = (code: string) => {
     const socket = new PartySocket({ ...server(), room: code });
-    sockets.set(code, socket);
     let hasAsked: boolean;
     socket.onopen = () => {
       hasAsked = false;
@@ -59,9 +50,11 @@ export function createLeaving(whoAmI: () => Me) {
       if (!snapshot) return;
       const { players } = snapshot.context as { players: { id: string }[] };
       const me = whoAmI();
-      if (!lobbies().includes(code)) hangUp(code);
-      else if (!players.some((p) => p.id === me.playerId)) stop(code);
-      else if (!hasAsked) {
+      if (!read()[code]) socket.close();
+      else if (!players.some((p) => p.id === me.playerId)) {
+        socket.close();
+        mark(code);
+      } else if (!hasAsked) {
         hasAsked = true;
         const say = (message: object) => socket.send(JSON.stringify(message));
         say({ type: "JOIN_LOBBY", ...me, seatedOnly: true });
@@ -70,15 +63,25 @@ export function createLeaving(whoAmI: () => Me) {
     };
   };
 
+  /** The player leaves this lobby. */
+  const start = (code: string) => {
+    mark(code, true);
+    giveBack(code);
+  };
+
   return {
-    stop,
-    start(code: string) {
-      keep([...lobbies(), code]);
-      giveBack(code);
+    start,
+    /** The player goes to this lobby. */
+    go: (code: string) => mark(code, false),
+    /** They have a seat there, and give up any other. */
+    arrive(code: string) {
+      for (const [other, hasLeft] of Object.entries(read()))
+        if (other !== code && !hasLeft) start(other);
     },
     /** Goes on with what an earlier page began. */
     resume() {
-      for (const code of lobbies()) giveBack(code);
+      for (const [code, hasLeft] of Object.entries(read()))
+        if (hasLeft) giveBack(code);
     },
   };
 }
