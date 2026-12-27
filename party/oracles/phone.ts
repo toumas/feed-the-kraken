@@ -1,5 +1,11 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { type ComponentType, createElement, useState } from "react";
+import {
+  type ComponentType,
+  type Context,
+  createElement,
+  useContext,
+  useState,
+} from "react";
 import { renderToString } from "react-dom/server";
 import { vi } from "vitest";
 import GamePage from "../../app/[lng]/game/page";
@@ -54,29 +60,140 @@ vi.mock("partyserver", () => ({
   routePartykitRequest: async () => null,
 }));
 
-// The router changes the address and draws that page.
-const router = vi.hoisted(() => ({
-  show: (_: string): void => {},
-  go: {} as Record<"push" | "replace" | "prefetch" | "back", unknown>,
+/**
+ * One browser tab: the app with a page, a router and sockets of its own. The
+ * tabs share the browser's storage and nothing else.
+ */
+interface Tab {
+  /** Its address, while it is in the background. */
+  path: string;
+  show(path: string): void;
+  go: Record<"push" | "replace" | "prefetch" | "back", unknown>;
+  game?: Game;
+  container?: HTMLElement;
+  unmount(): void;
+  /** What it does before it is closed or goes elsewhere. */
+  guards: Set<EventListener>;
+  /** While it sleeps, what happens to it waits here. */
+  held: (() => void)[] | null;
+  /** The pages it has shown. Closing one ends its timers and sockets. */
+  pages: number;
+}
+// Each app knows its tab by this context.
+const shared = vi.hoisted(() => ({
+  tab: null as unknown as Context<unknown>,
+  path: (_: unknown): URL => new URL(location.href),
 }));
-vi.mock("next/navigation", () => {
-  const go = (how: "pushState" | "replaceState") => (path: string) => {
-    window.history[how]({}, "", path);
-    router.show(path);
-  };
-  router.go = {
-    push: go("pushState"),
-    replace: go("replaceState"),
-    prefetch() {},
-    back() {},
-  };
+vi.mock("next/navigation", async () => {
+  const { createContext, useContext } = await import("react");
+  shared.tab = createContext<unknown>(null);
+  const useUrl = () => shared.path(useContext(shared.tab));
   return {
-    useRouter: () => router.go,
-    useParams: () => ({ lng: location.pathname.split("/")[1] || "en" }),
-    usePathname: () => location.pathname,
-    useSearchParams: () => new URLSearchParams(location.search),
+    useRouter: () => (useContext(shared.tab) as Tab).go,
+    useParams: () => ({ lng: useUrl().pathname.split("/")[1] || "en" }),
+    usePathname: () => useUrl().pathname,
+    useSearchParams: () => new URLSearchParams(useUrl().search),
   };
 });
+
+function newTab(path: string): Tab {
+  // The router changes the address and draws that page.
+  const go = (how: "pushState" | "replaceState") => (to: string) => {
+    if (tab === front) window.history[how]({}, "", to);
+    else tab.path = to;
+    tab.show(to);
+  };
+  const tab: Tab = {
+    path,
+    show() {},
+    go: {
+      push: go("pushState"),
+      replace: go("replaceState"),
+      prefetch() {},
+      back() {},
+    },
+    unmount() {},
+    guards: new Set(),
+    held: null,
+    pages: 0,
+  };
+  return tab;
+}
+/** The tab on the screen, and all that are open. */
+let front = newTab("/");
+let tabs = [front];
+shared.path = (tab) =>
+  new URL(
+    tab === front || !tab ? location.href : (tab as Tab).path,
+    location.href,
+  );
+
+// Whose code runs now: a tab's or the server's. Timers go on as whoever set
+// them, since both sides live in one process here.
+const SERVER = "server";
+let running: Tab | typeof SERVER | null = null;
+const current = () => (running === null ? front : running);
+function as<T>(who: Tab | typeof SERVER, run: () => T): T {
+  const was = running;
+  const here = location.href;
+  const isBehind = who !== SERVER && who !== front;
+  running = who;
+  if (isBehind) window.history.replaceState({}, "", who.path);
+  try {
+    return run();
+  } finally {
+    running = was;
+    if (isBehind) {
+      who.path = location.pathname + location.search;
+      window.history.replaceState({}, "", here);
+    }
+  }
+}
+/** Something happens to a tab, or will once it wakes. */
+function happen(tab: Tab, run: () => void) {
+  if (tab.held) tab.held.push(run);
+  else as(tab, run);
+}
+/** The timers of the test itself, which no tab's sleep holds up. */
+let later = setTimeout;
+
+function setUpTime() {
+  const real = { setTimeout };
+  later = real.setTimeout;
+  const wrapped = ((
+    run: (...a: unknown[]) => void,
+    ms?: number,
+    ...a: unknown[]
+  ) => {
+    const who = current();
+    if (who === SERVER)
+      return real.setTimeout(() => as(who, () => run(...a)), ms);
+    const page = who.pages;
+    return real.setTimeout(() => {
+      if (who.pages === page) happen(who, () => run(...a));
+    }, ms);
+  }) as typeof setTimeout;
+  // The marks by which the fake clock knows what to put back.
+  globalThis.setTimeout = Object.assign(wrapped, real.setTimeout);
+  // A run that was cut off ends late, when the clock is no longer its own.
+  return () => {
+    if (globalThis.setTimeout === wrapped)
+      globalThis.setTimeout = real.setTimeout;
+  };
+}
+// "Leave site?" is asked by the tab on the screen alone.
+const listen = window.addEventListener.bind(window);
+const unlisten = window.removeEventListener.bind(window);
+type Listen = typeof window.addEventListener;
+window.addEventListener = ((type: string, f: EventListener, o?: boolean) => {
+  const who = current();
+  if (type === "beforeunload" && who !== SERVER) who.guards.add(f);
+  listen(type, f, o);
+}) as Listen;
+window.removeEventListener = ((type: string, f: EventListener, o?: boolean) => {
+  for (const tab of tabs) if (type === "beforeunload") tab.guards.delete(f);
+  unlisten(type, f, o);
+}) as Listen;
 
 // The server's types come from Cloudflare, which this project's page types
 // do not know, so it is loaded by name and typed by what a phone needs.
@@ -92,6 +209,13 @@ const [impl] = Object.getOwnPropertySymbols(window.location);
 const navigation = (window.location as unknown as Record<symbol, object>)[impl];
 Object.assign(navigation, {
   _locationObjectNavigate(url: { path: string[] }) {
+    const who = current();
+    // Nobody looks at a tab in the background, so it asks nothing.
+    if (who !== SERVER && who !== front) {
+      who.path = `/${url.path.join("/")}`;
+      who.show(who.path);
+      return;
+    }
     const question = new Event("beforeunload", { cancelable: true });
     if (window.dispatchEvent(question)) leaving = `/${url.path.join("/")}`;
     else objected = true;
@@ -142,7 +266,7 @@ function room(code: string): Room {
   made.name = code;
   rooms.set(code, made);
   // It is ready within the same tick, before any message crosses the network.
-  void made.onStart();
+  void as(SERVER, () => made.onStart());
   return made;
 }
 
@@ -158,6 +282,7 @@ class Socket extends EventTarget {
   lost = false;
   private wire: Wire;
   private readonly lag = slow;
+  readonly tab = running === SERVER ? front : (running ?? front);
 
   constructor(url: string) {
     super();
@@ -169,30 +294,32 @@ class Socket extends EventTarget {
     this.wire = {
       id: `mine-${++wires}`,
       send: (data) => {
-        setTimeout(() => {
-          const arrive = () => {
-            if (this.readyState === Socket.OPEN)
-              this.dispatchEvent(new MessageEvent("message", { data }));
-          };
-          if (frozen) frozen.push(arrive);
+        later(() => {
+          const arrive = () =>
+            happen(this.tab, () => {
+              if (this.readyState === Socket.OPEN)
+                this.dispatchEvent(new MessageEvent("message", { data }));
+            });
+          if (frozen && this.tab === front) frozen.push(arrive);
           else arrive();
         }, LAG);
       },
     };
-    setTimeout(() => {
+    later(() => {
       if (this.readyState !== Socket.CONNECTING) return;
       if (!up || blocked) {
         this.readyState = Socket.CLOSED;
         sockets.delete(this);
-        this.dispatchEvent(new Event("error"));
+        happen(this.tab, () => this.dispatchEvent(new Event("error")));
         return;
       }
       const code = new URL(url).pathname.split("/").pop() as string;
       this.server = room(decodeURIComponent(code));
       this.server.wires.set(this.wire.id, this.wire);
-      void this.server.onConnect(this.wire, {});
+      const { server, wire } = this;
+      void as(SERVER, () => server.onConnect(wire, {}));
       this.readyState = Socket.OPEN;
-      this.dispatchEvent(new Event("open"));
+      happen(this.tab, () => this.dispatchEvent(new Event("open")));
     }, 2 * LAG);
   }
 
@@ -216,7 +343,7 @@ class Socket extends EventTarget {
   send(text: string) {
     if (failing && JSON.parse(text).type === "JOIN_LOBBY") {
       failing = up = false;
-      setTimeout(() => this.close(1006));
+      later(() => this.close(1006));
       return;
     }
     if (dropping) {
@@ -224,10 +351,10 @@ class Socket extends EventTarget {
       return;
     }
     const { server, wire } = this;
-    setTimeout(() => {
+    later(() => {
       if (this.lost || !server?.wires.has(wire.id)) return;
       received.push(JSON.parse(text));
-      void server.onMessage(wire, text);
+      void as(SERVER, () => server.onMessage(wire, text));
     }, this.lag);
   }
 
@@ -237,11 +364,13 @@ class Socket extends EventTarget {
     sockets.delete(this);
     const { server, wire } = this;
     if (server)
-      setTimeout(() => {
+      later(() => {
         server.wires.delete(wire.id);
-        void server.onClose(wire);
+        void as(SERVER, () => server.onClose(wire));
       }, this.lag + 1);
-    this.dispatchEvent(new CloseEvent("close", { code }));
+    happen(this.tab, () =>
+      this.dispatchEvent(new CloseEvent("close", { code })),
+    );
   }
 }
 
@@ -254,11 +383,11 @@ const PAGES: Record<string, ComponentType> = {
   "/en/game": GamePage,
 };
 
-let game: Game;
 function Page() {
-  game = useGame();
-  const [path, show] = useState(location.pathname);
-  router.show = (next) => show(new URL(next, location.href).pathname);
+  const tab = useContext(shared.tab) as Tab;
+  tab.game = useGame();
+  const [path, show] = useState(shared.path(tab).pathname);
+  tab.show = (next) => show(new URL(next, location.href).pathname);
   return createElement(PAGES[path.replace(/^\/fi/, "/en")]);
 }
 
@@ -268,7 +397,7 @@ function Page() {
  */
 export async function pass(ms: number) {
   let passing = true;
-  setTimeout(() => {
+  later(() => {
     passing = false;
   }, ms);
   while (passing)
@@ -278,10 +407,13 @@ export async function pass(ms: number) {
   if (leaving) await load(leaving);
 }
 
-/** Closes the page, and its sockets with it. */
+/** Closes the page on the screen, and its sockets with it. */
 export async function shut() {
-  cleanup();
-  for (const socket of sockets) socket.close(1006);
+  front.unmount();
+  front.unmount = () => {};
+  front.container?.remove();
+  for (const socket of sockets) if (socket.tab === front) socket.close(1006);
+  front.pages++;
   frozen = null;
   leaving = null;
   await pass(50);
@@ -293,7 +425,11 @@ export async function load(path: string) {
   window.history.pushState({}, "", path);
   // The server draws the page first, knowing nothing of this phone, and the
   // phone takes over what it drew.
-  const page = createElement(GameProvider, null, createElement(Page));
+  const page = createElement(
+    shared.tab.Provider,
+    { value: front },
+    createElement(GameProvider, null, createElement(Page)),
+  );
   const container = document.createElement("div");
   const browser = window;
   vi.stubGlobal("window", undefined);
@@ -303,14 +439,54 @@ export async function load(path: string) {
     vi.stubGlobal("window", browser);
   }
   document.body.append(container);
+  front.container = container;
   await act(async () => {
-    render(page, {
+    front.unmount = render(page, {
       container,
       hydrate: true,
       onRecoverableError: (error) => console.error(String(error)),
-    });
+    }).unmount;
   });
   await pass(200);
+}
+
+/** Brings a tab to the screen; the one there goes to the background. */
+export function look(tab: Tab) {
+  if (tab === front) return;
+  front.path = location.pathname + location.search;
+  front.container?.remove();
+  for (const guard of front.guards) unlisten("beforeunload", guard);
+  front = tab;
+  window.history.replaceState({}, "", tab.path);
+  if (tab.container) document.body.append(tab.container);
+  for (const guard of tab.guards) listen("beforeunload", guard);
+}
+
+/** Opens an empty tab, as a scanned code does. */
+export function open() {
+  const tab = newTab("/en/");
+  tabs.push(tab);
+  look(tab);
+  return tab;
+}
+
+/**
+ * The browser puts a tab in the background to sleep. It notices nothing until
+ * it wakes. Its connection goes too, or stays and gathers messages.
+ */
+export async function sleep(tab: Tab, keepsConnection: boolean) {
+  tab.held = [];
+  if (!keepsConnection)
+    for (const socket of sockets) if (socket.tab === tab) socket.close(1006);
+  await pass(50);
+}
+export async function wake(tab: Tab) {
+  const { held } = tab;
+  tab.held = null;
+  await act(async () => {
+    for (const run of held ?? []) as(tab, run);
+  });
+  await pass(50);
 }
 
 /**
@@ -401,16 +577,16 @@ export async function thaw() {
 export async function goTo(path: string) {
   await act(async () => {
     window.history.pushState({}, "", path);
-    router.show(path);
+    front.show(path);
   });
   await pass(50);
 }
 
 /** What useGame() offers the page now. */
-export const mine = () => game;
+export const mine = () => front.game as Game;
 
 export async function use(tap: (game: Game) => void) {
-  await act(async () => tap(game));
+  await act(async () => tap(mine()));
   await pass(50);
 }
 
@@ -495,7 +671,7 @@ export const everything = (): Record<string, string> => ({
   page: window.location.pathname,
   screen: document.body.innerHTML,
   storage: JSON.stringify(Object.entries(localStorage).sort()),
-  state: JSON.stringify(game),
+  state: JSON.stringify(front.game),
 });
 
 /** The messages of my phone that reached a server since the last call. */
@@ -518,7 +694,7 @@ export async function tell(code: string, id: string, message: Message) {
   const wire = { id: `${code}-${id}`, send() {} };
   if (!server.wires.has(wire.id)) server.wires.set(wire.id, wire);
   await act(async () => {
-    await server.onMessage(wire, JSON.stringify(message));
+    await as(SERVER, () => server.onMessage(wire, JSON.stringify(message)));
   });
   if (!hurry) await pass(4 * LAG);
 }
@@ -528,7 +704,7 @@ export async function lose(code: string, id: string) {
   const server = room(code);
   const wire = server.wires.get(`${code}-${id}`) as Wire;
   server.wires.delete(wire.id);
-  await act(async () => server.onClose(wire));
+  await act(async () => as(SERVER, () => server.onClose(wire)));
   await pass(4 * LAG);
 }
 
@@ -592,7 +768,13 @@ export async function withPhone(
   run: () => Promise<void>,
 ) {
   vi.useFakeTimers({ now: 1_800_000_000_000 });
+  const restoreTime = setUpTime();
   vi.stubGlobal("WebSocket", Socket);
+  // A tap that throws leaves the page standing; the browser only reports it.
+  const report = ({ message }: ErrorEvent) => observe("error", message);
+  window.addEventListener("error", report);
+  front = newTab("/");
+  tabs = [front];
   vi.spyOn(Math, "random").mockImplementation(seeded(7));
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation((...what) => {
@@ -627,10 +809,17 @@ export async function withPhone(
   } catch (error) {
     observe("error", String(error));
   } finally {
-    await shut();
+    for (const tab of tabs) {
+      tab.held = null;
+      look(tab);
+      await shut();
+    }
+    cleanup();
+    window.removeEventListener("error", report);
     localStorage.clear();
-    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    restoreTime();
+    vi.useRealTimers();
   }
 }

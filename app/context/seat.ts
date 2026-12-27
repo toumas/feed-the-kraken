@@ -37,14 +37,46 @@ export function readSeat(
   if (taken) return "left";
 }
 
-// What the player asked for on the profile page and has yet to get. It is kept
-// with the lobby's code, so that it outlives a lost message and a reload.
-const REQUEST = "kraken_request";
 export type Request = "CREATE_LOBBY" | "JOIN_LOBBY";
-const request = () => localStorage.getItem(REQUEST) as Request | null;
-export const remember = (asked: Request) =>
-  localStorage.setItem(REQUEST, asked);
-export const forget = () => localStorage.removeItem(REQUEST);
+/** A lobby the player went to, and which time that was. */
+export interface Visit {
+  code: string;
+  id: string;
+}
+// The browser keeps the player's latest visit, for a page that is opened
+// later. Its tabs share that, and a tab may learn late what became of its own
+// visit, so each touches only what is about its own.
+const CODE = "kraken_lobby_code";
+const VISIT = "kraken_visit";
+export const latestVisit = (): Visit | null => {
+  const code = localStorage.getItem(CODE);
+  return code ? { code, id: localStorage.getItem(VISIT) ?? "" } : null;
+};
+// What the player asked for on the profile page and has yet to get. It is
+// kept too, so that it outlives a lost message and a reload.
+const requestOf = ({ id }: Visit) => `kraken_request_${id}`;
+const request = (visit: Visit) =>
+  localStorage.getItem(requestOf(visit)) as Request | null;
+
+export function startVisit(code: string, asked: Request): Visit {
+  const visit = { code, id: crypto.randomUUID() };
+  localStorage.setItem(CODE, code);
+  localStorage.setItem(VISIT, visit.id);
+  localStorage.setItem(requestOf(visit), asked);
+  return visit;
+}
+
+/**
+ * The visit is over. A player who leaves gives up their seat, so a later visit
+ * to that lobby is over with it. A tab that hears of it from the table may be
+ * behind the times: the player can have joined again since.
+ */
+export function endVisit(visit: Visit, byPlayer: boolean) {
+  localStorage.removeItem(requestOf(visit));
+  const latest = latestVisit();
+  if (byPlayer ? latest?.code === visit.code : latest?.id === visit.id)
+    localStorage.removeItem(CODE);
+}
 
 interface Me {
   playerId: string;
@@ -62,8 +94,9 @@ export function ask(
   socket: PartySocket,
   me: Me,
   proof: { secret: string; returning: boolean },
+  visit: Visit,
 ) {
-  const asked = request();
+  const asked = request(visit);
   const say = (message: object) => socket.send(JSON.stringify(message));
   if (asked === "CREATE_LOBBY") say({ type: asked, ...me, ...proof });
   say({ type: "JOIN_LOBBY", ...me, ...proof });
@@ -79,10 +112,10 @@ export function ask(
  * The table shows the player's seat. They have what they asked for once their
  * name and photo are on it; a voyage changes neither.
  */
-export function settle(seat: Player, me: Me, isPlaying: boolean) {
+export function settle(seat: Player, me: Me, isPlaying: boolean, visit: Visit) {
   const isMine =
     seat.name === me.playerName && seat.photoUrl === me.playerPhoto;
-  if (isPlaying || isMine) forget();
+  if (isPlaying || isMine) localStorage.removeItem(requestOf(visit));
 }
 
 /**
@@ -90,8 +123,8 @@ export function settle(seat: Player, me: Me, isPlaying: boolean) {
  * its way already, or have arrived with its answer lost. Says whether there was
  * one: a seat that the phone came back to by itself stays.
  */
-export function takeBack(socket: PartySocket) {
-  const asked = request() !== null;
+export function takeBack(socket: PartySocket, visit: Visit) {
+  const asked = request(visit) !== null;
   if (asked) send(socket, { type: "LEAVE_LOBBY" });
   return asked;
 }
