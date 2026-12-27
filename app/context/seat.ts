@@ -14,15 +14,11 @@ export function send(socket: PartySocket, message: MessagePayload) {
 
 /** What a phone knows of its seat in the lobby it is in. */
 export interface Seat {
-  /** The player asked for a seat here, and the phone has yet to see it. */
-  asked: boolean;
   /** The player asked to join on this connection, not the phone by itself. */
-  joining: boolean;
+  joining?: boolean;
   /** The phone has seen its player at the table. */
-  taken: boolean;
+  taken?: boolean;
 }
-
-export const NO_SEAT: Seat = { asked: false, joining: false, taken: false };
 
 /**
  * What a view of the table says of the phone's seat, if anything. A phone that
@@ -41,10 +37,41 @@ export function readSeat(
   if (taken) return "left";
 }
 
+// What the player asked for on the profile page and has yet to get. It is kept
+// with the lobby's code, so that it outlives a lost message and a reload.
+const REQUEST = "kraken_request";
+export type Request = "CREATE_LOBBY" | "JOIN_LOBBY";
+const request = () => localStorage.getItem(REQUEST) as Request | null;
+export const remember = (asked: Request) =>
+  localStorage.setItem(REQUEST, asked);
+export const forget = () => localStorage.removeItem(REQUEST);
+
+interface Me {
+  playerId: string;
+  playerName: string;
+  playerPhoto: string | null;
+}
+
 /**
- * Takes back a request to join whose answer the player did not wait for: it
- * may be on its way already. A seat that the phone came back to stays.
+ * Asks for the player's seat on a socket that has just opened. An earlier
+ * create may have arrived with only its answer lost: the lobby is there then,
+ * ignores a second one, and is joined.
  */
-export function takeBack(socket: PartySocket, seat: Seat) {
-  if (seat.asked) send(socket, { type: "LEAVE_LOBBY" });
+export function ask(
+  socket: PartySocket,
+  me: Me,
+  proof: { secret: string; returning: boolean },
+) {
+  const asked = request();
+  const say = (message: object) => socket.send(JSON.stringify(message));
+  if (asked === "CREATE_LOBBY") say({ type: asked, ...me, ...proof });
+  say({ type: "JOIN_LOBBY", ...me, ...proof });
+}
+
+/**
+ * Takes back a request whose answer the player did not wait for: it may be on
+ * its way already. A seat that the phone came back to by itself stays.
+ */
+export function takeBack(socket: PartySocket) {
+  if (request()) send(socket, { type: "LEAVE_LOBBY" });
 }

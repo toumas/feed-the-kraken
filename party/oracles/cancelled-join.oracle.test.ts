@@ -40,7 +40,7 @@ const LAW = "cancelled-join";
 
 const AFTER = ["back", "reopen", "wait"] as const;
 interface History {
-  how: "join" | "create" | "return" | "retry";
+  how: "join" | "create" | "return" | "voyage" | "retry" | "reload";
   /** Whether the phone has a network. */
   up: boolean;
   /** Milliseconds from the join to Cancel. A lobby appears after 20. */
@@ -49,8 +49,11 @@ interface History {
   again: boolean;
 }
 const arbitrary: fc.Arbitrary<History> = fc.record({
-  // A retry: the first request arrived, but the network took its answer.
-  how: fc.constantFrom("join", "create", "return", "retry"),
+  // A retry: the first request arrived, but the network took its answer. A
+  // reload: a lobby created offline, and asked for once the page is back.
+  // Voyage: a return, by a player who asked for the seat they had on a voyage
+  // under another name, which it does not take.
+  how: fc.constantFrom("join", "create", "return", "voyage", "retry", "reload"),
   up: fc.boolean(),
   cancel: fc.integer({ min: 0, max: 15 }),
   after: fc.array(fc.constantFrom(...AFTER), { maxLength: 3 }),
@@ -71,7 +74,16 @@ const cases: Record<string, History> = {
   "create offline": { ...plain, how: "create", up: false },
   "return offline": { ...plain, how: "return", up: false },
   "return on its way": { ...plain, how: "return" },
+  "voyage offline": { ...plain, how: "voyage", up: false },
+  "voyage, joined again": {
+    ...plain,
+    how: "voyage",
+    up: false,
+    again: true,
+  },
+  "voyage on its way": { ...plain, how: "voyage" },
   "retry on its way": { ...plain, how: "retry" },
+  "reload on its way": { ...plain, how: "reload" },
   reopened: { ...plain, up: false, after: ["back", "reopen"] },
   "joined again": { ...plain, up: false, again: true },
 };
@@ -84,20 +96,26 @@ interface Look {
   /** Online at the table, present but offline, or not there at all. */
   seat: "online" | "offline" | null;
 }
+const isReturn = ({ how }: History) => how === "return" || how === "voyage";
 function model(h: History): Look[] {
   const out: Look = {
     page: "/en/",
     remembers: false,
-    seat: h.how === "return" ? "offline" : null,
+    seat: isReturn(h) ? "offline" : null,
   };
   const looks = [out, ...h.after.map(() => out)];
   if (h.again)
-    looks.push({ page: "/en/lobby", remembers: true, seat: "online" });
+    looks.push({
+      page: h.how === "voyage" ? "/en/game" : "/en/lobby",
+      remembers: true,
+      seat: "online",
+    });
   return looks;
 }
-function reached({ how, up, cancel, after, again }: History) {
-  if (how === "retry") return ["retry on its way"];
-  if (how === "return" && up) return ["return on its way"];
+function reached(h: History) {
+  const { how, up, cancel, after, again } = h;
+  if (how === "retry" || how === "reload") return [`${how} on its way`];
+  if (isReturn(h) && up) return [`${how} on its way`];
   const offline = !up;
   const returns = after.includes("back");
   if (!offline)
@@ -109,6 +127,7 @@ function reached({ how, up, cancel, after, again }: History) {
     ...(returns ? [`${how} offline`] : []),
     ...(returns && after.includes("reopen") ? ["reopened"] : []),
     ...(again ? ["joined again"] : []),
+    ...(again && how === "voyage" ? ["voyage, joined again"] : []),
   ];
 }
 
@@ -116,8 +135,13 @@ function reached({ how, up, cancel, after, again }: History) {
 
 function driver(h: History, observe: (c: string, v: unknown) => void) {
   return phone.withPhone([CODE], observe, async () => {
-    if (h.how === "return") {
+    if (isReturn(h)) {
       await phone.scan(CODE);
+      if (h.how === "voyage") {
+        await phone.tell(CODE, "p0", { type: "START_GAME" });
+        localStorage.setItem("kraken_player_name", "Nora");
+        await phone.scan(CODE);
+      }
       await phone.drop();
       if (h.up) {
         // Opened again with a network, and the lobby not there yet.
@@ -129,11 +153,13 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
         `/en/identify?next=${h.how === "create" ? "create" : `join&code=${CODE}`}`,
       );
       const retry = h.how === "retry";
-      if (!h.up && !retry) await phone.drop();
+      const reload = h.how === "reload";
+      if (reload || (!h.up && !retry)) await phone.drop();
       await press("Save Profile", undefined, 0);
       await phone.pass(retry ? 16 : h.cancel);
-      if (retry) {
-        await phone.drop();
+      if (retry || reload) {
+        if (retry) await phone.drop();
+        else await phone.load("/en/lobby");
         await phone.reach();
       }
     }
@@ -167,11 +193,7 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
 
 oracleProperty<History, Look[]>({
   id: LAW,
-  owns: [
-    "app/context/seat.ts#send",
-    "app/context/seat.ts#readSeat",
-    "app/context/seat.ts#takeBack",
-  ],
+  owns: ["app/context/seat.ts"],
   law: {
     statement:
       "For every Cancel while connecting, the phone stays out of that lobby and takes no seat until its player joins again.",

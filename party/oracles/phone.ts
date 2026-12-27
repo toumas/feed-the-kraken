@@ -133,6 +133,8 @@ class Socket extends EventTarget {
   readyState = 0;
   binaryType = "blob";
   private server?: Room;
+  /** What is still on its way to the server never gets there. */
+  lost = false;
   private wire: Wire;
 
   constructor(url: string) {
@@ -180,7 +182,7 @@ class Socket extends EventTarget {
     }
     const { server, wire } = this;
     setTimeout(() => {
-      if (!server?.wires.has(wire.id)) return;
+      if (this.lost || !server?.wires.has(wire.id)) return;
       received.push(JSON.parse(text));
       void server.onMessage(wire, text);
     }, LAG);
@@ -270,6 +272,16 @@ export async function drop() {
     for (const socket of sockets) socket.close(1006);
   });
   await pass(50);
+}
+
+/**
+ * What the phone has just sent is lost, and then the network. The table's own
+ * last words still arrive.
+ */
+export async function cut() {
+  for (const socket of sockets) socket.lost = true;
+  await pass(LAG);
+  await drop();
 }
 
 /** The network is back, and the phone has just got through to the server. */

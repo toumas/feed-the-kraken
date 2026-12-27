@@ -30,7 +30,16 @@ import {
   getDefaultRoleCountsForPlayerCount,
   isValidRoleCounts,
 } from "../utils/role-utils";
-import { NO_SEAT, readSeat, type Seat, send, takeBack } from "./seat";
+import {
+  ask,
+  forget,
+  type Request,
+  readSeat,
+  remember,
+  type Seat,
+  send,
+  takeBack,
+} from "./seat";
 import { useGameHandlers } from "./useGameHandlers";
 
 export interface GameContextValue {
@@ -223,10 +232,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const myNameRef = useRef(myName);
   const myPhotoRef = useRef(myPhoto);
   const tRef = useRef(t);
-  // What the player asks of the next connection; null when the phone comes
-  // back by itself.
-  const requestRef = useRef<"CREATE_LOBBY" | "JOIN_LOBBY" | null>(null);
-  const seatRef = useRef<Seat>(NO_SEAT);
+  // The player asked for the next connection; the phone does not come back by
+  // itself.
+  const isAskingRef = useRef(false);
+  const seatRef = useRef<Seat>({});
 
   useEffect(() => {
     myPlayerIdRef.current = myPlayerId;
@@ -234,6 +243,16 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     myPhotoRef.current = myPhoto;
     tRef.current = t;
   }, [myPlayerId, myName, myPhoto, t]);
+
+  /** Who the table is told this player is. */
+  const introduce = useCallback(
+    () => ({
+      playerId: myPlayerIdRef.current,
+      playerName: myNameRef.current || tRef.current("lobby.newSailor"),
+      playerPhoto: myPhotoRef.current,
+    }),
+    [],
+  );
 
   // Results the player has yet to close
   const picks = lobby?.roleSelectionStatus;
@@ -361,9 +380,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const disconnectFromLobby = useCallback(() => {
     currentLobbyCodeRef.current = null;
-    seatRef.current = NO_SEAT;
+    seatRef.current = {};
     setCurrentLobbyCode(null);
     localStorage.removeItem("kraken_lobby_code");
+    forget();
     setConnectionStatus("disconnected");
     setLobby(null);
   }, []);
@@ -404,7 +424,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             if (seat === "removed" || seat === "left")
               loseSeat(seat === "removed");
             if (seat !== "seated") break;
-            seatRef.current = { ...NO_SEAT, taken: true };
+            seatRef.current = { taken: true };
+            forget();
             setLobby({
               ...table,
               status: "playing" in value ? "PLAYING" : "WAITING",
@@ -427,27 +448,24 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   );
 
   /** Creates or joins the lobby on a socket that is open. */
-  const greet = useCallback((opened: PartySocket) => {
-    if (!currentLobbyCodeRef.current) {
-      opened.close();
-      return;
-    }
-    const request = requestRef.current;
-    requestRef.current = null;
-    seatRef.current = { ...seatRef.current, joining: request !== null };
-    setConnectionStatus("connected");
-    opened.send(
-      JSON.stringify({
-        type: request ?? "JOIN_LOBBY",
-        // Only its player can bring a removed player back.
-        returning: request === null,
-        playerId: myPlayerIdRef.current,
-        playerName: myNameRef.current || tRef.current("lobby.newSailor"),
-        playerPhoto: myPhotoRef.current,
+  const greet = useCallback(
+    (opened: PartySocket) => {
+      if (!currentLobbyCodeRef.current) {
+        opened.close();
+        return;
+      }
+      const joining = isAskingRef.current;
+      isAskingRef.current = false;
+      setConnectionStatus("connected");
+      ask(opened, introduce(), {
         secret: mySecretRef.current,
-      }),
-    );
-  }, []);
+        // Only its player can bring a removed player back.
+        returning: !joining,
+      });
+      seatRef.current = { ...seatRef.current, joining };
+    },
+    [introduce],
+  );
 
   // --- usePartySocket Hook (handles auto-reconnect) ---
   const socket = usePartySocket({
@@ -513,10 +531,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const connectToLobby = (
     lobbyCode: string,
-    request: "CREATE_LOBBY" | "JOIN_LOBBY" = "JOIN_LOBBY",
+    request: Request = "JOIN_LOBBY",
   ) => {
-    requestRef.current = request;
-    seatRef.current = { asked: true, joining: true, taken: false };
+    isAskingRef.current = true;
+    remember(request);
+    seatRef.current = { joining: true };
     currentLobbyCodeRef.current = lobbyCode;
     localStorage.setItem("kraken_lobby_code", lobbyCode);
     setLobby(null);
@@ -615,7 +634,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   const cancelConnecting = () => {
-    takeBack(socket, seatRef.current);
+    takeBack(socket);
     disconnectFromLobby();
     setError(null);
   };
