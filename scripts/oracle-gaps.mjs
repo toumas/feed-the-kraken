@@ -50,6 +50,7 @@ const SOURCES = [
   "app/utils/crew.ts",
   "app/utils/message-text.ts",
   "app/utils/role-utils.ts",
+  "app/utils/ship-code.ts",
   "app/utils/shuffle.ts",
   "app/utils/voyage-actions.ts",
   "party/machine/gameMachine.ts",

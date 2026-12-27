@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n/client";
 import { CODE_LENGTH } from "../types";
 import { cn } from "../utils";
+import { shipCode } from "../utils/ship-code";
 import { InlineError } from "./InlineError";
 
 interface JoinViewProps {
@@ -44,11 +45,10 @@ export function JoinView({ onJoin }: JoinViewProps) {
           <input
             ref={inputRef}
             type="text"
-            maxLength={CODE_LENGTH}
             disabled={!ready}
             value={code}
             onChange={(e) => {
-              const newValue = e.target.value.toUpperCase();
+              const newValue = shipCode(e.target.value);
               setCode(newValue);
               setError(null); // Clear error when typing
               if (newValue.length === CODE_LENGTH) {
