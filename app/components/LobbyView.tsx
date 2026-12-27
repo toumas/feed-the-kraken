@@ -22,13 +22,13 @@ import {
   type ConnectionStatus,
   type LobbyState,
   MIN_PLAYERS,
+  type Player,
   type RoleCounts,
 } from "../types";
 import { cn } from "../utils";
 import { Avatar } from "./Avatar";
-import { EditableProfile } from "./EditableProfile";
 import { InlineError } from "./InlineError";
-import { ProfileEditor } from "./ProfileEditor";
+import { MyProfile } from "./MyProfile";
 import { RoleCountEditor } from "./RoleCountEditor";
 
 interface LobbyViewProps {
@@ -65,8 +65,9 @@ export function LobbyView({
 }: LobbyViewProps) {
   const { t } = useT("common");
   const { lng } = useParams();
-  const myPlayer = lobby.players.find((p) => p.id === myPlayerId);
-  const isHost = myPlayer?.isHost;
+  // The phone shows a lobby only while its player is in it.
+  const me = lobby.players.find((p) => p.id === myPlayerId) as Player;
+  const { isHost } = me;
   const playerCount = lobby.players.length;
   // The phone fills in the counts of a table that has none.
   const { value: roleCounts, edit } = useDraft(
@@ -189,47 +190,11 @@ export function LobbyView({
         <h3 className="text-sm font-bold text-slate-400 mb-3 uppercase tracking-wider">
           {t("lobby.myIdentity")}
         </h3>
-        <EditableProfile
-          defaultEditing={
-            !myPlayer?.name ||
-            myPlayer.name.includes("Player") ||
-            myPlayer.name === t("lobby.newSailor")
-          }
-        >
-          <EditableProfile.Editor>
-            {(save) => (
-              <ProfileEditor.Root
-                initialName={myPlayer?.name || ""}
-                initialPhoto={myPlayer?.photoUrl || null}
-                onSave={(name, photo) => {
-                  if (onUpdateProfile(name, photo)) save();
-                }}
-              >
-                <ProfileEditor.Photo />
-                <ProfileEditor.Name />
-                <ProfileEditor.Submit />
-              </ProfileEditor.Root>
-            )}
-          </EditableProfile.Editor>
-          <EditableProfile.Display>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-4">
-                <Avatar url={myPlayer?.photoUrl} size="lg" />
-                <div>
-                  <p className="font-bold text-xl text-white">
-                    {myPlayer?.name}
-                  </p>
-                  <p className="text-sm text-cyan-500">
-                    {isHost ? t("lobby.host") : t("lobby.sailor")}
-                  </p>
-                </div>
-              </div>
-              <EditableProfile.EditTrigger className="px-4 py-2 text-sm bg-slate-800 hover:bg-slate-700 rounded-lg font-medium text-slate-300">
-                {t("lobby.edit")}
-              </EditableProfile.EditTrigger>
-            </div>
-          </EditableProfile.Display>
-        </EditableProfile>
+        <MyProfile
+          me={me}
+          rank={t(isHost ? "lobby.host" : "lobby.sailor")}
+          onSave={onUpdateProfile}
+        />
       </div>
 
       {/* Role Distribution Mode (Host Only) */}
@@ -280,7 +245,7 @@ export function LobbyView({
       <RoleCountEditor
         counts={roleCounts}
         playerCount={playerCount}
-        isHost={Boolean(isHost)}
+        isHost={isHost}
         isCustomized={lobby.roleCountsCustomized === true}
         onChange={edit}
         onReset={onResetRoleCounts}

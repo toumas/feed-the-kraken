@@ -620,7 +620,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const createLobby = (name = myName, photoUrl = myPhoto) => {
     rememberProfile(name, photoUrl);
-    if (name === t("lobby.newSailor")) myNameRef.current = t("lobby.host");
     connectToLobby(
       Math.random()
         .toString(36)

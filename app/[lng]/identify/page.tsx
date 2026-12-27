@@ -75,7 +75,7 @@ function IdentifyContent() {
 
           {inBrowser && (
             <ProfileEditor.Root
-              initialName={myName === "New Sailor" ? "" : myName}
+              initialName={myName}
               initialPhoto={myPhoto}
               onSave={handleSave}
             >
