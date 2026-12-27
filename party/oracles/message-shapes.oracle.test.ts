@@ -36,7 +36,7 @@ import * as fc from "fast-check";
 import { calibration, check, histories } from "./parts";
 import * as phone from "./phone";
 
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "message-shapes";
 
 // --- Histories --------------------------------------------------------------

@@ -15,6 +15,7 @@ import { debugTools } from "@/app/utils/debug-tools";
 import { type Unread, useUnread } from "../hooks/useUnread";
 import { useT } from "../i18n/client";
 import {
+  CODE_LENGTH,
   type ConnectionStatus,
   type LobbyState,
   type MessagePayload,
@@ -580,7 +581,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     rememberProfile(name, photoUrl);
     if (name === t("lobby.newSailor")) myNameRef.current = t("lobby.host");
     connectToLobby(
-      Math.random().toString(36).substring(2, 8).toUpperCase(),
+      Math.random()
+        .toString(36)
+        .slice(2, 2 + CODE_LENGTH)
+        .padEnd(CODE_LENGTH, "0")
+        .toUpperCase(),
       "CREATE_LOBBY",
     );
     setError(null);
@@ -591,7 +596,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     name = myName,
     photoUrl = myPhoto,
   ) => {
-    if (codeEntered.length < 4) {
+    if (codeEntered.length !== CODE_LENGTH) {
       setError(t("errors.invalidCode"));
       return;
     }

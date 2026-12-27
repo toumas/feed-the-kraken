@@ -45,7 +45,7 @@ import { calibration, check } from "./parts";
 import * as phone from "./phone";
 
 const { ME, press, tell, use } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const by = "Decision by Tuomas Ukkola (GitHub toumas), ";
 
 // --- Histories --------------------------------------------------------------

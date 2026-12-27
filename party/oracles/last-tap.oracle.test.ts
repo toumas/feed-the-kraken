@@ -32,7 +32,7 @@ import { calibration, check } from "./parts";
 import * as phone from "./phone";
 
 const { ME, OTHERS, pick, press, tell } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "last-tap-counts";
 
 // --- Histories --------------------------------------------------------------

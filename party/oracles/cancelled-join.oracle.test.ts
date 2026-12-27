@@ -3,9 +3,9 @@
  * lobby: the phone goes home, and the lobby never gets its player.
  *
  * ```ts
- * joinLobby("AAAA"); press("Cancel") // → home, and no seat in AAAA
+ * joinLobby("AAAAAA"); press("Cancel") // → home, and no seat in AAAAAA
  * networkComesBack() // → still home, still no seat
- * joinLobby("AAAA") // → a seat, because the player asked again
+ * joinLobby("AAAAAA") // → a seat, because the player asked again
  * ```
  *
  * What is there to cancel? More than the page: the phone remembers the lobby
@@ -33,7 +33,7 @@ import { calibration, check } from "./parts";
 import * as phone from "./phone";
 
 const { ME, press } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "cancelled-join";
 
 // --- Histories --------------------------------------------------------------

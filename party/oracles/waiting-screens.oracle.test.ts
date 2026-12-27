@@ -35,7 +35,7 @@ import * as fc from "fast-check";
 import * as phone from "./phone";
 
 const { ME, MY_NAME, OTHERS, press, pick, shown, tell } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "waiting-screens";
 
 // --- Histories --------------------------------------------------------------

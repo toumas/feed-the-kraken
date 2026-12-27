@@ -34,7 +34,7 @@ import { calibration, check } from "./parts";
 import * as phone from "./phone";
 
 const { ME, OTHERS, press, tell } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "closed-notices";
 
 // --- Histories --------------------------------------------------------------

@@ -36,7 +36,7 @@ import { calibration, check } from "./parts";
 import * as phone from "./phone";
 
 const { ME, press, shown, tell } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "action-screens";
 
 // --- Histories --------------------------------------------------------------

@@ -16,7 +16,7 @@
   "join": {
     "title": "Enter Ship Code",
     "boardShip": "Board Ship",
-    "invalidCode": "Please enter a valid ship code (at least 4 characters)."
+    "invalidCode": "Please enter a valid ship code (at least 6 characters)."
   },
   "roleSelection": {
     "title": "Choose Your Role",

@@ -210,4 +210,25 @@ describe("GameContext connection", () => {
     expect(socket.send).toHaveBeenCalledTimes(1);
     expect(JSON.parse(socket.send.mock.calls[0][0]).type).toBe("JOIN_LOBBY");
   });
+
+  // A link or a QR code brings its code straight here.
+  it.each([
+    ["ABCDE", null],
+    ["ABCDEF", "ABCDEF"],
+    ["ABCDEFG", null],
+  ])("joins by a link with the code %s: %s", (code, joined) => {
+    let game: ReturnType<typeof useGame> | undefined;
+    function Probe() {
+      game = useGame();
+      return null;
+    }
+    render(
+      <GameProvider>
+        <Probe />
+      </GameProvider>,
+    );
+    act(() => game?.joinLobby(code, "Nora", null));
+    expect(localStorage.getItem("kraken_lobby_code")).toBe(joined);
+    expect(game?.error === null).toBe(joined !== null);
+  });
 });

@@ -30,7 +30,7 @@ describe("JoinView", () => {
 
       expect(
         screen.getByText(
-          "Please enter a valid ship code (at least 4 characters).",
+          "Please enter a valid ship code (at least 6 characters).",
         ),
       ).toBeDefined();
     });
@@ -44,13 +44,13 @@ describe("JoinView", () => {
 
       expect(
         screen.getByText(
-          "Please enter a valid ship code (at least 4 characters).",
+          "Please enter a valid ship code (at least 6 characters).",
         ),
       ).toBeDefined();
 
       // Find the dismiss button
       const errorContainer = screen
-        .getByText("Please enter a valid ship code (at least 4 characters).")
+        .getByText("Please enter a valid ship code (at least 6 characters).")
         .closest("div");
       const dismissButton = errorContainer?.querySelector("button");
       if (dismissButton) {
@@ -59,7 +59,7 @@ describe("JoinView", () => {
 
       expect(
         screen.queryByText(
-          "Please enter a valid ship code (at least 4 characters).",
+          "Please enter a valid ship code (at least 6 characters).",
         ),
       ).toBeNull();
     });
@@ -73,7 +73,7 @@ describe("JoinView", () => {
 
       expect(
         screen.getByText(
-          "Please enter a valid ship code (at least 4 characters).",
+          "Please enter a valid ship code (at least 6 characters).",
         ),
       ).toBeDefined();
 
@@ -82,20 +82,25 @@ describe("JoinView", () => {
 
       expect(
         screen.queryByText(
-          "Please enter a valid ship code (at least 4 characters).",
+          "Please enter a valid ship code (at least 6 characters).",
         ),
       ).toBeNull();
     });
 
-    it("calls onJoin when code is valid", () => {
+    it("refuses a code one character short", () => {
       const onJoin = vi.fn();
       render(<JoinView {...defaultProps} onJoin={onJoin} />);
 
       const input = screen.getByPlaceholderText("XP7K9L");
-      fireEvent.change(input, { target: { value: "ABCD" } });
+      fireEvent.change(input, { target: { value: "ABCDE" } });
       fireEvent.click(screen.getByText("Board Ship"));
 
-      expect(onJoin).toHaveBeenCalledWith("ABCD");
+      expect(onJoin).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(
+          "Please enter a valid ship code (at least 6 characters).",
+        ),
+      ).toBeDefined();
     });
 
     it("auto-submits when 6 characters are typed", () => {

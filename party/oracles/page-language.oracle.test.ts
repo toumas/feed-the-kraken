@@ -34,7 +34,7 @@ import fi from "../../app/i18n/locales/fi/common.json";
 import * as phone from "./phone";
 
 const { ME, OTHERS, press, tell } = phone;
-const CODE = "AAAA";
+const CODE = "AAAAAA";
 const LAW = "page-language";
 type Lng = "en" | "fi";
 
@@ -114,7 +114,7 @@ const patterns = (texts: Texts) =>
 const TEXTS = { en: patterns(en), fi: patterns(fi) };
 /** Names, codes, numbers and clocks, and the languages' own names. */
 const FREE =
-  /^(?:[^\p{L}]*|\d+ ?s|[A-D]\.|(?:Player p\d|Mia|AAAA|Suomi|English|FI|EN)(?:[^\p{L}].*)?)$/u;
+  /^(?:[^\p{L}]*|\d+ ?s|[A-D]\.|(?:Player p\d|Mia|AAAAAA|Suomi|English|FI|EN)(?:[^\p{L}].*)?)$/u;
 function isKnown(lng: Lng, text: string): boolean {
   const whole = text.trim();
   if (FREE.test(whole) || TEXTS[lng].some((p) => p.test(whole))) return true;

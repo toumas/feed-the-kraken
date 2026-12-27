@@ -280,5 +280,8 @@ export type RoleCounts = Record<Role, number>;
 // --- Constants ---
 export const MIN_PLAYERS = 5;
 
+/** The length of every lobby's code. */
+export const CODE_LENGTH = 6;
+
 /** The longest name a player may have, counted as an input's maxLength. */
 export const MAX_NAME_LENGTH = 20;

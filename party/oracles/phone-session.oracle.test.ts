@@ -5,7 +5,7 @@
  * it reconnects.
  *
  * ```ts
- * scan("BBBB") // → in BBBB, and no word of the lobby it was in before
+ * scan("BBBBBB") // → in BBBBBB, and no word of the lobby it was in before
  * // the host kicks a sleeping phone; it wakes → "You were removed from the lobby by the host."
  * // the host kicks a phone in its lobby → the home page, with no "Leave site?" first
  * // the phone loses its connection; tap "Abandon Ship" → still in the lobby
@@ -55,7 +55,7 @@ const { ME, OTHERS, press, pick, tell, use } = phone;
 const NOTICE = "You were removed from the lobby by the host.";
 const by = "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-25: ";
 
-const CODES = ["AAAA", "BBBB"] as const;
+const CODES = ["AAAAAA", "BBBBBB"] as const;
 
 // --- Taps: histories --------------------------------------------------------
 
@@ -542,15 +542,15 @@ oracleProperty<Press, string[]>({
 
 type Code = (typeof CODES)[number];
 const STEPS = {
-  "scan AAAA": 2,
-  "scan BBBB": 2,
-  "lost AAAA": 1, // scans, and the network goes before the join arrives
-  "lost BBBB": 1,
-  "kick AAAA": 3, // the host removes me
-  "kick BBBB": 2,
-  "other AAAA": 1, // the host removes someone else, who joins again
-  "start AAAA": 1,
-  "end AAAA": 1, // back to the lobby
+  "scan AAAAAA": 2,
+  "scan BBBBBB": 2,
+  "lost AAAAAA": 1, // scans, and the network goes before the join arrives
+  "lost BBBBBB": 1,
+  "kick AAAAAA": 3, // the host removes me
+  "kick BBBBBB": 2,
+  "other AAAAAA": 1, // the host removes someone else, who joins again
+  "start AAAAAA": 1,
+  "end AAAAAA": 1, // back to the lobby
   "drop -": 3,
   "back -": 2,
   "reopen -": 2,
@@ -559,7 +559,7 @@ const STEPS = {
 } as const;
 type Step = keyof typeof STEPS;
 
-// Every history begins by scanning AAAA.
+// Every history begins by scanning AAAAAA.
 const steps = fc.array(
   fc.oneof(
     ...(Object.keys(STEPS) as Step[]).map((step) => ({
@@ -570,22 +570,22 @@ const steps = fc.array(
   { maxLength: 7 },
 );
 const journeys: Record<string, Step[]> = {
-  "kicked awake": ["kick AAAA"],
-  "kicked asleep": ["drop -", "kick AAAA", "back -"],
-  "kicked and reopened": ["drop -", "kick AAAA", "reopen -"],
-  "kicked before a voyage": ["drop -", "kick AAAA", "start AAAA", "back -"],
-  "joined again": ["kick AAAA", "scan AAAA", "drop -", "back -"],
-  "joined again asleep": ["drop -", "kick AAAA", "scan AAAA", "reopen -"],
-  "kicked then moved": ["drop -", "kick AAAA", "scan BBBB"],
-  moved: ["scan BBBB", "reopen -"],
-  "moved mid-voyage": ["start AAAA", "scan BBBB"],
-  "kicked behind": ["scan BBBB", "kick AAAA", "drop -", "back -"],
-  "join lost": ["lost BBBB", "back -"],
-  "turned away": ["kick AAAA", "start AAAA", "scan AAAA"],
-  "someone else": ["other AAAA", "drop -", "other AAAA", "back -"],
-  left: ["leave -", "scan AAAA"],
+  "kicked awake": ["kick AAAAAA"],
+  "kicked asleep": ["drop -", "kick AAAAAA", "back -"],
+  "kicked and reopened": ["drop -", "kick AAAAAA", "reopen -"],
+  "kicked before a voyage": ["drop -", "kick AAAAAA", "start AAAAAA", "back -"],
+  "joined again": ["kick AAAAAA", "scan AAAAAA", "drop -", "back -"],
+  "joined again asleep": ["drop -", "kick AAAAAA", "scan AAAAAA", "reopen -"],
+  "kicked then moved": ["drop -", "kick AAAAAA", "scan BBBBBB"],
+  moved: ["scan BBBBBB", "reopen -"],
+  "moved mid-voyage": ["start AAAAAA", "scan BBBBBB"],
+  "kicked behind": ["scan BBBBBB", "kick AAAAAA", "drop -", "back -"],
+  "join lost": ["lost BBBBBB", "back -"],
+  "turned away": ["kick AAAAAA", "start AAAAAA", "scan AAAAAA"],
+  "someone else": ["other AAAAAA", "drop -", "other AAAAAA", "back -"],
+  left: ["leave -", "scan AAAAAA"],
   "left elsewhere": ["tab -"],
-  "through a voyage": ["start AAAA", "reopen -", "end AAAA", "kick AAAA"],
+  "through a voyage": ["start AAAAAA", "reopen -", "end AAAAAA", "kick AAAAAA"],
 };
 
 // --- Seat: model ------------------------------------------------------------
@@ -650,7 +650,7 @@ function walk(history: readonly Step[]) {
     kicked.delete(at);
     lobby = at;
   };
-  scan("AAAA");
+  scan("AAAAAA");
   for (const step of history) {
     const [act, where] = step.split(" ") as [string, Code];
     if (act === "scan" || act === "lost") scan(where, act === "lost");
@@ -705,7 +705,7 @@ function journey(
     };
     const host = (at: string, message: phone.Message) =>
       tell(at, "p0", message);
-    await phone.scan("AAAA");
+    await phone.scan("AAAAAA");
     for (const step of history) {
       const [act, at] = step.split(" ");
       if (act === "scan" || act === "lost") {
@@ -784,7 +784,7 @@ for (const [id, at, statement, authority, limits, wrong] of [
     "For every kicked player, reconnecting or reopening the app never gives the seat back; only joining again does.",
     `${by}reconnecting or reopening the app never gives a kicked player the seat back; only joining again does.`,
     "One phone and two lobbies. Scanning the code or typing it is joining again.",
-    { lobby: null, seats: ["AAAA"] },
+    { lobby: null, seats: ["AAAAAA"] },
   ],
 ] as const)
   oracleProperty<Step[], Look[]>({

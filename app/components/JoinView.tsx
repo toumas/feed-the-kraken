@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n/client";
+import { CODE_LENGTH } from "../types";
 import { cn } from "../utils";
 import { InlineError } from "./InlineError";
 
@@ -26,7 +27,7 @@ export function JoinView({ onJoin }: JoinViewProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length < 4) {
+    if (code.length < CODE_LENGTH) {
       setError(t("join.invalidCode"));
       return;
     }
@@ -43,14 +44,14 @@ export function JoinView({ onJoin }: JoinViewProps) {
           <input
             ref={inputRef}
             type="text"
-            maxLength={6}
+            maxLength={CODE_LENGTH}
             disabled={!ready}
             value={code}
             onChange={(e) => {
               const newValue = e.target.value.toUpperCase();
               setCode(newValue);
               setError(null); // Clear error when typing
-              if (newValue.length === 6) {
+              if (newValue.length === CODE_LENGTH) {
                 onJoin(newValue);
               }
             }}
@@ -64,7 +65,7 @@ export function JoinView({ onJoin }: JoinViewProps) {
             type="submit"
             className={cn(
               "w-full py-4 bg-cyan-600 text-white rounded-xl font-bold text-lg transition-all",
-              code.length < 4 && "bg-slate-800 text-slate-600",
+              code.length < CODE_LENGTH && "bg-slate-800 text-slate-600",
             )}
           >
             {t("join.boardShip")}
