@@ -42,7 +42,10 @@
  * the lobby that their phone makes by itself gets errors.youWereKicked with
  * joinRejected, and the roster stays as it was; no other join gets it, so the
  * player can join again (Decision by Tuomas Ukkola, GitHub toumas,
- * 2026-12-25). For every Captain claim in a Cult Cabin Search
+ * 2026-12-25). For every player without a seat whose phone asks only for the
+ * one they had, in the lobby, the join gets errors.seatLeft with joinRejected,
+ * and the roster stays as it was: a tab that wakes does not undo a Leave
+ * (Decision by Tuomas Ukkola, GitHub toumas, 2026-12-27). For every Captain claim in a Cult Cabin Search
  * by a player who lost their tongue, that phone gets
  * errors.silencedCannotClaimCaptain and the game does not receive the claim
  * (party/index.ts: "Players who have lost their tongue cannot claim Captain");
@@ -129,6 +132,7 @@ const DENIED = {
 const LOBBY_REFUSALS = ["errors.lobbyNotFound", "errors.voyageAlreadyStarted"];
 const SEAT_REFUSALS = ["errors.seatTaken", "errors.seatSecretRequired"];
 const KICKED = "errors.youWereKicked";
+const LEFT = "errors.seatLeft";
 
 // Messages the server can read that are not a phone's to send: one the game
 // does not know, and two of XState's own, which would stop the game for good.
@@ -168,6 +172,10 @@ const act = fc.oneof(
   {
     weight: 2,
     arbitrary: fc.record({ k: fc.constant("return" as const), phone }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({ k: fc.constant("resume" as const), phone }),
   },
   fc.record({ k: fc.constant("bot" as const) }),
   fc.record({ k: fc.constant("possess" as const), phone }),
@@ -342,6 +350,21 @@ const cases = {
       { k: "return", phone: 5 },
     ],
   },
+  // A phone that wants only the seat it had: one left, one never sat, one was
+  // removed and one still sits.
+  gone: {
+    ...plain,
+    acts: [
+      create,
+      ...joins(3),
+      { k: "leave", phone: 1 },
+      { k: "resume", phone: 1 },
+      { k: "resume", phone: 6 },
+      { k: "kick", phone: 0, seat: 2 },
+      { k: "resume", phone: 2 },
+      { k: "resume", phone: 3 },
+    ],
+  },
   // The removed player joins again, and then the phone may come back.
   welcome: {
     ...plain,
@@ -466,6 +489,7 @@ type Step = {
   refused: [number, string][];
   seat: [number, string][];
   kicked: [number, string][];
+  left: [number, string][];
   notice: [number, string][];
   claim: [number, string][];
   invalid: [number, string][];
@@ -531,6 +555,7 @@ function model(h: History) {
       refused: [],
       seat: [],
       kicked: [],
+      left: [],
       notice: [],
       claim: [],
       invalid: [],
@@ -578,7 +603,8 @@ function model(h: History) {
         }
         break;
       case "join":
-      case "return": {
+      case "return":
+      case "resume": {
         const seat = seatOf(a.phone);
         if (phase === "empty") {
           step.refused.push([from, "errors.lobbyNotFound"]);
@@ -586,9 +612,12 @@ function model(h: History) {
         } else if (phase === "playing" && !roster.includes(seat)) {
           step.refused.push([from, "errors.voyageAlreadyStarted"]);
           reach.add("lateJoin");
-        } else if (a.k === "return" && kicked.has(seat)) {
+        } else if (a.k !== "join" && kicked.has(seat)) {
           step.kicked.push([from, KICKED]);
           reach.add("removed");
+        } else if (a.k === "resume" && !roster.includes(seat)) {
+          step.left.push([from, LEFT]);
+          reach.add("gone");
         } else {
           if (phase === "playing") reach.add("rejoin");
           enter(seat, `secret-${a.phone}`);
@@ -909,6 +938,12 @@ async function driver(h: History, observe: Observe) {
             returning: true,
           });
           break;
+        case "resume":
+          await join(a.phone, a.phone, `secret-${a.phone}`, {
+            returning: true,
+            seatedOnly: true,
+          });
+          break;
         case "kick":
           await send(a.phone, {
             type: "KICK_PLAYER",
@@ -1016,6 +1051,10 @@ async function driver(h: History, observe: Observe) {
         errors((m) => !!m.joinRejected && m.message === KICKED),
       );
       observe(
+        "left",
+        errors((m) => !!m.joinRejected && m.message === LEFT),
+      );
+      observe(
         "claim",
         errors((m) => m.message === SILENCED),
       );
@@ -1035,7 +1074,7 @@ async function driver(h: History, observe: Observe) {
           ? 0
           : a.k === "tab"
             ? TAB
-            : ["join", "return", "steal", "possess"].includes(a.k)
+            : ["join", "return", "resume", "steal", "possess"].includes(a.k)
               ? (a as { phone: number }).phone
               : undefined;
       const heard = joiner === undefined ? [] : (inbox.get(joiner) ?? []);
@@ -1105,6 +1144,14 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     "For every player the host removed, a join to the lobby that their phone makes by itself, on reconnecting or reopening, gets errors.youWereKicked with joinRejected, and the roster stays as it was; no other join gets it.",
     "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-25: reconnecting or reopening the app never gives a kicked player the seat back; only joining again does.",
     "removed",
+    [],
+  ],
+  [
+    "server-left",
+    ["left", "roster"],
+    "For every join that asks only for the seat the player has, by a player who has none in the lobby and was not removed, that phone gets errors.seatLeft with joinRejected, and the roster stays as it was; no other join gets it.",
+    "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: for every Leave, the seat stays gone until the player joins that lobby again, even if another tab still had the lobby open.",
+    "gone",
     [],
   ],
   [

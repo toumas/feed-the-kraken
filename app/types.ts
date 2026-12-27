@@ -139,6 +139,7 @@ export type MessagePayload =
       playerName: string;
       playerPhoto: string | null;
       returning?: boolean; // The phone reconnects by itself
+      seatedOnly?: boolean; // Only to the seat the player has
     }
   | {
       type: "UPDATE_PROFILE";

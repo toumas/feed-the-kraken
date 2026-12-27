@@ -1,19 +1,23 @@
 /**
  * This oracle owns what a phone with several tabs open keeps of its player's
- * lobbies: the one it brings them back to.
+ * lobbies: the seat they have in each, and the lobby it brings them back to.
  *
  * ```ts
  * scan("AAAAAA"); scan("BBBBBB"); host("AAAAAA").removes(me); reopen() // → back in BBBBBB
+ * scan("AAAAAA"); scan("AAAAAA"); press("Abandon Ship"); otherTab.wakes() // → no seat in AAAAAA
  * ```
  *
  * Why are there several tabs at all? A phone's camera opens every scanned
  * code in a new one, and the old one lives on in the background, asleep or
  * not. All tabs share what the browser stores, so an old tab that lost its
- * own lobby used to make the phone forget the new one.
+ * own lobby used to make the phone forget the new one; and one that woke up
+ * took back the seat its player had given up meanwhile.
  *
  * For every lobby a player joins, the phone remembers it until they leave it,
  * cancel or lose their seat there, whatever happens to an older lobby in
- * another tab. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27.
+ * another tab. For every Leave, the seat stays gone until the player joins
+ * that lobby again, even if another tab still had the lobby open. Decisions
+ * by Tuomas Ukkola (GitHub toumas), 2026-12-27.
  *
  * The model knows the player's seats and the lobby they joined last, and
  * which tab shows which lobby. The driver runs the app in real tabs on one
@@ -422,6 +426,19 @@ for (const [id, statement, owed, calibrations] of [
       page: "/en/",
       lobby: null,
     }),
+  ],
+  [
+    "stays-gone",
+    "For every Leave, the seat stays gone until the player joins that lobby again, even if another tab still had the lobby open.",
+    (w: Walk) => [
+      ["seats", w.seats],
+      ["comings", [w.comings]],
+      ["connections", [w.connections]],
+    ],
+    calibration("stays-gone", "left while another slept", "seats", [
+      true,
+      false,
+    ]),
   ],
 ] as const) {
   oracleProperty<History, Walk>({

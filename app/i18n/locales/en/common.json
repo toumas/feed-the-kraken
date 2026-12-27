@@ -319,7 +319,8 @@
     "selectRoleFirst": "Please select a role first.",
     "floggingAlreadyUsed": "Flogging has already been used this game.",
     "playerCancelledSelection": "{{name}} cancelled role selection.",
-    "youWereKicked": "You were removed from the lobby by the host."
+    "youWereKicked": "You were removed from the lobby by the host.",
+    "seatLeft": "You have left this lobby."
   },
   "denial": {
     "title": "Denial of Command?",

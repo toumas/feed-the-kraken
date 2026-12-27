@@ -119,16 +119,19 @@ export class GameServer extends Server<Env> {
       if (data.type === "JOIN_LOBBY") {
         const snapshot = this.gameActor.getSnapshot();
         const { players, kickedPlayerIds } = snapshot.context;
+        const isSeated = players.some((player) => player.id === data.playerId);
         const refusal = snapshot.matches({ lobby: "empty" })
           ? "errors.lobbyNotFound"
-          : snapshot.matches("playing") &&
-              !players.some((player) => player.id === data.playerId)
+          : snapshot.matches("playing") && !isSeated
             ? "errors.voyageAlreadyStarted"
             : // A phone that comes back by itself does not bring back a player
               // the host removed; the player can, by joining again.
               data.returning && kickedPlayerIds.includes(data.playerId)
               ? "errors.youWereKicked"
-              : undefined;
+              : // Nor one who left in another tab.
+                data.seatedOnly && !isSeated
+                ? "errors.seatLeft"
+                : undefined;
         if (refusal) {
           sender.send(
             JSON.stringify({

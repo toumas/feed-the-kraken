@@ -319,7 +319,8 @@
     "selectRoleFirst": "Valitse ensin rooli.",
     "floggingAlreadyUsed": "Ruoskinta on jo käytetty tässä pelissä.",
     "playerCancelledSelection": "{{name}} peruutti roolivalinnan.",
-    "youWereKicked": "Pelinhoitaja poisti sinut aulasta."
+    "youWereKicked": "Pelinhoitaja poisti sinut aulasta.",
+    "seatLeft": "Olet poistunut tästä aulasta."
   },
   "denial": {
     "title": "Hyppää laivasta?",

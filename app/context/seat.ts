@@ -88,7 +88,9 @@ interface Me {
  * Asks for the player's seat on a socket that has just opened. An earlier
  * create may have arrived with only its answer lost: the lobby is there then,
  * ignores a second one, and is joined. A seat the player had keeps its name
- * and photo when they join, so the ones they saved follow.
+ * and photo when they join, so the ones they saved follow. A phone that comes
+ * back by itself wants the seat it had, not a new one: the player may have left
+ * in another tab.
  */
 export function ask(
   socket: PartySocket,
@@ -99,7 +101,7 @@ export function ask(
   const asked = request(visit);
   const say = (message: object) => socket.send(JSON.stringify(message));
   if (asked === "CREATE_LOBBY") say({ type: asked, ...me, ...proof });
-  say({ type: "JOIN_LOBBY", ...me, ...proof });
+  say({ type: "JOIN_LOBBY", ...me, ...proof, seatedOnly: !asked });
   if (asked)
     say({
       type: "UPDATE_PROFILE",

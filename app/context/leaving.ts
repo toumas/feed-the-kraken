@@ -64,7 +64,7 @@ export function createLeaving(whoAmI: () => Me) {
       else if (!hasAsked) {
         hasAsked = true;
         const say = (message: object) => socket.send(JSON.stringify(message));
-        say({ type: "JOIN_LOBBY", ...me, returning: true });
+        say({ type: "JOIN_LOBBY", ...me, seatedOnly: true });
         say({ type: "LEAVE_LOBBY" });
       }
     };

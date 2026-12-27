@@ -210,6 +210,8 @@ export type JoinLobbyEvent = {
   playerPhoto: string | null;
   /** The phone reconnects by itself: nobody asked to join. */
   returning?: boolean;
+  /** Only to the seat the player has: they may have left in another tab. */
+  seatedOnly?: boolean;
 };
 
 export type UpdateProfileEvent = {
