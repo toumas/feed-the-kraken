@@ -37,6 +37,7 @@ import {
   readSeat,
   request,
   type Seat,
+  saveProfile,
   send,
   settle,
   startVisit,
@@ -615,6 +616,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     // Outside a lobby the profile is this phone's alone.
     if (lobby && !sent) return false;
     rememberProfile(name, photoUrl);
+    if (lobby && visit) {
+      visitRef.current = saveProfile(visit);
+      setVisit(visitRef.current);
+    }
     return true;
   };
 

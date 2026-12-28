@@ -37,7 +37,10 @@ export function readSeat(
   if (taken) return "left";
 }
 
-export type Request = "CREATE_LOBBY" | "JOIN_LOBBY";
+export type Request = "CREATE_LOBBY" | "JOIN_LOBBY" | "UPDATE_PROFILE";
+/** They asked for a seat, and not only for another name or photo on theirs. */
+const isForSeat = (asked: Request | null) =>
+  asked !== null && asked !== "UPDATE_PROFILE";
 /** A lobby the player went to, and which time that was. */
 export interface Visit {
   code: string;
@@ -52,7 +55,7 @@ export const latestVisit = (): Visit | null => {
   const code = localStorage.getItem(CODE);
   return code ? { code, id: localStorage.getItem(VISIT) ?? "" } : null;
 };
-// What the player asked for on the profile page and has yet to get. It is
+// What the player asked for on saving their profile and has yet to get. It is
 // kept too, so that it outlives a lost message and a reload. Only their last
 // word counts: a tab that slept through a later visit has nothing to ask.
 const REQUEST = "kraken_request";
@@ -70,6 +73,16 @@ export function startVisit(code: string, asked: Request): Visit {
   localStorage.setItem(REQUEST, asked);
   return visit;
 }
+
+/**
+ * The player saved another name or photo in the lobby. The phone asks for it
+ * again on every connection until the table shows it, as the message may be
+ * lost. That is their last word, unless they went to another lobby since.
+ */
+export const saveProfile = (visit: Visit) =>
+  latestVisit()?.code === visit.code
+    ? startVisit(visit.code, "UPDATE_PROFILE")
+    : visit;
 
 /**
  * The visit is over. A player who leaves gives up their seat, so a later visit
@@ -106,7 +119,7 @@ export function ask(
   const asked = request(visit);
   const say = (message: object) => socket.send(JSON.stringify(message));
   if (asked === "CREATE_LOBBY") say({ type: asked, ...me, ...proof });
-  say({ type: "JOIN_LOBBY", ...me, ...proof, seatedOnly: !asked });
+  say({ type: "JOIN_LOBBY", ...me, ...proof, seatedOnly: !isForSeat(asked) });
   if (asked)
     say({
       type: "UPDATE_PROFILE",
@@ -128,10 +141,10 @@ export function settle(seat: Player, me: Me, isPlaying: boolean, visit: Visit) {
 /**
  * Takes back a request whose answer the player did not wait for: it may be on
  * its way already, or have arrived with its answer lost. Says whether there was
- * one: a seat that the phone came back to by itself stays.
+ * one: a seat that the phone came back to by itself stays, also with a new name.
  */
 export function takeBack(socket: PartySocket, visit: Visit) {
-  const asked = request(visit) !== null;
+  const asked = isForSeat(request(visit));
   if (asked) send(socket, { type: "LEAVE_LOBBY" });
   return asked;
 }

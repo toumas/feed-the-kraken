@@ -45,6 +45,7 @@ interface History {
     | "create"
     | "return"
     | "voyage"
+    | "renamed"
     | "retry"
     | "reload"
     | "stranded";
@@ -62,12 +63,14 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
   // reload: a lobby created offline, and asked for once the page is back.
   // Stranded: a retry whose Cancel comes before the network is back.
   // Voyage: a return, by a player who asked for the seat they had on a voyage
-  // under another name, which it does not take.
+  // under another name, which it does not take. Renamed: a return, by a player
+  // whose new name was lost on its way to the table.
   how: fc.constantFrom(
     "join",
     "create",
     "return",
     "voyage",
+    "renamed",
     "retry",
     "reload",
     "stranded",
@@ -103,6 +106,8 @@ const cases: Record<string, History> = {
     again: true,
   },
   "voyage on its way": { ...plain, how: "voyage" },
+  "renamed offline": { ...plain, how: "renamed", up: false },
+  "renamed on its way": { ...plain, how: "renamed" },
   "retry on its way": { ...plain, how: "retry" },
   "reload on its way": { ...plain, how: "reload" },
   stranded: { ...plain, how: "stranded" },
@@ -123,7 +128,8 @@ interface Look {
   /** Online at the table, present but offline, or not there at all. */
   seat: "online" | "offline" | null;
 }
-const isReturn = ({ how }: History) => how === "return" || how === "voyage";
+const isReturn = ({ how }: History) =>
+  how === "return" || how === "voyage" || how === "renamed";
 function model(h: History): Look[] {
   const out: Look = {
     page: "/en/",
@@ -183,6 +189,10 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
         await phone.tell(CODE, "p0", { type: "START_GAME" });
         localStorage.setItem("kraken_player_name", "Nora");
         await phone.scan(CODE);
+      }
+      if (h.how === "renamed") {
+        phone.mute();
+        await phone.use((game) => void game.updateMyProfile("Nora", null));
       }
       await phone.drop();
       if (h.up) {
