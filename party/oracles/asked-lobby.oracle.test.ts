@@ -69,7 +69,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
     "Ångström | $t(x)",
     "M".repeat(20),
   ),
-  photo: fc.constantFrom("data:photo", "data:new"),
+  photo: fc.constantFrom("data:image/photo", "data:image/new"),
   troubles: fc.array(
     fc.oneof(
       // A request leaves after 10 ms, arrives after 15, and is answered at 20.
@@ -83,7 +83,7 @@ const plain: History = {
   seated: false,
   up: true,
   name: "Nora",
-  photo: "data:new",
+  photo: "data:image/new",
   troubles: [],
 };
 const cases: Record<string, History> = {
@@ -110,7 +110,7 @@ const cases: Record<string, History> = {
   "seated, request lost": { ...plain, seated: true, troubles: [12] },
 };
 function reached({ seated, up, name, photo, troubles }: History) {
-  const isNew = name !== phone.MY_NAME && photo !== "data:photo";
+  const isNew = name !== phone.MY_NAME && photo !== "data:image/photo";
   const [first, ...rest] = troubles;
   const isLost = up && typeof first === "number" && first >= 10 && first < 15;
   const states = [
@@ -271,6 +271,6 @@ oracleProperty<History, Look[]>({
     host: false,
     error: false,
     name: phone.MY_NAME,
-    photo: "data:new",
+    photo: "data:image/new",
   }),
 });

@@ -761,7 +761,7 @@ export const enter = (type: string, id: string, name: string) => ({
   type,
   playerId: id,
   playerName: name,
-  playerPhoto: "data:photo",
+  playerPhoto: "data:image/photo",
   secret: `secret-${id}`,
 });
 
@@ -842,7 +842,7 @@ export async function withPhone(
   localStorage.setItem("kraken_player_id", ME);
   localStorage.setItem("kraken_player_secret", `secret-${ME}`);
   localStorage.setItem("kraken_player_name", MY_NAME);
-  localStorage.setItem("kraken_player_photo", "data:photo");
+  localStorage.setItem("kraken_player_photo", "data:image/photo");
   try {
     for (const code of codes) {
       room(code);

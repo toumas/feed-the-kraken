@@ -25,6 +25,15 @@ const isServerOnly = (type: string) =>
 const isName = (name: unknown) =>
   typeof name === "string" && name.length <= MAX_NAME_LENGTH;
 
+/** Several times the size of a photo from the camera. */
+const MAX_PHOTO_LENGTH = 200_000;
+/** A picture in the message itself, or none. */
+const isPhoto = (photo: unknown) =>
+  photo == null ||
+  (typeof photo === "string" &&
+    photo.startsWith("data:image/") &&
+    photo.length <= MAX_PHOTO_LENGTH);
+
 export function createIdentity(secrets: Record<string, string> = {}): Identity {
   return { seats: new Map(), secrets: new Map(Object.entries(secrets)) };
 }
@@ -36,7 +45,8 @@ export function createIdentity(secrets: Record<string, string> = {}): Identity {
  * everything the connection sends afterwards. A join that moves the
  * connection off another seat names that seat in offline when no other tab
  * holds it. No secret opens a bot's seat. Every phone draws the players'
- * names, so a message with a name that is not text or is too long is dropped.
+ * names and photos, and a page cannot draw just anything, so a message with
+ * one that no page of the app sends is dropped.
  */
 export function admit(
   identity: Identity,
@@ -55,7 +65,8 @@ export function admit(
     const known = identity.secrets.get(seat);
     if (isBot(seat) || (known !== undefined && known !== secret))
       return { kind: "reject", error: "errors.seatTaken" };
-    if (!isName(fields.playerName)) return { kind: "drop" };
+    if (!isName(fields.playerName) || !isPhoto(fields.playerPhoto))
+      return { kind: "drop" };
     identity.secrets.set(seat, secret);
     // A tab that joins as another seat leaves the one it held.
     const left = release(identity, connectionId);
@@ -69,7 +80,10 @@ export function admit(
 
   const seat = identity.seats.get(connectionId);
   if (!seat) return { kind: "drop" };
-  if (type === "UPDATE_PROFILE" && !isName(fields.name))
+  if (
+    type === "UPDATE_PROFILE" &&
+    !(isName(fields.name) && isPhoto(fields.photoUrl))
+  )
     return { kind: "drop" };
   return {
     kind: "forward",

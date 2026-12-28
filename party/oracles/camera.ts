@@ -8,7 +8,7 @@ import * as phone from "./phone";
 type Answer = () => "works" | { error: string };
 
 /** The photo that a camera takes. */
-export const PHOTO = "data:taken";
+export const PHOTO = "data:image/taken";
 
 /** Gives the browser a camera, or none that a page can ask for. */
 export function giveCamera(answer: Answer | null, photo = PHOTO) {

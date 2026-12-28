@@ -91,7 +91,7 @@ interface Look {
   next: Profile;
 }
 function walk(history: History) {
-  let saved: Profile = { name: phone.MY_NAME, photo: "data:photo" };
+  let saved: Profile = { name: phone.MY_NAME, photo: "data:image/photo" };
   const reached = new Set<string>();
   let hasSaved = false;
   const looks = history.map(({ acts, offline }): Look => {
@@ -199,7 +199,7 @@ function driver(history: History, observe: (c: string, v: unknown) => void) {
 
 // --- Law --------------------------------------------------------------------
 
-const MIA: Profile = { name: phone.MY_NAME, photo: "data:photo" };
+const MIA: Profile = { name: phone.MY_NAME, photo: "data:image/photo" };
 oracleProperty<History, Look[]>({
   id: LAW,
   owns: ["app/components/MyProfile.tsx"],

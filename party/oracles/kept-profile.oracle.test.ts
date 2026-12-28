@@ -68,7 +68,7 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
     fc.record({
       tab: fc.constantFrom(0, 1),
       name: fc.constantFrom("Nora", "Zoe", phone.MY_NAME),
-      photo: fc.constantFrom("data:photo", "data:new"),
+      photo: fc.constantFrom("data:image/photo", "data:image/new"),
       cut: fc.constantFrom(null, ...CUTS),
       next: fc.constantFrom("nothing", "back", "reload", "join"),
     }),
@@ -83,11 +83,11 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
 const nora: Save = {
   tab: 0,
   name: "Nora",
-  photo: "data:new",
+  photo: "data:image/new",
   cut: 0,
   next: "nothing",
 };
-const zoe: Save = { ...nora, name: "Zoe", photo: "data:photo" };
+const zoe: Save = { ...nora, name: "Zoe", photo: "data:image/photo" };
 const one = (...saves: Save[]): History => ({
   tabs: 1,
   saves,
@@ -129,7 +129,7 @@ interface Look {
 }
 function walk({ tabs, saves, host, leaves }: History) {
   const reached = new Set<string>();
-  let table: Profile = { name: phone.MY_NAME, photo: "data:photo" };
+  let table: Profile = { name: phone.MY_NAME, photo: "data:image/photo" };
   // What the phone took for saved.
   let last: Profile = table;
   let isOnline = true;
@@ -312,7 +312,7 @@ oracleProperty<History, Look[]>({
   driver,
   check: (_, trace, looks) => check(LAW, trace, "look", looks),
   calibrations: calibration(LAW, "lost", "look", {
-    table: { name: phone.MY_NAME, photo: "data:photo" },
-    cards: [{ name: phone.MY_NAME, photo: "data:photo" }],
+    table: { name: phone.MY_NAME, photo: "data:image/photo" },
+    cards: [{ name: phone.MY_NAME, photo: "data:image/photo" }],
   }),
 });
