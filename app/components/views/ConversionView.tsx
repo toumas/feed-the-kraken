@@ -6,7 +6,7 @@ import { QUIZ_QUESTIONS } from "../../data/quiz";
 import { useCountdown } from "../../hooks/useCountdown";
 import { useT } from "../../i18n/client";
 import { isEligibleConversionTarget } from "../../utils/conversion-targets";
-import { Avatar } from "../Avatar";
+import { Converted } from "../Converted";
 import { FeedbackCard } from "../FeedbackCard";
 import { PlayerSelectionList } from "../PlayerSelectionList";
 import { Quiz } from "../Quiz";
@@ -40,14 +40,7 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
   // --- RESULTS VIEW ---
   if (conversionStatus.state === "COMPLETED" && round.result) {
     const { convertedPlayerId, correctAnswers } = round.result;
-    const isConverted = convertedPlayerId === myPlayerId;
     const isCorrect = correctAnswers.includes(myPlayerId);
-    const convertedPlayer = lobby.players.find(
-      (p) => p.id === convertedPlayerId,
-    );
-    const cultLeader = lobby.players.find(
-      (p) => lobby.assignments?.[p.id] === "CULT_LEADER",
-    );
 
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 animate-in fade-in duration-1000">
@@ -76,43 +69,11 @@ export function ConversionView({ onDismiss }: ConversionViewProps) {
             </FeedbackCard.Root>
           )}
 
-          {/* Conversion Result */}
-          {isConverted ? (
-            <div className="p-8 bg-amber-950/30 border border-amber-500/50 rounded-2xl text-center space-y-6">
-              <Eye className="w-16 h-16 text-amber-500 mx-auto" />
-              <h2 className="text-2xl font-black text-amber-500">
-                {t("conversion.youConverted")}
-              </h2>
-              <p className="text-amber-200">{t("conversion.nowCultist")}</p>
-              {cultLeader && (
-                <div className="bg-slate-900/50 p-4 rounded-xl border border-amber-900/30">
-                  <p className="text-xs text-amber-500/60 uppercase font-bold mb-2">
-                    {t("conversion.yourLeader")}
-                  </p>
-                  <div className="flex flex-col items-center gap-2">
-                    <Avatar url={cultLeader.photoUrl} size="lg" />
-                    <span className="text-lg font-bold text-amber-100">
-                      {cultLeader.name}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : isCultLeader && convertedPlayer ? (
-            <div className="p-8 bg-amber-950/30 border border-amber-500/50 rounded-2xl text-center space-y-6">
-              <CheckCircle className="w-16 h-16 text-amber-500 mx-auto" />
-              <h2 className="text-2xl font-black text-amber-500">
-                {t("conversion.conversionSuccessful")}
-              </h2>
-              <div className="flex flex-col items-center gap-2">
-                <Avatar url={convertedPlayer.photoUrl} size="lg" />
-                <span className="text-lg font-bold text-amber-100">
-                  {convertedPlayer.name}
-                </span>
-              </div>
-              <p className="text-amber-200">{t("conversion.joinedRanks")}</p>
-            </div>
-          ) : null}
+          <Converted
+            lobby={lobby}
+            myPlayerId={myPlayerId}
+            convertedPlayerId={convertedPlayerId}
+          />
 
           <button
             type="button"

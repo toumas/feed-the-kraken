@@ -31,7 +31,9 @@ import path from "node:path";
 const SOURCES = [
   "app/components/ActionButtons.tsx",
   "app/components/ConnectingView.tsx",
+  "app/components/Converted.tsx",
   "app/components/GameView.tsx",
+  "app/components/GunsGiven.tsx",
   "app/components/MyProfile.tsx",
   "app/components/Notices.tsx",
   "app/components/PlayerSelectionList.tsx",

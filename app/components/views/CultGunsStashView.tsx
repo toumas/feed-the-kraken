@@ -5,7 +5,6 @@ import {
   CheckCircle,
   Clock,
   Eye,
-  Frown,
   Minus,
   Plus,
   X,
@@ -19,6 +18,7 @@ import { useRefusal } from "../../hooks/useRefusal";
 import { useT } from "../../i18n/client";
 import { Avatar } from "../Avatar";
 import { FeedbackCard } from "../FeedbackCard";
+import { GunsGiven } from "../GunsGiven";
 import { Quiz } from "../Quiz";
 import { ReadyCheckModal } from "../ReadyCheckModal";
 
@@ -53,12 +53,12 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
       : undefined,
   );
 
-  if (!gunsStashStatus) return null;
+  if (!lobby || !gunsStashStatus) return null;
 
   // --- WAITING FOR PLAYERS PHASE ---
   if (gunsStashStatus.state === "WAITING_FOR_PLAYERS") {
     // Calculate progress for Cult Leader
-    const activePlayers = lobby?.players.filter((p) => !p.isEliminated) || [];
+    const activePlayers = lobby.players.filter((p) => !p.isEliminated);
 
     // Sort active players to show myself first, then others
     const sortedPlayers = [...activePlayers].sort((a, b) => {
@@ -181,7 +181,7 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
     }
 
     // Cult Leader View
-    const activePlayers = lobby?.players.filter((p) => !p.isEliminated) || [];
+    const activePlayers = lobby.players.filter((p) => !p.isEliminated);
     const usedGuns = Object.values(distribution).reduce(
       (sum, count) => sum + count,
       0,
@@ -303,17 +303,6 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
     const isCorrect =
       gunsStashStatus.results?.correctAnswers.includes(myPlayerId) || false;
 
-    const recipients = Object.entries(gunsStashStatus.distribution || {})
-      .filter(([_, count]) => count > 0)
-      .map(([playerId, count]) => {
-        const player = lobby?.players.find((p) => p.id === playerId);
-        return { player, count };
-      })
-      .filter(
-        (item): item is { player: (typeof lobby.players)[0]; count: number } =>
-          !!item.player,
-      );
-
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-6 animate-in fade-in duration-1000">
         <div className="max-w-md w-full space-y-8">
@@ -323,49 +312,10 @@ export function CultGunsStashView({ onDismiss }: { onDismiss: () => void }) {
             </h1>
           </div>
 
-          {/* Info Card: Public Guns Distribution Summary */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-            <div className="flex items-center gap-2 px-2 border-b border-slate-800 pb-3">
-              <span className="text-xl">🔫</span>
-              <h2 className="text-lg font-bold text-white uppercase tracking-tight">
-                {t("cultGunsStash.gunsDistribution")}
-              </h2>
-            </div>
-
-            {recipients.length > 0 ? (
-              <div className="space-y-3">
-                {recipients.map(({ player, count }) => (
-                  <div
-                    key={player.id}
-                    className="flex items-center justify-between p-3 rounded-xl bg-slate-800/50 border border-slate-700/50 group hover:border-amber-500/30 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <Avatar
-                        url={player.photoUrl}
-                        size="sm"
-                        className="w-10 h-10 border border-slate-700"
-                      />
-                      <span className="font-bold text-slate-100">
-                        {player.name}
-                      </span>
-                    </div>
-                    <div className="bg-amber-950/40 px-3 py-1 rounded-full border border-amber-900/50">
-                      <span className="text-amber-500 font-black font-mono">
-                        {t("cultGunsStash.playerReceivedGuns", { count })}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="py-8 text-center space-y-3">
-                <Frown className="w-12 h-12 text-slate-700 mx-auto" />
-                <p className="text-slate-400 italic">
-                  {t("cultGunsStash.nobodyReceivedGuns")}
-                </p>
-              </div>
-            )}
-          </div>
+          <GunsGiven
+            lobby={lobby}
+            distribution={gunsStashStatus.distribution ?? {}}
+          />
 
           {/* Quiz Result for Non-Leaders */}
           {!isCultLeader && (

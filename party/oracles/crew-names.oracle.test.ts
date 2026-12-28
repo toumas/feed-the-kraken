@@ -5,6 +5,7 @@
  *
  * ```ts
  * fed("p3"); leaves("p3") // → "Player p3 was not the Cult Leader", with p3's picture
+ * gives("p3", 3); leaves("p3") // → "Player p3: 3 guns"
  * card("PIRATE"); leaves("p2") // → the Pirate Crew still has p2
  * resetGame() // → p2 is still a fellow Pirate, gone or not
  * ```
@@ -20,11 +21,14 @@
  *
  * The model keeps the deal, who has been converted, and the results that the
  * player has not closed. Leaving changes none of them. The results that show
- * a name are the First Captain, a flogging and a feeding; the card names a
- * Pirate's mates as dealt, the Cult Leader's converts, and a convert's
- * leader. The driver plays a voyage on the real server and the app's own
+ * a name are the First Captain, a flogging, a feeding, a Guns Stash (who got
+ * how many, or that nobody did when no Cult Leader was there to give them)
+ * and a conversion, which names the convert to the Cult Leader and the leader
+ * to the convert; the card names a Pirate's mates as dealt, the Cult Leader's
+ * converts, and a convert's leader. The driver plays a voyage on the real server and the app's own
  * page. After every step it reads the names and pictures off each window,
- * and opens the role card.
+ * and opens the role card. A ritual's result it reads as it opens, and again
+ * once somebody has left meanwhile.
  *
  * Limits: feeding the Cult Leader ends the game with a window that names
  * nobody, and is not played. A Captain's search result names nobody either.
@@ -46,6 +50,7 @@ const LEADER = "p4";
 // --- Histories --------------------------------------------------------------
 
 const other = fc.constantFrom<string>("p0", "p1", "p2", "p3", "p4");
+const gunner = fc.constantFrom<string>("p0", "p1", "p2", "p3", "p4", ME);
 const act = fc.oneof(
   {
     weight: 5,
@@ -63,6 +68,17 @@ const act = fc.oneof(
     arbitrary: fc.record({
       k: fc.constant("convert" as const),
       who: fc.constantFrom<string>("p0", "p1", "p2", "p3", "p4", ME),
+      /** Who leaves while the result is open. */
+      leaver: fc.option(other),
+    }),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      k: fc.constant("guns" as const),
+      /** Who gets each of the three guns. */
+      to: fc.tuple(gunner, gunner, gunner),
+      leaver: fc.option(other),
     }),
   },
   {
@@ -94,7 +110,15 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
 const leave = (who: string): Act => ({ k: "leave", who });
 const feed = (who: string): Act => ({ k: "feed", who });
 const flog = (who: string): Act => ({ k: "flog", who });
-const convert = (who: string): Act => ({ k: "convert", who });
+const convert = (who: string, leaver: string | null = null): Act => ({
+  k: "convert",
+  who,
+  leaver,
+});
+const guns = (
+  to: [string, string, string],
+  leaver: string | null = null,
+): Act => ({ k: "guns", to, leaver });
 const read = (what: string): Act => ({ k: "read", what });
 const game = (mine: Mine, acts: Act[], captain = "p1", alone = false) => ({
   mine,
@@ -142,17 +166,39 @@ const cases: Record<string, History> = {
   ]),
 };
 
+Object.assign(cases, {
+  "convert left at once": game("CULT_LEADER", [convert("p2", "p2")]),
+  "leader left at once": game("SAILOR", [convert(ME, LEADER)]),
+  "all guns left": game("SAILOR", [guns(["p1", "p1", "p1"], "p1")]),
+  "some guns left": game("PIRATE", [guns(["p1", ME, "p2"], "p1")]),
+  "no guns": game("SAILOR", [leave(LEADER), guns(["p1", "p1", "p1"], "p1")]),
+});
+
 // --- Model ------------------------------------------------------------------
 
 type Look = {
   captain: string[];
   flogging: string[];
   feeding: string[];
+  /** What the ritual's result says, as it opens and after somebody left. */
+  ritual: string[][];
   /** The crew on my role card, or why nobody is there; null if it has none. */
   crew: string[] | string | null;
   /** What the card calls them, in the colour of their side. */
   title: string | null;
 };
+/** What a conversion says to its convert, or to the Cult Leader. */
+const outcome = (about: string, isLeader: boolean) =>
+  [
+    `Player ${about}`,
+    ...(isLeader
+      ? [
+          "YOU HAVE BEEN CONVERTED!",
+          "You are now a Cultist. Serve the Cult Leader.",
+          "Your Leader",
+        ]
+      : ["CONVERSION SUCCESSFUL", "Has joined your ranks as a Cultist."]),
+  ].sort();
 function walk({ mine, alone, captain, acts }: History) {
   const dealt: Record<string, string> = {
     p0: "SAILOR",
@@ -175,6 +221,8 @@ function walk({ mine, alone, captain, acts }: History) {
   >;
   let feeds = 0;
   let rituals = 0;
+  let isStashUsed = false;
+  let ritual: string[][] = [];
   let isReset = false;
   let isAgain = false;
   const looks: Look[] = [];
@@ -197,6 +245,7 @@ function walk({ mine, alone, captain, acts }: History) {
       captain: unread.captain.slice(0, 1),
       flogging: unread.flogging.slice(0, 1),
       feeding: unread.feeding.slice(0, 1),
+      ritual,
       crew,
       title: crew
         ? mine === "PIRATE" && !converts.includes(ME)
@@ -225,14 +274,23 @@ function walk({ mine, alone, captain, acts }: History) {
       reached.add("Cultist knows nobody");
   };
 
+  const plays = (p: string) => aboard.has(p) && !out.has(p);
+  // Two others stay, so that one of them can always ask for something.
+  const mayLeave = (who: string) =>
+    aboard.has(who) && OTHERS.filter((p) => p !== who && plays(p)).length >= 2;
+  /** The result stays as it opened, whoever leaves. */
+  const finish = (says: string[], leaver: string | null) => {
+    const goes = leaver !== null && mayLeave(leaver) ? leaver : null;
+    if (goes) aboard.delete(goes);
+    ritual = goes ? [says, says] : [says];
+    return goes;
+  };
+
   look();
   for (const a of acts) {
-    const plays = (p: string) => aboard.has(p) && !out.has(p);
+    ritual = [];
     if (a.k === "leave") {
-      // Two others stay, so that one of them can always ask for something.
-      if (!aboard.has(a.who)) continue;
-      const rest = OTHERS.filter((p) => p !== a.who && plays(p));
-      if (rest.length < 2) continue;
+      if (!mayLeave(a.who)) continue;
       aboard.delete(a.who);
     } else if (a.k === "feed" || a.k === "flog") {
       const asker = OTHERS.some((p) => p !== a.who && plays(p));
@@ -256,6 +314,38 @@ function walk({ mine, alone, captain, acts }: History) {
         continue;
       rituals++;
       converts.push(a.who);
+      const about = mine === "CULT_LEADER" ? a.who : a.who === ME && leader;
+      const leaver = finish(
+        about ? outcome(about, about === leader) : [],
+        a.leaver,
+      );
+      if (leaver && leaver === about)
+        reached.add(
+          about === leader ? "leader left at once" : "convert left at once",
+        );
+      steps.push({ ...a, leaver });
+      look();
+      continue;
+    } else if (a.k === "guns") {
+      if (isStashUsed || !a.to.every(plays)) continue;
+      isStashUsed = true;
+      const isLed = aboard.has(leader);
+      const count = (p: string) => a.to.filter((x) => x === p).length;
+      const given = [...new Set(a.to)].flatMap((p) => [
+        `Player ${p}`,
+        `Player ${p}: ${count(p)} ${count(p) === 1 ? "gun" : "guns"}`,
+      ]);
+      const nobody = ["Nobody received any guns from the stash."];
+      const leaver = finish(
+        ["🔫", "Guns Distribution", ...(isLed ? given : nobody)].sort(),
+        a.leaver,
+      );
+      if (!isLed) reached.add("no guns");
+      else if (leaver && count(leaver) > 0)
+        reached.add(count(leaver) === 3 ? "all guns left" : "some guns left");
+      steps.push({ ...a, leaver });
+      look();
+      continue;
     } else if (a.k === "read") {
       if (unread[a.what].length === 0) continue;
       unread[a.what].shift();
@@ -279,6 +369,7 @@ function walk({ mine, alone, captain, acts }: History) {
       flogged = new Set();
       converts = [];
       feeds = rituals = 0;
+      isStashUsed = false;
     }
     steps.push(a);
     look();
@@ -378,13 +469,49 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
         title: `${color} ${heading.textContent}`,
       };
     };
-    const look = async () =>
+    let ritual: string[][] = [];
+    /** All that the ritual's result says of players, in any order. */
+    const says = () => {
+      const heading = phone
+        .shown("h1")
+        .find((e) => e.textContent === "Ritual Complete");
+      const box = heading?.parentElement?.parentElement;
+      if (!box) return ["no result"];
+      const card = [...box.children].find(
+        (e) =>
+          e.querySelector("img") || /Guns|convert/i.test(`${e.textContent}`),
+      );
+      if (!card) return [];
+      const words = [...card.querySelectorAll("*")]
+        .filter((e) => !e.children.length && e.textContent)
+        .map((e) => `${e.textContent}`.replace(phone.MY_NAME, `Player ${ME}`));
+      const names = words.filter((x) => x.startsWith("Player ")).length;
+      const hasAll = card.querySelectorAll("img").length === names;
+      return words
+        .map((x, i) => (/^\d guns?$/.test(x) ? `${words[i - 1]}: ${x}` : x))
+        .sort()
+        .concat(hasAll ? [] : ["no picture"]);
+    };
+    /** The quiz ends, and somebody may leave before I close its result. */
+    const finish = async (leaver: string | null) => {
+      await phone.pass(QUIZ);
+      ritual = [says()];
+      if (leaver) {
+        await tell(CODE, leaver, { type: "LEAVE_LOBBY" });
+        ritual.push(says());
+      }
+      await press("Return to Ship");
+    };
+    const look = async () => {
       observe("named", {
         captain: named(TITLES.captain),
         flogging: named(TITLES.flogging),
         feeding: named(TITLES.feeding),
+        ritual,
         ...(await card()),
       });
+      ritual = [];
+    };
     const ask = async (type: string, answer: string, who: string) => {
       const by = others().find((p) => p !== who) as string;
       await tell(CODE, by, { type, targetPlayerId: who });
@@ -413,8 +540,25 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
             action: "PICK_PLAYER",
             targetId: a.who,
           });
-        await phone.pass(QUIZ);
-        await press("Return to Ship");
+        await finish(a.leaver);
+      } else if (a.k === "guns") {
+        await use((g) => void g.startGunsStash());
+        for (const p of others())
+          await tell(CODE, p, { type: "CONFIRM_CULT_GUNS_STASH_READY" });
+        await use((g) => void g.confirmGunsStashReady());
+        // One who has had a gun taken back is left with none.
+        const distribution: Record<string, number> = Object.fromEntries(
+          [...others(), ME].map((p) => [p, 0]),
+        );
+        for (const p of a.to) distribution[p]++;
+        if (leader === ME)
+          await use((g) => void g.submitGunsStashDistribution(distribution));
+        else if (plays(leader))
+          await tell(CODE, leader, {
+            type: "SUBMIT_CULT_GUNS_STASH_DISTRIBUTION",
+            distribution,
+          });
+        await finish(a.leaver);
       } else if (a.k === "read") {
         if (a.what === "captain") await press("To the Voyage!");
         else await press("Done", TITLES[a.what as "flogging"]);
@@ -445,6 +589,8 @@ const statement =
 oracleProperty<History, Look[]>({
   id: LAW,
   owns: [
+    "app/components/Converted.tsx",
+    "app/components/GunsGiven.tsx",
     "app/components/RoleTeam.tsx",
     "app/utils/crew.ts",
     "party/machine/gameMachine.ts#NO_VOYAGE",
@@ -476,6 +622,7 @@ oracleProperty<History, Look[]>({
     captain: ["p1"],
     flogging: [],
     feeding: [],
+    ritual: [],
     crew: "No other pirates",
     title: "red Pirate Crew",
   }),
