@@ -16,6 +16,8 @@
  *
  * For every action button on the game screen, a tap does what it says or the
  * screen says why not. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27.
+ * For every ritual a player starts, it begins or their screen says why not,
+ * also when another player's request got there first (decided on 2026-12-28).
  * That Back to Lobby always works is the endgame oracle's law.
  *
  * Four things decide a tap, the first that holds giving the reason: the
@@ -29,9 +31,8 @@
  *
  * Limits: a button that opens a list of players does what it says by opening
  * it; what the list does is the action-screens oracle's. A ritual covers the
- * screen of a player in the game, who then has no button to tap. A tap that
- * crosses another player's on its way to the table is not played. My phone
- * stays connected.
+ * screen of a player in the game, who then has no button to tap, or whose tap
+ * just before it came too late. My phone stays connected.
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -61,8 +62,12 @@ type Pick = (typeof PICKS)[number];
 type Ritual = (typeof RITUALS)[number];
 type Used = Pick | Ritual;
 type Button = (typeof BUTTONS)[number];
+/** What the table is asked for at the tap itself. */
+const CROSSERS = [...RITUALS, "deny"] as const;
+type Crosser = (typeof CROSSERS)[number];
 type Act =
   | `tap ${Button}`
+  | `cross ${Crosser} ${Pick}` // my tap leaves just before p1's request arrives
   | `open ${Used}` // p1 begins it, and it waits
   | `use ${Used}` // the others carry it out
   | "settle" // p1 calls off what waits
@@ -70,6 +75,8 @@ type Act =
 type History = { host: boolean; acts: Act[] };
 const tap = (b: Button): Act => `tap ${b}`;
 const open = (what: Used): Act => `open ${what}`;
+const cross = (what: Crosser, request: Pick): Act => `cross ${what} ${request}`;
+const CROSSINGS = CROSSERS.flatMap((b) => PICKS.map((p) => cross(b, p)));
 const spend = (what: Used): Act => `use ${what}`;
 
 const arbitrary: fc.Arbitrary<History> = fc.record({
@@ -84,6 +91,10 @@ const arbitrary: fc.Arbitrary<History> = fc.record({
       {
         weight: 4,
         arbitrary: fc.constantFrom<Act>(...[...PICKS, ...RITUALS].map(spend)),
+      },
+      {
+        weight: 3,
+        arbitrary: fc.constantFrom<Act>(...CROSSINGS),
       },
       { weight: 2, arbitrary: fc.constantFrom<Act>("settle") },
       { weight: 1, arbitrary: fc.constantFrom<Act>("win") },
@@ -147,6 +158,12 @@ const cases: Record<string, History> = {
       ]),
     ]),
   ),
+  ...Object.fromEntries(
+    CROSSINGS.map((act): [string, History] => [
+      act,
+      game([act, tap("convert")], act.startsWith("cross arm")),
+    ]),
+  ),
   won: game(["win", ...every, tap("lobby")]),
   "won, and out": game([tap("deny"), "win", ...every]),
 };
@@ -184,6 +201,8 @@ interface Look {
   /** What the table is busy with after it, or where the player is. */
   table: string;
   isOut: boolean;
+  /** Of a tap that crossed a request: what is still said once that is over. */
+  after?: string | null;
 }
 /** A button and its look: used up, or one of its group. */
 type Shown = [string, string];
@@ -284,6 +303,21 @@ function walk({ host, acts }: History) {
             : hasWon
               ? "won"
               : (busy ?? "idle")),
+      };
+    } else if (k === "cross") {
+      const [b, asks] = rest as [Crosser, Pick];
+      if (busy || hasWon || isOut || isSpent(asks)) continue;
+      if (b !== "deny" && isSpent(b)) continue;
+      // The request came first, so the table takes nothing else.
+      reached.add(act);
+      look = {
+        says: "busy",
+        // A denial stays open under the reason, to be tried again.
+        opens: b === "deny" ? b : null,
+        sends: [SENDS[b] as string],
+        table: asks,
+        isOut: false,
+        after: null,
       };
     } else if (k === "open") {
       const u = what as Used;
@@ -522,6 +556,30 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
       if (isRitual(b) && table === b && before !== b) await callOff();
     };
 
+    /** p1's request is at the table as I tap, and not yet on my phone. */
+    const tapAcross = async (b: Crosser, asks: Pick) => {
+      if (b === "deny") await press(LABELS.deny[0]);
+      phone.arrived();
+      await phone.atOnce(async () => {
+        await begin(asks);
+        await press(LABELS[b][b === "deny" ? 1 : 0] as string, undefined, 0);
+      });
+      const heard = () => {
+        const said = phone.texts().find((x) => x in WORDS);
+        return said ? WORDS[said] : null;
+      };
+      const tapped = {
+        says: heard(),
+        opens: has("Yes, I Deny Command") ? "deny" : null,
+        sends: phone.arrived(),
+        table: where(),
+        isOut: !amIn(),
+      };
+      await callOff();
+      observe("tap", { ...tapped, after: heard() });
+      if (tapped.opens) await press("Cancel");
+    };
+
     await phone.scan(CODE);
     if (h.host) {
       // Everyone else leaves the lobby and comes back, so I am the host.
@@ -549,7 +607,8 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
       if (k === "tap") {
         observe("board", board());
         await tapOn(what as Button);
-      } else if (k === "open") await begin(what as Used);
+      } else if (k === "cross") await tapAcross(...(rest as [Crosser, Pick]));
+      else if (k === "open") await begin(what as Used);
       else if (k === "use") {
         const victims = what === "feed" ? ["p3", "p0"] : ["p2"];
         await carryOut(what as Used, victims.find(plays) as string);
@@ -568,12 +627,14 @@ oracleProperty<History, ReturnType<typeof walk>>({
   owns: [
     "app/components/ActionButtons.tsx",
     "app/components/views/DenialView.tsx",
+    "app/hooks/useWaiting.ts",
+    "party/machine/prompts.ts#isTooLate",
   ],
   law: {
     statement: TAP,
-    authority: `Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: ${TAP}`,
+    authority: `Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: ${TAP} 2026-12-28: For every ritual a player starts, it begins or their screen says why not, also when another player's request got there first.`,
     limits:
-      "What a list of players does once open is the action-screens oracle's. A ritual covers the screen of a player in the game. A tap that crosses another player's on its way is not played. The phone stays connected.",
+      "What a list of players does once open is the action-screens oracle's. A ritual covers the screen of a player in the game, also when it began just before their tap. A crossing request is not Feed the Kraken. The phone stays connected.",
   },
   histories: {
     arbitrary,

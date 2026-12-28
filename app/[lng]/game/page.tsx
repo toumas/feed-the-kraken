@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { useLobbyPage } from "../../hooks/useLobbyPage";
+import { useWaiting } from "../../hooks/useWaiting";
 
 // Activity is available in React 19+ but types might be missing in some versions
 // @ts-expect-error
@@ -52,6 +53,7 @@ type LocalView = "NONE" | ActionScreen;
 
 export default function GamePage() {
   const isHere = useLobbyPage("/game");
+  useWaiting();
   const {
     lobby,
     myRole,

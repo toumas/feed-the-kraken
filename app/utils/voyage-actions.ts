@@ -25,7 +25,15 @@ export function isUsedUp(lobby: LobbyState, action: ActionScreen): boolean {
 }
 
 /** The request that waits for a player's answer. The table takes one. */
-export const openRequest = (lobby: LobbyState) =>
+export const openRequest = (
+  lobby: Pick<
+    LobbyState,
+    | "feedTheKrakenStatus"
+    | "floggingStatus"
+    | "offWithTongueStatus"
+    | "captainCabinSearchStatus"
+  >,
+) =>
   [
     lobby.feedTheKrakenStatus,
     lobby.floggingStatus,

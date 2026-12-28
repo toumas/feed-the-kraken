@@ -15,7 +15,7 @@ import { type Actor, createActor, type Snapshot } from "xstate";
 import { admit, createIdentity, release } from "./identity";
 import { type GameEvent, type GameSnapshot, gameMachine } from "./machine";
 import { setQuizDuration } from "./machine/constants";
-import { denialNotice } from "./machine/prompts";
+import { denialNotice, isTooLate } from "./machine/prompts";
 import { markPlayersOffline } from "./snapshot";
 import { gameStarted, viewFor } from "./visibility";
 
@@ -160,6 +160,10 @@ export class GameServer extends Server<Env> {
       // Read the open prompt before the answer closes it.
       const before = this.gameActor.getSnapshot();
       const notice = denialNotice(before.context, event);
+      if (isTooLate(before.context, event))
+        sender.send(
+          JSON.stringify({ type: "ERROR", message: "game.requestWaiting" }),
+        );
 
       // Inject room code for CREATE_LOBBY events
       if (event.type === "CREATE_LOBBY") {

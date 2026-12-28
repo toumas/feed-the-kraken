@@ -2,7 +2,7 @@
  * This oracle owns what the server tells the phones in reply to a message:
  * when it announces a started voyage, which joins it turns away and why,
  * whom it tells that a request was declined, the refused Captain claim of a
- * silenced player, which code a new lobby gets, what a joining phone is
+ * silenced player, whose ritual came after a request that still waits, which code a new lobby gets, what a joining phone is
  * shown, what a connecting phone is sent, and the reply to a message it
  * cannot read. It is checked on the messages each phone receives from
  * `GameServer.onMessage`, which it owns in party/index.ts with
@@ -90,7 +90,8 @@
  *
  * Limits: the role counts stay the table's and the deal automatic, so the
  * gate is the host and five seats; the deal oracle owns the rest of it.
- * Only flogging and tongue requests are made. A view is told apart by the
+ * Only flogging and tongue requests are made, and a Cult Cabin Search is the
+ * only ritual; the dashboard-taps oracle plays the others. A view is told apart by the
  * roles it shows; no ritual runs that would show more. A message of an
  * unknown type is readable: the game ignores it, and one named after
  * XState's own events never reaches it.
@@ -125,6 +126,7 @@ const TAB = 7;
 const seatOf = (n: number) => `p${n}`;
 const SILENCED = "errors.silencedCannotClaimCaptain";
 const INVALID = "Invalid message format";
+const WAITING = "game.requestWaiting";
 const DENIED = {
   flog: "errors.floggingDenied",
   tongue: "errors.offWithTongueDenied",
@@ -478,6 +480,20 @@ const cases = {
       { k: "claim", phone: 1, role: "CREW" },
     ],
   },
+  // A ritual tapped while another player's request waits, and again after.
+  crossed: {
+    ...plain,
+    acts: [
+      ...voyage,
+      { k: "restart" },
+      { k: "join", phone: 0 },
+      { k: "join", phone: 1 },
+      { k: "ask", kind: "tongue", phone: 0, target: 2, yes: true },
+      { k: "claim", phone: 1, role: "CREW" },
+      { k: "cancel", phone: 0 },
+      { k: "claim", phone: 1, role: "CREW" },
+    ],
+  },
   // Back to Lobby ends the voyage under a waiting request, so a newcomer
   // may join.
   waitingBack: {
@@ -504,6 +520,7 @@ type Step = {
   left: [number, string][];
   notice: [number, string][];
   claim: [number, string][];
+  late: [number, string][];
   invalid: [number, string][];
   broken: number;
   view: string[] | null;
@@ -570,6 +587,7 @@ function model(h: History) {
       left: [],
       notice: [],
       claim: [],
+      late: [],
       invalid: [],
       broken: 0,
       view: null,
@@ -760,6 +778,11 @@ function model(h: History) {
         if (refused) reach.add("silenced");
         if (mine && !seated) reach.add("goneClaim");
         if (refused) step.claim.push([from, SILENCED]);
+        // The search is a ritual, and the open request got there first.
+        if (waiting && mine && roster.length >= 2) {
+          step.late.push([from, WAITING]);
+          reach.add("crossed");
+        }
         if (searching) shown = refused ? {} : { [mine]: a.role };
         landed.push(shown);
         break;
@@ -1074,6 +1097,10 @@ async function driver(h: History, observe: Observe) {
         errors((m) => m.message === SILENCED),
       );
       observe(
+        "late",
+        errors((m) => m.message === WAITING),
+      );
+      observe(
         "invalid",
         errors((m) => m.message === INVALID),
       );
@@ -1178,6 +1205,14 @@ const laws: [string, Field[], string, string, State, unknown][] = [
     [],
   ],
   [
+    "server-late",
+    ["late"],
+    "For every ritual a player starts while a request waits for its answer, that phone alone gets game.requestWaiting; no other message gets it.",
+    "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-28: for every ritual a player starts, it begins or their screen says why not, also when another player's request got there first.",
+    "crossed",
+    [],
+  ],
+  [
     "server-notice",
     ["notice"],
     "For every declined flogging or tongue request, each phone that holds the asker's seat, and no other, gets the decline.",
@@ -1253,12 +1288,13 @@ for (const [law, fields, statement, authority, at, wrong] of laws) {
       "party/index.ts#GameServer.onMessage",
       "party/index.ts#GameServer.onStart",
       "party/index.ts#GameServer.onConnect",
+      "party/machine/prompts.ts#isTooLate",
     ],
     law: {
       statement,
       authority,
       limits:
-        "Table role counts and an automatic deal: the gate is the host and five seats. Only flogging and tongue requests are made. A view is told apart by the roles it shows. A message of an unknown type is readable, and the game ignores it.",
+        "Table role counts and an automatic deal: the gate is the host and five seats. Only flogging and tongue requests are made, and a Cult Cabin Search is the only ritual. A view is told apart by the roles it shows. A message of an unknown type is readable, and the game ignores it.",
     },
     histories: histories(),
     model,

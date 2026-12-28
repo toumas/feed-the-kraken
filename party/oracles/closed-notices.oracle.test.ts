@@ -380,7 +380,11 @@ function driver(
 
 oracleProperty<History, (string | null)[]>({
   id: LAW,
-  owns: ["app/hooks/useUnread.ts", "party/machine/gameMachine.ts#cancelPicks"],
+  owns: [
+    "app/hooks/useUnread.ts",
+    "app/hooks/useWaiting.ts",
+    "party/machine/gameMachine.ts#cancelPicks",
+  ],
   law: {
     statement:
       "For every notice or error, once closed it stays closed, and it goes away when the action it belongs to ends.",

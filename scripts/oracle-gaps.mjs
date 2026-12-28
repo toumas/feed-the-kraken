@@ -35,6 +35,7 @@ const SOURCES = [
   "app/components/ConnectingView.tsx",
   "app/components/Converted.tsx",
   "app/components/FoundCard.tsx",
+  "app/hooks/useWaiting.ts",
   "app/components/GameView.tsx",
   "app/components/GunsGiven.tsx",
   "app/components/LanguageSelector.tsx",

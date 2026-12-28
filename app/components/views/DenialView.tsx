@@ -7,6 +7,7 @@ import { useT } from "../../i18n/client";
 import { openRequest } from "../../utils/voyage-actions";
 import { GameHeader } from "../GameHeader";
 import { InlineError } from "../InlineError";
+import { Notices } from "../Notices";
 
 interface DenialViewProps {
   onDismiss: () => void;
@@ -37,6 +38,7 @@ export function DenialView({ onDismiss }: DenialViewProps) {
           title={t("denial.title")}
           icon={<AlertTriangle className="w-5 h-5 text-red-500" />}
         />
+        <Notices className="mx-6 mt-4" />
         <div className="p-6">
           <div className="flex-1 flex flex-col items-center justify-center space-y-8">
             <div className="w-24 h-24 rounded-full bg-red-900/20 flex items-center justify-center border-4 border-red-900/50 mb-4">

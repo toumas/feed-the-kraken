@@ -1,3 +1,4 @@
+import { openRequest } from "../../app/utils/voyage-actions";
 import type { GameContext, GameEvent } from "./types";
 
 /** A request that waits for one player's answer. */
@@ -74,6 +75,19 @@ export function isAsker(
 ) {
   return (promptFor(context, response) as Prompt).initiatorId === sender(event);
 }
+
+const AT_ONCE: GameEvent["type"][] = [
+  "START_CONVERSION",
+  "START_CULT_GUNS_STASH",
+  "START_CULT_CABIN_SEARCH",
+  "DENIAL_OF_COMMAND",
+];
+/**
+ * Whether a tap that acts at once comes to nothing, as another request got to
+ * the table first. The phone did not know of it yet, so its player is told.
+ */
+export const isTooLate = (context: GameContext, { type }: GameEvent) =>
+  AT_ONCE.includes(type) && openRequest(context) !== undefined;
 
 /** What `to`, who asked, is told. */
 export type Denial = { to: string; message: string };
