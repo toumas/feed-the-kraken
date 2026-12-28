@@ -29,6 +29,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
 const SOURCES = [
+  "app/api/feedback/route.ts",
   "app/components/ActionButtons.tsx",
   "app/components/ConnectingView.tsx",
   "app/components/Converted.tsx",
