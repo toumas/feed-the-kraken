@@ -27,6 +27,13 @@ export function MyProfile({ me, rank, onSave }: MyProfileProps) {
         <ProfileEditor.Photo />
         <ProfileEditor.Name />
         <ProfileEditor.Submit />
+        <button
+          type="button"
+          onClick={() => setIsEditing(false)}
+          className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold transition-colors"
+        >
+          {t("actions.cancel")}
+        </button>
       </ProfileEditor.Root>
     );
   return (
