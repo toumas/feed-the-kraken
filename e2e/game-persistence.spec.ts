@@ -29,6 +29,7 @@ test("Game persistence across reloads", async ({ page }) => {
   }
 
   // 3. Start Game
+  await expect(page.getByText("Crew Manifest (5)")).toBeVisible();
   await page.getByRole("button", { name: "Start Voyage" }).click();
 
   // Handle Captain Announcement Modal

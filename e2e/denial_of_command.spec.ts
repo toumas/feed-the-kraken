@@ -22,6 +22,7 @@ test.describe("Denial of Command Elimination", () => {
     for (let i = 0; i < 4; i++) {
       await hostPage.getByRole("button", { name: "Debug Bot" }).click();
     }
+    await expect(hostPage.getByText("Crew Manifest (5)")).toBeVisible();
     await hostPage.getByRole("button", { name: "Start Voyage" }).click();
 
     // Handle Captain Announcement Modal

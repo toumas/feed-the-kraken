@@ -23,6 +23,7 @@ test("Team Composition component appears in game", async ({ page }) => {
   }
 
   // Start game
+  await expect(page.getByText("Crew Manifest (5)")).toBeVisible();
   await page.click("text=Start Voyage");
 
   // Dismiss "First Captain Appointed!" popup
