@@ -1,21 +1,23 @@
 /**
  * This oracle owns what the table does with a message whose shape no page of
  * the app sends: a name that is not text or is longer than the name field
- * takes, a photo that is no picture or a huge one, and a confirmation of a
- * role that nobody has picked.
+ * takes, a photo that is no picture or a huge one, a claim of a role that the
+ * Cult Cabin Search does not have, and a confirmation of a role that nobody
+ * has picked.
  *
  * ```ts
  * admit(identity, wire, { type: "JOIN_LOBBY", playerName: { a: 1 }, … }) // → { kind: "drop" }
  * admit(identity, wire, { type: "UPDATE_PROFILE", name: 7, … }) // → { kind: "drop" }
  * admit(identity, wire, { type: "UPDATE_PROFILE", name: "Z".repeat(21), … }) // → { kind: "drop" }
  * admit(identity, wire, { type: "UPDATE_PROFILE", photoUrl: { src: 1 }, … }) // → { kind: "drop" }
+ * admit(identity, wire, { type: "CLAIM_CULT_CABIN_SEARCH_ROLE", role: 7 }) // → { kind: "drop" }
  * send({ type: "CONFIRM_ROLE", playerId: "p1" }) // → nothing changes before p1 picks
  * ```
  *
  * Why not let the sender live with it? A name is drawn on every phone, and a
  * page cannot draw an object, so one bad name took the game from everybody. A
  * name of a thousand letters fills everybody's screen.
- * A photo that is an object did the same.
+ * A photo that is an object, or a role that is a number, did the same.
  * And a confirmation without a pick locked its player out of picking, so the
  * whole table waited.
  *
@@ -24,7 +26,8 @@
  * that a phone sends, nothing changes; the name field counts them as
  * JavaScript does, so an emoji is two. For every photo a phone sends, the
  * server accepts only a picture of at most 200,000 characters, or no photo.
- * Decisions by Tuomas Ukkola (GitHub toumas),
+ * For every role claimed in the Cult Cabin Search, only Captain, Navigator,
+ * Lieutenant and Crew count. Decisions by Tuomas Ukkola (GitHub toumas),
  * 2026-12-26 and 2026-12-28.
  *
  * The model answers whether the message is one the table takes, and then
@@ -84,14 +87,36 @@ const PHOTOS = {
 } as const;
 type Photo = keyof typeof PHOTOS;
 const photos = Object.keys(PHOTOS) as Photo[];
+const ROLES = {
+  CAPTAIN: "CAPTAIN",
+  NAVIGATOR: "NAVIGATOR",
+  LIEUTENANT: "LIEUTENANT",
+  CREW: "CREW",
+  small: "crew",
+  empty: "",
+  word: "COOK",
+  inherited: "constructor",
+  number: 0,
+  nothing: null,
+  missing: undefined,
+  list: ["CREW"],
+  object: {},
+} as const;
+type Role = keyof typeof ROLES;
+const roles = Object.keys(ROLES) as Role[];
 const SENDS = ["create", "join", "rejoin", "profile"] as const;
 type Send = (typeof SENDS)[number];
 const PICKS = ["none", "picked", "confirmed", "cleared"] as const;
 type Pick = (typeof PICKS)[number];
-type History = `${Send} ${Name}` | `${Send}-photo ${Photo}` | `confirm ${Pick}`;
+type History =
+  | `${Send} ${Name}`
+  | `${Send}-photo ${Photo}`
+  | `claim ${Role}`
+  | `confirm ${Pick}`;
 const all: History[] = [
   ...SENDS.flatMap((send) => names.map((name): History => `${send} ${name}`)),
   ...SENDS.flatMap((send) => photos.map((p): History => `${send}-photo ${p}`)),
+  ...roles.map((role): History => `claim ${role}`),
   ...PICKS.map((pick): History => `confirm ${pick}`),
 ];
 
@@ -109,7 +134,10 @@ interface Outcome {
 /** What the message says, and whether the table takes it. */
 function read(history: History) {
   const [what, how] = history.split(" ") as [string, string];
-  const [send, isPhoto] = what.split("-") as [Send | "confirm", string?];
+  const [send, isPhoto] = what.split("-") as [
+    Send | "claim" | "confirm",
+    string?,
+  ];
   const name = isPhoto ? "Zoe" : NAMES[how as Name];
   const photo = isPhoto ? PHOTOS[how as Photo] : "data:image/new";
   const isName = typeof name === "string" && name.length <= 20;
@@ -130,6 +158,12 @@ function model(history: History): Outcome {
         changes: how === "picked" ? "confirmed" : "nothing",
         free: null,
       };
+    case "claim": {
+      const isRole = ["CAPTAIN", "NAVIGATOR", "LIEUTENANT", "CREW"].some(
+        (role) => role === ROLES[how as Role],
+      );
+      return { changes: isRole ? `p4 claims ${how}` : "nothing", free: null };
+    }
     // The room has its lobby already, so nobody creates another there.
     case "create":
       return { changes: "nothing", free: !isProfile };
@@ -180,17 +214,26 @@ async function driver(
           await confirm(id);
         }
     }
+    if (send === "claim") {
+      await tell(CODE, "p0", { type: "START_GAME" });
+      await tell(CODE, "p1", { type: "START_CULT_CABIN_SEARCH" });
+    }
     const profile = { playerName: name, playerPhoto: photo };
     const message: Record<typeof send, [string, phone.Message]> = {
       create: ["p9", { ...enter("CREATE_LOBBY", "p9", ""), ...profile }],
       join: ["p9", { ...enter("JOIN_LOBBY", "p9", ""), ...profile }],
       rejoin: ["p4", { ...enter("JOIN_LOBBY", "p4", ""), ...profile }],
       profile: ["p4", { type: "UPDATE_PROFILE", name, photoUrl: photo }],
+      claim: [
+        "p4",
+        { type: "CLAIM_CULT_CABIN_SEARCH_ROLE", role: ROLES[how as Role] },
+      ],
       confirm: ["p4", { type: "CONFIRM_ROLE" }],
     };
     const before = table();
     await tell(CODE, ...message[send]);
-    const { players, roleSelectionStatus } = phone.at(CODE).context;
+    const { players, roleSelectionStatus, cabinSearchStatus } =
+      phone.at(CODE).context;
     const seat = players.find((p) => p.id === (send === "join" ? "p9" : "p4"));
     const profileNow = as(seat?.name, seat?.photoUrl);
     const says = {
@@ -198,6 +241,7 @@ async function driver(
       join: seat && `p9 joins ${profileNow}`,
       rejoin: `p4 is ${profileNow}`,
       profile: `p4 is ${profileNow}`,
+      claim: `p4 claims ${cabinSearchStatus?.claims.p4}`,
       confirm: roleSelectionStatus?.selections.p4?.confirmed && "confirmed",
     };
     const changes = table() === before ? "nothing" : says[send];
@@ -222,13 +266,14 @@ oracleProperty<History, Outcome>({
     "party/identity.ts#admit",
     "party/identity.ts#isName",
     "party/identity.ts#isPhoto",
+    "party/identity.ts#isCabinRole",
     "party/machine/gameMachine.ts#confirmPick",
   ],
   law: {
     statement:
-      "For every message a phone sends, a name that isn't text or is longer than 20 characters, a photo that isn't a picture of at most 200,000 characters, or a confirmation without a pick, changes nothing.",
+      "For every message a phone sends, a name that isn't text or is longer than 20 characters, a photo that isn't a picture of at most 200,000 characters, a claim of a role other than Captain, Navigator, Lieutenant or Crew, or a confirmation without a pick, changes nothing.",
     authority:
-      "Decisions by Tuomas Ukkola (GitHub toumas). 2026-12-26: a name that isn't text or a confirmation without a pick changes nothing; for every name longer than 20 characters that a phone sends, nothing changes. app/components/ProfileEditor.tsx: the name field takes 20. 2026-12-28: for every photo a phone sends, the server accepts only a picture of at most 200,000 characters, or no photo.",
+      "Decisions by Tuomas Ukkola (GitHub toumas). 2026-12-26: a name that isn't text or a confirmation without a pick changes nothing; for every name longer than 20 characters that a phone sends, nothing changes. app/components/ProfileEditor.tsx: the name field takes 20. 2026-12-28: for every photo a phone sends, the server accepts only a picture of at most 200,000 characters, or no photo; for every role claimed in the Cult Cabin Search, only Captain, Navigator, Lieutenant and Crew count.",
     limits:
       "Any text of up to 20 characters is a name, the empty one too. A picture is an address that begins with data:image/, whatever follows; a message without a photo says there is none.",
   },

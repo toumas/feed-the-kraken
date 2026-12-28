@@ -34,6 +34,9 @@ const isPhoto = (photo: unknown) =>
     photo.startsWith("data:image/") &&
     photo.length <= MAX_PHOTO_LENGTH);
 
+const CABIN_ROLES: unknown[] = ["CAPTAIN", "NAVIGATOR", "LIEUTENANT", "CREW"];
+const isCabinRole = (role: unknown) => CABIN_ROLES.includes(role);
+
 export function createIdentity(secrets: Record<string, string> = {}): Identity {
   return { seats: new Map(), secrets: new Map(Object.entries(secrets)) };
 }
@@ -45,8 +48,8 @@ export function createIdentity(secrets: Record<string, string> = {}): Identity {
  * everything the connection sends afterwards. A join that moves the
  * connection off another seat names that seat in offline when no other tab
  * holds it. No secret opens a bot's seat. Every phone draws the players'
- * names and photos, and a page cannot draw just anything, so a message with
- * one that no page of the app sends is dropped.
+ * names, photos and cabin roles, and a page cannot draw just anything, so a
+ * message with one that no page of the app sends is dropped.
  */
 export function admit(
   identity: Identity,
@@ -81,8 +84,9 @@ export function admit(
   const seat = identity.seats.get(connectionId);
   if (!seat) return { kind: "drop" };
   if (
-    type === "UPDATE_PROFILE" &&
-    !(isName(fields.name) && isPhoto(fields.photoUrl))
+    (type === "UPDATE_PROFILE" &&
+      !(isName(fields.name) && isPhoto(fields.photoUrl))) ||
+    (type === "CLAIM_CULT_CABIN_SEARCH_ROLE" && !isCabinRole(fields.role))
   )
     return { kind: "drop" };
   return {
