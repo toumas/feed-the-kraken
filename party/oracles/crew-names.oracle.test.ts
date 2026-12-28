@@ -24,14 +24,15 @@
  * a name are the First Captain, a flogging, a feeding, a Guns Stash (who got
  * how many, or that nobody did when no Cult Leader was there to give them)
  * and a conversion, which names the convert to the Cult Leader and the leader
- * to the convert; the card names a Pirate's mates as dealt, the Cult Leader's
+ * to the convert, and a Captain's Cabin Search, which names the player whose
+ * card was found; the role card names a Pirate's mates as dealt, the Cult Leader's
  * converts, and a convert's leader. The driver plays a voyage on the real server and the app's own
  * page. After every step it reads the names and pictures off each window,
  * and opens the role card. A ritual's result it reads as it opens, and again
  * once somebody has left meanwhile.
  *
  * Limits: feeding the Cult Leader ends the game with a window that names
- * nobody, and is not played. A Captain's search result names nobody either.
+ * nobody, and is not played.
  * The list of the crew shows who is aboard, not who has left. Names and
  * pictures stay as they were when the voyage began.
  */
@@ -82,6 +83,16 @@ const act = fc.oneof(
     }),
   },
   {
+    weight: 4,
+    arbitrary: fc.record({
+      k: fc.constant("search" as const),
+      who: other,
+      /** Who leaves, and whether before I look at the card or as I do. */
+      leaver: fc.option(other),
+      early: fc.boolean(),
+    }),
+  },
+  {
     weight: 2,
     arbitrary: fc.record({
       k: fc.constant("read" as const),
@@ -119,6 +130,11 @@ const guns = (
   to: [string, string, string],
   leaver: string | null = null,
 ): Act => ({ k: "guns", to, leaver });
+const search = (
+  who: string,
+  leaver: string | null = null,
+  early = false,
+): Act => ({ k: "search", who, leaver, early });
 const read = (what: string): Act => ({ k: "read", what });
 const game = (mine: Mine, acts: Act[], captain = "p1", alone = false) => ({
   mine,
@@ -171,6 +187,11 @@ Object.assign(cases, {
   "leader left at once": game("SAILOR", [convert(ME, LEADER)]),
   "all guns left": game("SAILOR", [guns(["p1", "p1", "p1"], "p1")]),
   "some guns left": game("PIRATE", [guns(["p1", ME, "p2"], "p1")]),
+  "searched one left at once": game("SAILOR", [search("p2", "p2")]),
+  "searched one left before I looked": game("PIRATE", [
+    search("p0"),
+    search("p2", "p2", true),
+  ]),
   "no guns": game("SAILOR", [leave(LEADER), guns(["p1", "p1", "p1"], "p1")]),
 });
 
@@ -180,7 +201,7 @@ type Look = {
   captain: string[];
   flogging: string[];
   feeding: string[];
-  /** What the ritual's result says, as it opens and after somebody left. */
+  /** What the ritual's or search's result says, before and after a leave. */
   ritual: string[][];
   /** The crew on my role card, or why nobody is there; null if it has none. */
   crew: string[] | string | null;
@@ -213,14 +234,17 @@ function walk({ mine, alone, captain, acts }: History) {
   const reached = new Set<string>();
   let aboard = new Set(EVERYONE);
   let out = new Set<string>();
-  let flogged = new Set<string>();
+  /** Whose card has been seen, so nobody converts them. */
+  let known = new Set<string>();
   let converts: string[] = [];
   let unread = { captain: [captain], flogging: [], feeding: [] } as Record<
     string,
     string[]
   >;
+  let isFlogged = false;
   let feeds = 0;
   let rituals = 0;
+  let searches = 0;
   let isStashUsed = false;
   let ritual: string[][] = [];
   let isReset = false;
@@ -296,8 +320,9 @@ function walk({ mine, alone, captain, acts }: History) {
       const asker = OTHERS.some((p) => p !== a.who && plays(p));
       if (!plays(a.who) || !asker) continue;
       if (a.k === "flog") {
-        if (flogged.size > 0) continue;
-        flogged.add(a.who);
+        if (isFlogged) continue;
+        isFlogged = true;
+        known.add(a.who);
         unread.flogging.push(a.who);
       } else {
         const rest = OTHERS.filter((p) => p !== a.who && plays(p));
@@ -310,7 +335,7 @@ function walk({ mine, alone, captain, acts }: History) {
       // The leader picks a player in the game who is not theirs yet, and whom
       // no card has shown to be of another crew.
       if (rituals === 3 || !plays(leader) || !plays(a.who)) continue;
-      if (a.who === leader || flogged.has(a.who) || converts.includes(a.who))
+      if (a.who === leader || known.has(a.who) || converts.includes(a.who))
         continue;
       rituals++;
       converts.push(a.who);
@@ -322,6 +347,23 @@ function walk({ mine, alone, captain, acts }: History) {
       if (leaver && leaver === about)
         reached.add(
           about === leader ? "leader left at once" : "convert left at once",
+        );
+      steps.push({ ...a, leaver });
+      look();
+      continue;
+    } else if (a.k === "search") {
+      if (searches === 2 || !plays(a.who)) continue;
+      searches++;
+      // No card makes a Cultist of a player whose cabin was searched.
+      known.add(a.who);
+      const says = [`You found Player ${a.who}'s loyalty card!`];
+      const leaver = finish(says, a.leaver);
+      if (a.early) ritual = [says];
+      if (leaver === a.who)
+        reached.add(
+          a.early
+            ? "searched one left before I looked"
+            : "searched one left at once",
         );
       steps.push({ ...a, leaver });
       look();
@@ -366,9 +408,10 @@ function walk({ mine, alone, captain, acts }: History) {
         feeding: [],
       };
       out = new Set();
-      flogged = new Set();
+      known = new Set();
       converts = [];
-      feeds = rituals = 0;
+      feeds = rituals = searches = 0;
+      isFlogged = false;
       isStashUsed = false;
     }
     steps.push(a);
@@ -502,6 +545,21 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
       }
       await press("Return to Ship");
     };
+    /** Opens the searched player's card, and reads whom it says it is of. */
+    const openSearched = async () => {
+      const button = phone
+        .shown("button")
+        .filter((b) => b.textContent?.startsWith("Tap 5 times"))
+        .pop();
+      for (let i = 0; i < 5; i++) await phone.tap(button as Element, 0);
+    };
+    const searched = () => {
+      const text = phone.shown('[data-testid="role-description"]').pop();
+      const picture = text?.parentElement?.querySelector("img");
+      return [text?.textContent ?? "no card"].concat(
+        picture ? [] : ["no picture"],
+      );
+    };
     const look = async () => {
       observe("named", {
         captain: named(TITLES.captain),
@@ -541,6 +599,25 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
             targetId: a.who,
           });
         await finish(a.leaver);
+      } else if (a.k === "search") {
+        await use((g) => void g.handleCabinSearch(a.who));
+        await tell(CODE, a.who, {
+          type: "CABIN_SEARCH_RESPONSE",
+          confirmed: true,
+        });
+        const go = async () => {
+          if (a.leaver) await tell(CODE, a.leaver, { type: "LEAVE_LOBBY" });
+        };
+        if (a.early) await go();
+        await openSearched();
+        ritual = [searched()];
+        if (!a.early && a.leaver) {
+          await go();
+          ritual.push(searched());
+        }
+        // The card closes by itself, and its window at a tap.
+        await phone.pass(6000);
+        await use((g) => g.cabinSearchResult?.close());
       } else if (a.k === "guns") {
         await use((g) => void g.startGunsStash());
         for (const p of others())
@@ -590,6 +667,7 @@ oracleProperty<History, Look[]>({
   id: LAW,
   owns: [
     "app/components/Converted.tsx",
+    "app/components/FoundCard.tsx",
     "app/components/GunsGiven.tsx",
     "app/components/RoleTeam.tsx",
     "app/utils/crew.ts",
@@ -600,7 +678,7 @@ oracleProperty<History, Look[]>({
     statement,
     authority: `Decision by Tuomas Ukkola (GitHub toumas), 2026-12-27: ${statement}`,
     limits:
-      "Six players dealt by hand, of whom at least two others stay. Feeding the Cult Leader and a Captain's search show windows that name nobody. The list of the crew shows who is aboard. Names and pictures stay as they were when the voyage began.",
+      "Six players dealt by hand, of whom at least two others stay. Feeding the Cult Leader shows a window that names nobody. The list of the crew shows who is aboard. Names and pictures stay as they were when the voyage began.",
   },
   histories: {
     arbitrary,

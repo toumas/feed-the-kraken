@@ -7,8 +7,8 @@ import { useT } from "../../i18n/client";
 import type { Role } from "../../types";
 import { getRoleColor } from "../../utils/role-utils";
 import { openRequest } from "../../utils/voyage-actions";
-import { Avatar } from "../Avatar";
 import { ConfirmationModal } from "../ConfirmationModal";
+import { FoundCard } from "../FoundCard";
 import { GameHeader } from "../GameHeader";
 import { Notices } from "../Notices";
 import { PlayerSelectionList } from "../PlayerSelectionList";
@@ -89,9 +89,6 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
     if (handleCabinSearch(targetId)) setError(null);
   };
 
-  const targetPlayer = cabinSearchResult
-    ? lobby.players.find((p) => p.id === cabinSearchResult.targetPlayerId)
-    : null;
   const resultRoleInfo = cabinSearchResult
     ? getRoleDetails(cabinSearchResult.role)
     : null;
@@ -190,16 +187,10 @@ export function CabinSearchView({ onDismiss }: CabinSearchViewProps) {
                       </RoleReveal.Title>
                     </>
                   )}
-                  <div className="flex justify-center">
-                    <Avatar
-                      url={targetPlayer?.photoUrl}
-                      size="lg"
-                      className="ring-4 ring-slate-800"
-                    />
-                  </div>
-                  <RoleReveal.Description>
-                    {t("cabinSearch.foundCard", { name: targetPlayer?.name })}
-                  </RoleReveal.Description>
+                  <FoundCard
+                    lobby={lobby}
+                    playerId={cabinSearchResult.targetPlayerId}
+                  />
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <RoleReveal.HideInstruction />
                     <RoleReveal.CloseButton />
