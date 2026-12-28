@@ -47,6 +47,7 @@ const SOURCES = [
   "app/hooks/useDraft.ts",
   "app/hooks/useLobbyPage.ts",
   "app/hooks/useRefusal.ts",
+  "app/hooks/useSending.ts",
   "app/hooks/useStart.ts",
   "app/hooks/useTableClock.ts",
   "app/hooks/useUnread.ts",

@@ -2,6 +2,7 @@
 
 import { MessageSquare, Send } from "lucide-react";
 import { useState } from "react";
+import { useSending } from "../hooks/useSending";
 import { useT } from "../i18n/client";
 import type { AnonymizedGameState } from "../utils/anonymize-game-state";
 import { ConfirmationModal } from "./ConfirmationModal";
@@ -20,18 +21,14 @@ export function FeedbackModal({
   const { t } = useT("common");
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<
-    "idle" | "submitting" | "success" | "error"
-  >("idle");
+  const { status, send, dismiss } = useSending(onClose);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!message.trim()) return;
 
-    setStatus("submitting");
-
-    try {
-      const response = await fetch("/api/feedback", {
+    const arrived = await send(() =>
+      fetch("/api/feedback", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -41,37 +38,16 @@ export function FeedbackModal({
           email,
           gameState: anonymizedGameState,
         }),
-      });
-
-      if (!response.ok) throw new Error("Failed to send feedback");
-
-      setStatus("success");
-      // Reset form
+      }),
+    );
+    if (arrived) {
       setMessage("");
       setEmail("");
-
-      // Auto-close after success
-      setTimeout(() => {
-        onClose();
-        setStatus("idle");
-      }, 2000);
-    } catch (error) {
-      console.error(error);
-      setStatus("error");
-    }
-  };
-
-  const handleDismiss = () => {
-    if (status === "submitting") return;
-    onClose();
-    // Reset status if it was success/error when closing
-    if (status !== "idle") {
-      setTimeout(() => setStatus("idle"), 300);
     }
   };
 
   return (
-    <ConfirmationModal.Root isOpen={isOpen} onDismiss={handleDismiss}>
+    <ConfirmationModal.Root isOpen={isOpen} onDismiss={dismiss}>
       <ConfirmationModal.Header
         title={t("feedback.title")}
         icon={<MessageSquare className="w-6 h-6 text-cyan-500" />}
@@ -132,7 +108,7 @@ export function FeedbackModal({
             <ConfirmationModal.Actions className="mt-6">
               <ConfirmationModal.Button
                 variant="secondary"
-                onClick={handleDismiss}
+                onClick={dismiss}
                 disabled={status === "submitting"}
               >
                 {t("feedback.cancel")}
