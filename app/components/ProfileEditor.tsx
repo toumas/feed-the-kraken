@@ -1,12 +1,7 @@
 import { Camera, CheckCircle2, UserPlus, X } from "lucide-react";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import Webcam from "react-webcam";
+import { useCamera } from "../hooks/useCamera";
 import { useT } from "../i18n/client";
 import { MAX_NAME_LENGTH } from "../types";
 import { Avatar } from "./Avatar";
@@ -87,57 +82,21 @@ function ProfileEditorRoot({
 function ProfileEditorPhoto() {
   const { photo, setPhoto, showErrors } = useProfileEditor();
   const { t } = useT("common");
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
+  const camera = useCamera();
   const webcamRef = useRef<Webcam>(null);
 
-  const capture = useCallback(() => {
+  const capture = () => {
     const imageSrc = webcamRef.current?.getScreenshot();
     if (imageSrc) {
       setPhoto(imageSrc);
-      setCameraOpen(false);
-      setCameraError(null);
+      camera.close();
     }
-  }, [setPhoto]);
-
-  const handleOpenCamera = useCallback(async () => {
-    setCameraError(null);
-    try {
-      // Camera access is unavailable to pages served over plain HTTP on mobile
-      // browsers, even when the browser has camera permission enabled.
-      if (window.isSecureContext === false) {
-        setCameraError(t("profile.cameraRequiresHttps"));
-        return;
-      }
-      // Check if getUserMedia is supported
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError(t("profile.cameraNotSupported"));
-        return;
-      }
-      // Request permission before opening camera UI
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
-      });
-      // Stop the stream immediately - we just wanted to check permission
-      stream.getTracks().forEach((track) => {
-        track.stop();
-      });
-      setCameraOpen(true);
-    } catch {
-      // Permission denied or other error
-      setCameraError(t("profile.cameraDeniedHelp"));
-    }
-  }, [t]);
-
-  const handleCameraError = useCallback(() => {
-    setCameraOpen(false);
-    setCameraError(t("profile.cameraDeniedHelp"));
-  }, [t]);
+  };
 
   return (
     <div className="flex flex-col items-center">
       <div className="flex justify-center">
-        {cameraOpen ? (
+        {camera.isOpen ? (
           <div className="relative w-full max-w-[240px] aspect-square bg-black rounded-2xl overflow-hidden border-2 border-cyan-500 shadow-lg shadow-cyan-900/30">
             <Webcam
               audio={false}
@@ -146,7 +105,7 @@ function ProfileEditorPhoto() {
               screenshotFormat="image/jpeg"
               videoConstraints={{ facingMode: "user", aspectRatio: 1 }}
               className="w-full h-full object-cover"
-              onUserMediaError={handleCameraError}
+              onUserMediaError={camera.fail}
             />
             <button
               type="button"
@@ -158,7 +117,7 @@ function ProfileEditorPhoto() {
             </button>
             <button
               type="button"
-              onClick={() => setCameraOpen(false)}
+              onClick={camera.close}
               className="absolute top-2 right-2 bg-black/50 text-white p-1 rounded-full"
             >
               <X className="w-4 h-4" />
@@ -169,7 +128,7 @@ function ProfileEditorPhoto() {
             <Avatar url={photo} size="xl" />
             <button
               type="button"
-              onClick={handleOpenCamera}
+              onClick={camera.open}
               className="absolute bottom-0 right-0 bg-cyan-600 hover:bg-cyan-500 text-white p-2 rounded-full shadow-lg transition-colors"
               title={t("profile.openCamera")}
             >
@@ -188,12 +147,12 @@ function ProfileEditorPhoto() {
           </div>
         )}
       </div>
-      {cameraError && (
+      {camera.problem && (
         <p className="text-amber-400 text-sm text-center animate-in slide-in-from-top-1 mt-2 max-w-[280px]">
-          {cameraError}
+          {t(camera.problem)}
         </p>
       )}
-      {showErrors && !photo && !cameraError && (
+      {showErrors && !photo && !camera.problem && (
         <p className="text-red-400 text-sm text-center animate-in slide-in-from-top-1 mt-2">
           {t("profile.photoRequired")}
         </p>

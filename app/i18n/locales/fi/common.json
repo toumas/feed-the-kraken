@@ -37,6 +37,8 @@
     "cameraDeniedHelp": "Kameraan pääsy evätty. Salli kameran käyttö selaimen sivustoasetuksissa ja laitteen asetuksissa (Android: Asetukset → Sovellukset → selaimesi → Käyttöoikeudet → Kamera). Päivitä sitten sivu.",
     "cameraRequiresHttps": "Kameran käyttö vaatii suojatun HTTPS-yhteyden. Avaa tämä sivu HTTPS-osoitteella ja yritä uudelleen.",
     "cameraNotSupported": "Kamera ei ole tuettu tällä laitteella tai selaimella.",
+    "cameraNotFound": "Kameraa ei löytynyt. Liitä kamera tai avaa tämä sivu laitteella, jossa on kamera.",
+    "cameraFailed": "Kamera ei käynnistynyt. Sulje muut kameraa käyttävät sovellukset ja yritä sitten uudelleen.",
     "photoRequired": "Ota kuva jatkaaksesi.",
     "nameRequired": "Syötä nimesi."
   },

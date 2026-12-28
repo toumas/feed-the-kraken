@@ -37,6 +37,8 @@
     "cameraDeniedHelp": "Camera access denied. Allow camera access in your browser's site settings and device settings (Android: Settings → Apps → your browser → Permissions → Camera). Then refresh this page.",
     "cameraRequiresHttps": "Camera access requires a secure HTTPS connection. Open this page using an HTTPS URL and try again.",
     "cameraNotSupported": "Camera is not supported on this device or browser.",
+    "cameraNotFound": "No camera was found. Connect one, or open this page on a device that has a camera.",
+    "cameraFailed": "The camera could not start. Close other apps that use it, then try again.",
     "photoRequired": "Please take a photo to continue.",
     "nameRequired": "Please enter your name."
   },

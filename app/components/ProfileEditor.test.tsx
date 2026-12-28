@@ -80,7 +80,11 @@ describe("ProfileEditor", () => {
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
       value: {
-        getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied")),
+        getUserMedia: vi
+          .fn()
+          .mockRejectedValue(
+            new DOMException("Permission denied", "NotAllowedError"),
+          ),
       },
     });
 
