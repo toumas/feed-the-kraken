@@ -1,11 +1,11 @@
 /**
  * This oracle owns what players read in the Character Cards section of the
- * game screen: every card's name, time and effect while the section is
- * open, and no card while it is closed.
+ * game screen: every card's picture, name, time and effect while the section
+ * is open, and no card while it is closed.
  *
  * ```ts
  * screen("en") // → "Character Cards", and no card
- * tap(screen("en")) // → 22 cards, such as Smuggler: "Before navigation cards are drawn:", and its effect
+ * tap(screen("en")) // → 22 cards, such as Smuggler: its picture, "Before navigation cards are drawn:", and its effect
  * tap(screen("fi")) // → the same cards and names, with the time and effect in Finnish
  * tap(tap(screen("en"))) // → no card again
  * ```
@@ -15,23 +15,27 @@
  * lieutenant role." Swap the two effects and the list still looks right, but
  * a player draws a third card where they should have drawn two new ones.
  *
- * A row joins two things that live apart: the card's time in the component,
- * and its texts in each language's file. The names are those printed on the cards, in every language.
+ * A row joins three things that live apart: the card's time in the component,
+ * its texts in each language's file, and its picture, whose address is made
+ * from its name. The names are those printed on the cards, in every language.
  *
  * For every character card, in both languages, the open section shows its
- * name, when it can be used and its effect, and the closed section
+ * picture, name, when it can be used and its effect, and the closed section
  * shows none of them. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29.
  * The section starts closed, and each tap on its heading opens or closes it.
  * The heading says which it is, to the eye with its arrow and to a screen
  * reader. The two lines on how to use the cards come and go with them.
  *
- * The model is the table of the 22 printed cards: when each is used. The driver draws the real game screen, reads the
- * section, and reads it again after each tap.
+ * The model is the table of the 22 printed cards: when each is used, and the
+ * file of its picture. The driver draws the real game screen, reads the
+ * section, and reads it again after each tap. It also looks for each picture's
+ * file, since an address with no file behind it shows nothing.
  *
  * Limits: the table names the texts, not their words, so the wording is the
  * card's in English and the translators' in Finnish. The order of the cards is
- * free.
+ * free. What a picture shows is for a person to judge.
  */
+import { existsSync } from "node:fs";
 import { oracleProperty } from "@tanstack/oracles";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as fc from "fast-check";
@@ -72,30 +76,30 @@ const cases: Record<string, Plan> = {
 
 // --- Model ------------------------------------------------------------------
 
-/** The printed cards by name: when each is used. */
+/** The printed cards by name: when each is used, and its picture's file. */
 const CARDS = {
-  Agitator: "afterTeam",
-  Archivist: "beforeDraw",
-  Bosun: "beforeDraw",
-  Captain: "start",
-  "Chief Cook": "afterTeam",
-  Consultant: "beforeTeam",
-  "Debt Collector": "afterTeam",
-  Equalizer: "afterTeam",
-  Gunslinger: "always",
-  Gunsmith: "always",
-  Herbalist: "beforeTeam",
-  Instigator: "afterGuns",
-  Kleptomaniac: "always",
-  "Look-Out": "always",
-  "Master Strategist": "afterGuns",
-  Mentor: "always",
-  Minstrel: "afterTeam",
-  Peacemaker: "afterGuns",
-  "Rabble-rouser": "afterGuns",
-  Smuggler: "beforeDraw",
-  Spiritualist: "yellowCard",
-  Troublemaker: "afterGuns",
+  Agitator: ["afterTeam", "agitator"],
+  Archivist: ["beforeDraw", "archivist"],
+  Bosun: ["beforeDraw", "bosun"],
+  Captain: ["start", "captain"],
+  "Chief Cook": ["afterTeam", "chief-cook"],
+  Consultant: ["beforeTeam", "consultant"],
+  "Debt Collector": ["afterTeam", "debt-collector"],
+  Equalizer: ["afterTeam", "equalizer"],
+  Gunslinger: ["always", "gunslinger"],
+  Gunsmith: ["always", "gunsmith"],
+  Herbalist: ["beforeTeam", "herbalist"],
+  Instigator: ["afterGuns", "instigator"],
+  Kleptomaniac: ["always", "kleptomaniac"],
+  "Look-Out": ["always", "look-out"],
+  "Master Strategist": ["afterGuns", "master-strategist"],
+  Mentor: ["always", "mentor"],
+  Minstrel: ["afterTeam", "minstrel"],
+  Peacemaker: ["afterGuns", "peacemaker"],
+  "Rabble-rouser": ["afterGuns", "rabble-rouser"],
+  Smuggler: ["beforeDraw", "smuggler"],
+  Spiritualist: ["yellowCard", "spiritualist"],
+  Troublemaker: ["afterGuns", "troublemaker"],
 } as const;
 type Name = keyof typeof CARDS;
 const NAMES = Object.keys(CARDS) as Name[];
@@ -107,6 +111,8 @@ interface Look {
   intro: string[];
   cards: {
     name: string | null;
+    picture: string | null;
+    found: boolean;
     texts: (string | null)[];
   }[];
 }
@@ -120,7 +126,9 @@ const model = ({ lng, taps }: Plan): Look[] =>
       intro: open ? [howToUse, smallCrew] : [],
       cards: (open ? NAMES : []).map((name) => ({
         name,
-        texts: [when[CARDS[name]], effects[name]],
+        picture: `/character-cards/${CARDS[name][1]}.webp`,
+        found: true,
+        texts: [when[CARDS[name][0]], effects[name]],
       })),
     };
   });
@@ -177,12 +185,18 @@ const look = (section: Element | null): Look => {
     ),
     // By name, since the order is free.
     cards: [...(section?.querySelectorAll("dt") ?? [])]
-      .map((dt) => ({
-        name: dt.textContent,
-        texts: [...(dt.parentElement?.querySelectorAll("dd") ?? [])].map(
-          (dd) => dd.textContent,
-        ),
-      }))
+      .map((dt) => {
+        const picture =
+          dt.parentElement?.querySelector("img")?.getAttribute("src") ?? null;
+        return {
+          name: dt.textContent,
+          picture,
+          found: picture !== null && existsSync(`public${picture}`),
+          texts: [...(dt.parentElement?.querySelectorAll("dd") ?? [])]
+            .filter((dd) => !dd.querySelector("img"))
+            .map((dd) => dd.textContent),
+        };
+      })
       .sort((a, b) => ((a.name ?? "") < (b.name ?? "") ? -1 : 1)),
   };
 };
@@ -215,11 +229,11 @@ oracleProperty<Plan, Look[]>({
   owns: ["app/components/CharacterCards.tsx"],
   law: {
     statement:
-      "For every character card, in both languages, the open section shows its name, when it can be used and its effect, and the closed section shows none of them.",
+      "For every character card, in both languages, the open section shows its picture, name, when it can be used and its effect, and the closed section shows none of them.",
     authority:
-      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29: the open section shows every character card's name, time and effect in the page's language, and the closed section none of them.",
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29: the open section shows every character card's picture, name, time and effect in the page's language, and the closed section none of them.",
     limits:
-      "The wording is the card's in English and the translators' in Finnish. The order of the cards is free.",
+      "The wording is the card's in English and the translators' in Finnish. The order of the cards is free. What a picture shows is for a person to judge.",
   },
   histories: histories(plans, cases),
   model,

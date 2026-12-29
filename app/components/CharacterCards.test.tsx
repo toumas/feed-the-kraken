@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import en from "../i18n/locales/en/common.json";
 import fi from "../i18n/locales/fi/common.json";
-import { CHARACTERS, CharacterCards } from "./CharacterCards";
+import { CHARACTERS, CharacterCards, pictureOf } from "./CharacterCards";
 
 const page = vi.hoisted(() => ({ lng: "en" }));
 vi.mock("next/navigation", () => ({ useParams: () => page }));
@@ -33,6 +34,20 @@ describe("CharacterCards", () => {
       expect(screen.getByText(name).parentElement).toHaveTextContent(
         `${name}${when[time]}${effects[name]}`,
       );
+  });
+
+  it("shows the picture of each card", () => {
+    page.lng = "en";
+    render(<CharacterCards />);
+    fireEvent.click(screen.getByRole("button"));
+    for (const [name] of CHARACTERS) {
+      const src = screen
+        .getByText(name)
+        .parentElement?.querySelector("img")
+        ?.getAttribute("src");
+      expect(src).toBe(pictureOf(name));
+      expect(existsSync(`public${pictureOf(name)}`)).toBe(true);
+    }
   });
 });
 

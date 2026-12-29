@@ -1,4 +1,5 @@
 import { ChevronDown, ScrollText } from "lucide-react";
+import Image from "next/image";
 import { useState } from "react";
 import { useT } from "../i18n/client";
 import { cn } from "../utils";
@@ -32,6 +33,9 @@ export const CHARACTERS = [
   ["Troublemaker", "afterGuns"],
 ] as const;
 
+export const pictureOf = (name: string) =>
+  `/character-cards/${name.toLowerCase().replace(" ", "-")}.webp`;
+
 /** What every character card does, for players to look up during the voyage. */
 export function CharacterCards() {
   const { t } = useT("common");
@@ -63,14 +67,28 @@ export function CharacterCards() {
           <p className="text-slate-400">{t("characterCards.smallCrew")}</p>
           <dl className="divide-y divide-slate-800">
             {CHARACTERS.map(([name, when]) => (
-              <div key={name} className="py-3">
-                <dt lang="en" className="font-bold text-slate-100">
+              <div
+                key={name}
+                className="py-3 grid grid-cols-[6rem_1fr] grid-rows-[auto_auto_1fr] gap-x-3"
+              >
+                <dt lang="en" className="col-start-2 font-bold text-slate-100">
                   {name}
                 </dt>
-                <dd className="text-xs font-medium text-cyan-400">
+                <dd className="col-start-1 row-start-1 row-span-3 self-start aspect-[360/416] rounded-lg overflow-hidden">
+                  <Image
+                    src={pictureOf(name)}
+                    alt=""
+                    width={360}
+                    height={416}
+                    unoptimized
+                  />
+                </dd>
+                <dd className="col-start-2 text-xs font-medium text-cyan-400">
                   {t(`characterCards.when.${when}`)}
                 </dd>
-                <dd className="mt-1">{t(`characterCards.effects.${name}`)}</dd>
+                <dd className="col-start-2 mt-1">
+                  {t(`characterCards.effects.${name}`)}
+                </dd>
               </div>
             ))}
           </dl>
