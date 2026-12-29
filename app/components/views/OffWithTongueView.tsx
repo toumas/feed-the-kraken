@@ -19,7 +19,9 @@ export function OffWithTongueView({ onDismiss }: { onDismiss: () => void }) {
     setError,
   } = useGame();
   const { t } = useT("common");
-  const isPending = lobby?.offWithTongueStatus?.state === "PENDING";
+  const isPending =
+    lobby?.offWithTongueStatus?.state === "PENDING" &&
+    lobby.offWithTongueStatus.initiatorId === myPlayerId;
 
   // Dismiss when action is completed successfully
   useEffect(() => {

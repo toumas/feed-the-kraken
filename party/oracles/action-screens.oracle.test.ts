@@ -7,6 +7,7 @@
  * open("Flogging"); pick("p2"); press("Cancel"); open("Flogging") // → nobody is picked
  * pick("p3"); p3Leaves(); press("Flog Player") // → "Please select a player first.", and nobody is asked
  * open("Off with the Tongue"); anotherCaptainUsesIt() // → the screen closes
+ * open("Flogging"); p0Flogs("p1") // → no "Waiting for Player p1…" on my screen: p0 waits, not I
  * ```
  *
  * Why not leave the last pick in place? The next tap then flogs somebody whom
@@ -19,11 +20,16 @@
  * possible, the screen closes or says why. "Please select a player first.";
  * the rest by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
  *
+ * For every request that waits for an answer, only the player who made it
+ * sees the waiting window and its Cancel button. Decision by the same,
+ * 2026-12-29.
+ *
  * The model plays the voyage by its rules: who is aboard, in the game and
  * has a tongue, what has been used, and which request is open. The driver
  * opens, picks and submits on the app's own page while the others act on the
  * real server. After every step it reads the open screen, the picked player
- * and what the screen says; after a submit, whom the table is asking.
+ * and what the screen says; after a submit, whom the table is asking, and
+ * whose answer my waiting window waits for.
  *
  * Limits: a screen that is still open after a refusal may keep its pick, and
  * is closed before it is read. Another Captain's feeding closes my feeding
@@ -101,6 +107,12 @@ const cases: Record<string, Step[]> = {
   "I am out": ["open deny", "out", "open flog"],
   "cult won": ["open search", "win", "open flog"],
   "told, then another asks": ["open search", "submit yes", "table search"],
+  ...Object.fromEntries(
+    ASKS.map((mine): [string, Step[]] => [
+      `${mine} beside theirs`,
+      [`open ${mine}`, `hold ${mine}`, "cancel", `open ${mine}`],
+    ]),
+  ),
   withdrawn: ["open silence", "pick p2", "submit withdrawn", "open silence"],
 };
 
@@ -110,9 +122,12 @@ interface Look {
   open: Action | null;
   picked: string | null;
   says: "pick" | "busy" | null;
+  waitsFor: null;
 }
 interface Asked {
   asked: string | null;
+  /** Whose answer my waiting window waits for. */
+  waitsFor: string | null;
 }
 const LIMIT: Record<Ask, number> = { search: 2, flog: 1, feed: 2, silence: 1 };
 
@@ -123,7 +138,7 @@ function walk(history: readonly Step[]) {
   const used: Record<Ask, number> = { search: 0, flog: 0, feed: 0, silence: 0 };
   let won = false;
   let waiting = null as { ask: Ask; target: string } | null;
-  let now: Look = { open: null, picked: null, says: null };
+  let now: Look = { open: null, picked: null, says: null, waitsFor: null };
   let closedOnce = false;
   let toldBusy = false;
   let lostPick = false;
@@ -131,7 +146,7 @@ function walk(history: readonly Step[]) {
   const reached = new Set<string>();
 
   const close = () => {
-    now = { open: null, picked: null, says: null };
+    now = { open: null, picked: null, says: null, waitsFor: null };
   };
   const plays = (id: string) => aboard.has(id) && !out.has(id);
   const allowed = (ask: Ask) => !won && used[ask] < LIMIT[ask];
@@ -194,7 +209,7 @@ function walk(history: readonly Step[]) {
     if (act === "submit" && now.open && now.open !== "deny") {
       const ask = now.open;
       const target = waiting ? null : now.picked;
-      looks.push({ asked: target });
+      looks.push({ asked: target, waitsFor: target });
       if (waiting) {
         now.says = "busy";
         toldBusy = true;
@@ -224,7 +239,10 @@ function walk(history: readonly Step[]) {
     }
     if (act === "hold" && !waiting && !won) {
       const target = victim(what as Ask);
-      if (target && allowed(what as Ask)) asks(what as Ask, target);
+      if (target && allowed(what as Ask)) {
+        if (now.open === what) reached.add(`${what} beside theirs`);
+        asks(what as Ask, target);
+      }
     }
     if (act === "free" && waiting) {
       waiting = null;
@@ -232,7 +250,8 @@ function walk(history: readonly Step[]) {
     }
     if (act === "leave" && aboard.has(what)) {
       aboard.delete(what);
-      if (waiting?.target === what) waiting = null;
+      // Whoever leaves, the open request is called off (the removal oracle).
+      waiting = null;
       settle("left");
     }
     if (act === "out" && !waiting && allowed("feed") && plays(ME)) {
@@ -336,6 +355,14 @@ function driver(
       await tell(CODE, "p0", { type, targetPlayerId: target });
       return pending() !== null;
     };
+    /** Whose answer my waiting window waits for, and that it can be closed. */
+    const waitsFor = () => {
+      const names = phone
+        .texts()
+        .flatMap((t) => /^Waiting for Player (\w+)\.\.\.$/.exec(t)?.[1] ?? []);
+      const canCancel = has("Cancel Search") || has("Cancel Request");
+      return names.length || canCancel ? names.join() || "nobody" : null;
+    };
     const look = () => {
       const texts = phone.texts();
       const radios = shown("input[type=radio]") as HTMLInputElement[];
@@ -347,6 +374,7 @@ function driver(
           : texts.some((t) => /^Another request is waiting/.test(t))
             ? "busy"
             : null,
+        waitsFor: waitsFor(),
       });
     };
 
@@ -370,7 +398,10 @@ function driver(
         const before = pending();
         await press(SCREENS[screen][1]);
         const mine = before ? null : pending();
-        observe("screen", { asked: mine?.target ?? null });
+        observe("screen", {
+          asked: mine?.target ?? null,
+          waitsFor: waitsFor(),
+        });
         if (mine && what === "withdrawn") {
           await press(screen === "search" ? "Cancel Search" : "Cancel Request");
         } else if (mine) {
@@ -410,9 +441,9 @@ oracleProperty<Step[], (Look | Asked)[]>({
   owns: ["app/utils/voyage-actions.ts#hasCultWon"],
   law: {
     statement:
-      "For every action screen, it opens with nobody picked, and a request goes out only for a player who can be asked. If the action is no longer possible, the screen closes or says why.",
+      "For every action screen, it opens with nobody picked, and a request goes out only for a player who can be asked. If the action is no longer possible, the screen closes or says why. For every request that waits for an answer, only the player who made it sees the waiting window and its Cancel button.",
     authority:
-      'app/i18n/locales/en/common.json: "Please select a player first."; Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: an action screen opens with nobody picked, asks only a player who can be asked, and closes or says why once its action is no longer possible.',
+      'app/i18n/locales/en/common.json: "Please select a player first."; Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: an action screen opens with nobody picked, asks only a player who can be asked, and closes or says why once its action is no longer possible. The same, 2026-12-29: the waiting window belongs to the player who asked.',
     limits:
       "A connected phone. A screen still open after a refusal may keep its pick. Another Captain's feeding closes my feeding screen.",
   },
@@ -436,5 +467,6 @@ oracleProperty<Step[], (Look | Asked)[]>({
     open: "search",
     picked: "p1",
     says: null,
+    waitsFor: null,
   }),
 });

@@ -20,7 +20,9 @@ export function FloggingView({ onDismiss }: { onDismiss: () => void }) {
     cancelRemovalRequest,
   } = useGame();
   const { t } = useT("common");
-  const isPending = lobby?.floggingStatus?.state === "PENDING";
+  const isPending =
+    lobby?.floggingStatus?.state === "PENDING" &&
+    lobby.floggingStatus.initiatorId === myPlayerId;
 
   // Handle reveal completion
   useEffect(() => {

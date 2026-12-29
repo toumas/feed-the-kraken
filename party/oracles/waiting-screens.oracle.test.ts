@@ -26,9 +26,9 @@
  * list that are not marked as done.
  *
  * Limits: my phone is connected, and its player is in the game. A player who
- * has yet to choose a role or a post sees the choice and no list. Someone
- * else's request may show on a screen my player opens for the same action, as
- * long as it is true. The lobby waits for its host and is not judged.
+ * has yet to choose a role or a post sees the choice and no list. That
+ * nobody else's request shows on my screen is the action-screens oracle's law.
+ * The lobby waits for its host and is not judged.
  */
 import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
