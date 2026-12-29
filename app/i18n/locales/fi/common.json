@@ -140,6 +140,44 @@
       "or": "tai"
     }
   },
+  "characterCards": {
+    "title": "Hahmokortit",
+    "howToUse": "Käytä korttisi kääntämällä se kuvapuoli ylöspäin. Voit käyttää sen kerran. Jos jokin vaikutus kääntää sen kuvapuoli alaspäin, voit käyttää sen uudelleen.",
+    "smallCrew": "Jos pelaajia on 5 tai 6, on parempi pelata ilman kortteja Debt Collector, Mentor ja Minstrel.",
+    "when": {
+      "always": "Milloin tahansa",
+      "start": "Pelin alussa",
+      "beforeTeam": "Ennen kuin kapteeni valitsee navigointiryhmän",
+      "afterTeam": "Kun kapteeni on valinnut navigointiryhmän",
+      "beforeDraw": "Ennen kuin ryhmä nostaa navigointikortit",
+      "afterGuns": "Heti kun pelaajat ovat näyttäneet aseensa",
+      "yellowCard": "Vuorolla, jolla pelattiin keltainen navigointikortti"
+    },
+    "effects": {
+      "Agitator": "Valitse kaksi pelaajaa. Kummankin täytyy näyttää vähintään yksi ase seuraavassa kapinassa. Kortti ei vaikuta kapteeniin eikä pelaajiin, jotka Minstrel valitsi.",
+      "Archivist": "Valitse kapteeni tai luutnantti. Tämä pelaaja voi hylätä navigointikorttinsa ja nostaa kaksi uutta.",
+      "Bosun": "Tämän ryhmän luutnantti ja navigaattori vaihtavat rooleja keskenään.",
+      "Captain": "Näytä tämä kortti heti. Olet ensimmäinen kapteeni. Ota lokikirja. Hylkää tämä kortti ja nosta uusi hahmokortti.",
+      "Chief Cook": "Kapteenin rooli siirtyy myötäpäivään. Uusi kapteeni on seuraava pelaaja, jolla on edessään vähiten navigointikortteja. Uusi kapteeni valitsee uuden navigointiryhmän.",
+      "Consultant": "Sinä valitset seuraavan luutnantin. Sitten kapteeni valitsee seuraavan navigaattorin.",
+      "Debt Collector": "Valitse pelaaja navigointiryhmästä. Hänen täytyy antaa yksi ase ryhmän jokaiselle muulle pelaajalle. Jos hänellä on vain yksi ase, hän valitsee, kuka saa sen.",
+      "Equalizer": "Seuraava kapina onnistuu yhdellä aseella. Jokainen pelaaja saa näyttää enintään yhden aseen.",
+      "Gunslinger": "Ota kaksi asetta yhteisestä varastosta.",
+      "Gunsmith": "Hylkää yksi ase, jotta voit näyttää tämän kortin. Kun käytät aseita kapinassa ja kapina onnistuu, saat aina yhden niistä takaisin.",
+      "Herbalist": "Siirrä yksi poissaolokyltti toiselle pelaajalle. Hän on nyt poissa vuorosta. Pelaaja, jolla kyltti oli, ei ole enää poissa vuorosta.",
+      "Instigator": "Valitse pelaaja, mutta älä kapteenia. Hän voi lisätä kaikki muut aseensa tähän kapinaan. Jos hän ei lisää niitä, käännä tämä kortti kuvapuoli alaspäin kapinan jälkeen. Voit valita myös pelaajan, jonka Minstrel valitsi.",
+      "Kleptomaniac": "Valitse pelaaja. Siirrä yksi ase hänen varastostaan omaan varastoosi.",
+      "Look-Out": "Katso navigointipakan päällimmäinen kortti. Pane se sitten takaisin tai hylkää se kuvapuoli alaspäin.",
+      "Master Strategist": "Jos sinusta ei tule uutta kapteenia, saat takaisin aseet, jotka näytit. Saat ne kapinan jälkeen. Kapinan tulos ei muutu.",
+      "Mentor": "Valitse pelaaja. Käännä hänen hahmokorttinsa kuvapuoli alaspäin. Hän voi käyttää kortin toisen kerran.",
+      "Minstrel": "Valitse kaksi pelaajaa. He eivät osallistu seuraavaan kapinaan.",
+      "Peacemaker": "Valitse pelaaja. Hän saa takaisin aseet, jotka hän näytti. Niitä ei lasketa tässä kapinassa.",
+      "Rabble-rouser": "Tähän kapinaan riittää puolet tavallisesta asemäärästä. Pyöristä ylöspäin.",
+      "Smuggler": "Valitse kapteeni tai luutnantti. Hän nostaa kolme navigointikorttia, ei kahta. Hän pitää yhden kortin ja hylkää kaksi muuta.",
+      "Spiritualist": "Valitse kaksi pelaajaa. Valitse sitten pelaaja, joka saa aseet. Kummankin valitun täytyy antaa hänelle yksi ase.",
+      "Troublemaker": "Valitse pelaaja. Voit valita itsesi. Tässä kapinassa hänen jokainen aseensa lasketaan kahdeksi aseeksi."
+    }
+  },
   "actions": {
     "cancelRequest": "Peru pyyntö",
     "confirm": "Vahvista",

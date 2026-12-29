@@ -1,0 +1,257 @@
+/**
+ * This oracle owns what players read in the Character Cards section of the
+ * game screen: every card's name, time and effect while the section is
+ * open, and no card while it is closed.
+ *
+ * ```ts
+ * screen("en") // → "Character Cards", and no card
+ * tap(screen("en")) // → 22 cards, such as Smuggler: "Before navigation cards are drawn:", and its effect
+ * tap(screen("fi")) // → the same cards and names, with the time and effect in Finnish
+ * tap(tap(screen("en"))) // → no card again
+ * ```
+ *
+ * The Archivist and the Smuggler are used at the same time and begin with the
+ * same sentence: "Choose a player who has been assigned the captain or
+ * lieutenant role." Swap the two effects and the list still looks right, but
+ * a player draws a third card where they should have drawn two new ones.
+ *
+ * A row joins two things that live apart: the card's time in the component,
+ * and its texts in each language's file. The names are those printed on the cards, in every language.
+ *
+ * For every character card, in both languages, the open section shows its
+ * name, when it can be used and its effect, and the closed section
+ * shows none of them. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29.
+ * The section starts closed, and each tap on its heading opens or closes it.
+ * The heading says which it is, to the eye with its arrow and to a screen
+ * reader. The two lines on how to use the cards come and go with them.
+ *
+ * The model is the table of the 22 printed cards: when each is used. The driver draws the real game screen, reads the
+ * section, and reads it again after each tap.
+ *
+ * Limits: the table names the texts, not their words, so the wording is the
+ * card's in English and the translators' in Finnish. The order of the cards is
+ * free.
+ */
+import { oracleProperty } from "@tanstack/oracles";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import * as fc from "fast-check";
+import { createElement as h } from "react";
+import { vi } from "vitest";
+import { GameView } from "../../app/components/GameView";
+import en from "../../app/i18n/locales/en/common.json";
+import fi from "../../app/i18n/locales/fi/common.json";
+import type { LobbyState } from "../../app/types";
+import { check, histories } from "./parts";
+
+const LAW = "character-cards";
+
+const page = vi.hoisted(() => ({ lng: "en" }));
+vi.mock("next/navigation", () => ({
+  useParams: () => page,
+  useRouter: () => ({}),
+  usePathname: () => "",
+}));
+
+// --- Histories --------------------------------------------------------------
+
+const TEXTS = { en: en.characterCards, fi: fi.characterCards };
+interface Plan {
+  lng: keyof typeof TEXTS;
+  /** How many times the player taps the heading. */
+  taps: number;
+}
+const plans = fc.record<Plan>({
+  lng: fc.constantFrom("en", "fi"),
+  taps: fc.nat({ max: 4 }),
+});
+const cases: Record<string, Plan> = {
+  "open en": { lng: "en", taps: 1 },
+  "open fi": { lng: "fi", taps: 1 },
+  "closed again": { lng: "en", taps: 2 },
+};
+
+// --- Model ------------------------------------------------------------------
+
+/** The printed cards by name: when each is used. */
+const CARDS = {
+  Agitator: "afterTeam",
+  Archivist: "beforeDraw",
+  Bosun: "beforeDraw",
+  Captain: "start",
+  "Chief Cook": "afterTeam",
+  Consultant: "beforeTeam",
+  "Debt Collector": "afterTeam",
+  Equalizer: "afterTeam",
+  Gunslinger: "always",
+  Gunsmith: "always",
+  Herbalist: "beforeTeam",
+  Instigator: "afterGuns",
+  Kleptomaniac: "always",
+  "Look-Out": "always",
+  "Master Strategist": "afterGuns",
+  Mentor: "always",
+  Minstrel: "afterTeam",
+  Peacemaker: "afterGuns",
+  "Rabble-rouser": "afterGuns",
+  Smuggler: "beforeDraw",
+  Spiritualist: "yellowCard",
+  Troublemaker: "afterGuns",
+} as const;
+type Name = keyof typeof CARDS;
+const NAMES = Object.keys(CARDS) as Name[];
+
+interface Look {
+  heading: string | null;
+  /** What the heading says of the section: to a screen reader, to the eye. */
+  open: [string | null, boolean];
+  intro: string[];
+  cards: {
+    name: string | null;
+    texts: (string | null)[];
+  }[];
+}
+const model = ({ lng, taps }: Plan): Look[] =>
+  Array.from({ length: taps + 1 }, (_, tapped) => {
+    const open = tapped % 2 === 1;
+    const { title, howToUse, smallCrew, when, effects } = TEXTS[lng];
+    return {
+      heading: title,
+      open: [String(open), open],
+      intro: open ? [howToUse, smallCrew] : [],
+      cards: (open ? NAMES : []).map((name) => ({
+        name,
+        texts: [when[CARDS[name]], effects[name]],
+      })),
+    };
+  });
+
+// --- Driver -----------------------------------------------------------------
+
+const lobby: LobbyState = {
+  code: "TEST",
+  status: "PLAYING",
+  players: ["me", "ann"].map((id) => ({
+    id,
+    name: id,
+    photoUrl: null,
+    isHost: id === "me",
+    isOnline: true,
+    isEliminated: false,
+    isUnconvertible: false,
+    notRole: null,
+    hasTongue: true,
+  })),
+};
+const nothing = () => {};
+const screen = () =>
+  h(GameView, {
+    lobby,
+    myRole: "SAILOR",
+    myPlayerId: "me",
+    onLeave: nothing,
+    onStartConversion: nothing,
+    onStartCabinSearch: nothing,
+    onStartGunsStash: nothing,
+    onOpenCabinSearch: nothing,
+    onOpenFeedTheKraken: nothing,
+    onOpenFlogging: nothing,
+    onOpenOffWithTongue: nothing,
+    onOpenDenial: nothing,
+    onOpenResetGame: nothing,
+    onOpenBackToLobby: nothing,
+    onCancelRemovalRequest: nothing,
+    onOpenFeedback: nothing,
+  });
+
+const look = (section: Element | null): Look => {
+  const heading = section?.querySelector("button");
+  const arrow = heading?.querySelector(".lucide-chevron-down");
+  return {
+    heading: heading?.textContent ?? null,
+    open: [
+      heading?.getAttribute("aria-expanded") ?? null,
+      arrow?.classList.contains("rotate-180") ?? false,
+    ],
+    intro: [...(section?.querySelectorAll("p") ?? [])].map(
+      (p) => p.textContent ?? "",
+    ),
+    // By name, since the order is free.
+    cards: [...(section?.querySelectorAll("dt") ?? [])]
+      .map((dt) => ({
+        name: dt.textContent,
+        texts: [...(dt.parentElement?.querySelectorAll("dd") ?? [])].map(
+          (dd) => dd.textContent,
+        ),
+      }))
+      .sort((a, b) => ((a.name ?? "") < (b.name ?? "") ? -1 : 1)),
+  };
+};
+
+function driver(
+  { lng, taps }: Plan,
+  observe: (checkpoint: string, value: unknown) => void,
+) {
+  page.lng = lng;
+  try {
+    render(screen());
+    const section = document.querySelector('[data-testid="character-cards"]');
+    observe("section", look(section));
+    for (let i = 0; i < taps; i++) {
+      const heading = section?.querySelector("button");
+      if (heading) fireEvent.click(heading);
+      observe("section", look(section));
+    }
+  } catch (error) {
+    observe("error", String(error));
+  } finally {
+    cleanup();
+  }
+}
+
+// --- Law --------------------------------------------------------------------
+
+oracleProperty<Plan, Look[]>({
+  id: LAW,
+  owns: ["app/components/CharacterCards.tsx"],
+  law: {
+    statement:
+      "For every character card, in both languages, the open section shows its name, when it can be used and its effect, and the closed section shows none of them.",
+    authority:
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29: the open section shows every character card's name, time and effect in the page's language, and the closed section none of them.",
+    limits:
+      "The wording is the card's in English and the translators' in Finnish. The order of the cards is free.",
+  },
+  histories: histories(plans, cases),
+  model,
+  reached: ({ lng, taps }) => [
+    ...(taps > 0 ? [`open ${lng}`] : []),
+    ...(taps > 1 ? ["closed again"] : []),
+  ],
+  driver,
+  check: (_, trace, expected) => check(LAW, trace, "section", expected),
+  calibrations: [
+    {
+      name: "the Smuggler with the effect of the Archivist",
+      law: LAW,
+      history: { constructed: "open en" },
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => {
+          const seen = value as Look;
+          return {
+            checkpoint,
+            value: {
+              ...seen,
+              cards: seen.cards.map((card) =>
+                card.name === "Smuggler"
+                  ? {
+                      ...card,
+                      texts: [card.texts[0], TEXTS.en.effects.Archivist],
+                    }
+                  : card,
+              ),
+            },
+          };
+        }),
+    },
+  ],
+});

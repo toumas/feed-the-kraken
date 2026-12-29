@@ -140,6 +140,44 @@
       "or": "or"
     }
   },
+  "characterCards": {
+    "title": "Character Cards",
+    "howToUse": "To activate your character card, flip and reveal the card. A character can only be activated once, unless it gets turned facedown by an effect.",
+    "smallCrew": "We suggest to avoid using Debt Collector, Minstrel and Mentor in games with 5-6 players.",
+    "when": {
+      "always": "At any time",
+      "start": "Reveal this card at the start of the game.",
+      "beforeTeam": "Before the captain appoints a navigation team:",
+      "afterTeam": "After the captain appoints a navigation team:",
+      "beforeDraw": "Before navigation cards are drawn:",
+      "afterGuns": "Immediately after guns are revealed:",
+      "yellowCard": "During a turn in which a yellow navigation card was played:"
+    },
+    "effects": {
+      "Agitator": "Choose two players. They must both reveal at least one gun in the next mutiny.",
+      "Archivist": "Choose a player who has been assigned the captain or lieutenant role. That player may discard their navigation cards to draw two new ones.",
+      "Bosun": "Exchange the lieutenant badge for the navigator badge on the current navigation team.",
+      "Captain": "You are the first captain. Take the captain’s logbook as proof that you are the captain. Discard this card and draw an additional character card.",
+      "Chief Cook": "Move the captain role clockwise to the next player with the fewest navigation cards (résumés) in front of them.",
+      "Consultant": "You appoint the next lieutenant. Then the captain appoints the next navigator.",
+      "Debt Collector": "Choose a player within the navigation team. That player must give the other players in the navigation team one gun each.",
+      "Equalizer": "The next mutiny requires only one gun to be successful. Each player may only reveal up to one gun.",
+      "Gunslinger": "Add two guns from the general supply to your personal supply.",
+      "Gunsmith": "Discard a gun to reveal this card. While this card is revealed, you always get one of your used guns back after a successful mutiny.",
+      "Herbalist": "Move one off-duty sign to another player. That player is off-duty instead.",
+      "Instigator": "Choose a player. That player may add all their guns to the current mutiny. If the player does not, then you turn your character card facedown after the mutiny.",
+      "Kleptomaniac": "Choose a player. Steal one gun from that player’s supply and add it to yours.",
+      "Look-Out": "Look at the top navigation card of the draw pile. You may discard that card facedown, or leave it on the draw pile.",
+      "Master Strategist": "If you do not become the new captain, you will get your revealed guns back after the mutiny.",
+      "Mentor": "Choose a player. Turn the chosen player’s character card facedown. That character may be activated a second time.",
+      "Minstrel": "Choose two players. They do not participate in the upcoming mutiny.",
+      "Peacemaker": "Choose a player. That player returns their revealed guns to their supply. They do not count towards the current mutiny.",
+      "Rabble-rouser": "The current mutiny requires half the amount of guns to be successful (rounded up).",
+      "Smuggler": "Choose a player who has been assigned the captain or lieutenant role. That player draws three navigation cards instead of two.",
+      "Spiritualist": "Choose two players. Both players must give one gun to a player of your choice.",
+      "Troublemaker": "Choose a player. Each of that player’s guns count as two guns for the current mutiny."
+    }
+  },
   "actions": {
     "cancelRequest": "Cancel Request",
     "confirm": "Confirm",

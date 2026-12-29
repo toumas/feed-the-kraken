@@ -32,6 +32,7 @@ const SOURCES = [
   "middleware.ts",
   "app/api/feedback/route.ts",
   "app/components/ActionButtons.tsx",
+  "app/components/CharacterCards.tsx",
   "app/components/ConnectingView.tsx",
   "app/components/Converted.tsx",
   "app/components/FoundCard.tsx",

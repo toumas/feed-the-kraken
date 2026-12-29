@@ -7,6 +7,7 @@ import type { Role } from "../types";
 import { cn } from "../utils";
 import { getRoleColor } from "../utils/role-utils";
 import { ActionButtons, type ActionButtonsProps } from "./ActionButtons";
+import { CharacterCards } from "./CharacterCards";
 import { RoleTeam } from "./RoleTeam";
 import { TeamComposition } from "./TeamComposition";
 
@@ -99,6 +100,8 @@ export function GameView({
         }
         roleCounts={lobby.roleCounts}
       />
+
+      <CharacterCards />
 
       <div className="p-6 bg-slate-900 rounded-xl border border-slate-800 w-full max-w-sm">
         {/* Public Info Section */}
