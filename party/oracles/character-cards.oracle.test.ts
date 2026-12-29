@@ -1,13 +1,13 @@
 /**
  * This oracle owns what players read in the Character Cards section of the
- * game screen: every card's picture, name, time and effect while the section
+ * lobby and the game screen: every card's picture, name, time and effect while the section
  * is open, and no card while it is closed.
  *
  * ```ts
- * screen("en") // → "Character Cards", and no card
- * tap(screen("en")) // → 22 cards, such as Smuggler: its picture, "Before navigation cards are drawn:", and its effect
- * tap(screen("fi")) // → the same cards and names, with the time and effect in Finnish
- * tap(tap(screen("en"))) // → no card again
+ * game("en") // → "Character Cards", and no card
+ * tap(game("en")) // → 22 cards, such as Smuggler: its picture, "Before navigation cards are drawn:", and its effect
+ * tap(lobby("fi")) // → the same cards and names, with the time and effect in Finnish
+ * tap(tap(game("en"))) // → no card again
  * ```
  *
  * The Archivist and the Smuggler are used at the same time and begin with the
@@ -19,15 +19,17 @@
  * its texts in each language's file, and its picture, whose address is made
  * from its name. The names are those printed on the cards, in every language.
  *
- * For every character card, in both languages, the open section shows its
- * picture, name, when it can be used and its effect, and the closed section
- * shows none of them. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29.
+ * For every character card, in both languages, in the lobby and on the game
+ * screen, the open section shows its picture, name, when it can be used and
+ * its effect, and the closed section shows none of them. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29.
+ * Players may hold their cards before the voyage starts, so the lobby has the
+ * section for its host and for the rest of the crew.
  * The section starts closed, and each tap on its heading opens or closes it.
  * The heading says which it is, to the eye with its arrow and to a screen
  * reader. The two lines on how to use the cards come and go with them.
  *
  * The model is the table of the 22 printed cards: when each is used, and the
- * file of its picture. The driver draws the real game screen, reads the
+ * file of its picture. The driver draws the real screen, reads the
  * section, and reads it again after each tap. It also looks for each picture's
  * file, since an address with no file behind it shows nothing.
  *
@@ -42,6 +44,7 @@ import * as fc from "fast-check";
 import { createElement as h } from "react";
 import { vi } from "vitest";
 import { GameView } from "../../app/components/GameView";
+import { LobbyView } from "../../app/components/LobbyView";
 import en from "../../app/i18n/locales/en/common.json";
 import fi from "../../app/i18n/locales/fi/common.json";
 import type { LobbyState } from "../../app/types";
@@ -59,19 +62,24 @@ vi.mock("next/navigation", () => ({
 // --- Histories --------------------------------------------------------------
 
 const TEXTS = { en: en.characterCards, fi: fi.characterCards };
+const SCREENS = ["game", "host's lobby", "guest's lobby"] as const;
 interface Plan {
+  screen: (typeof SCREENS)[number];
   lng: keyof typeof TEXTS;
   /** How many times the player taps the heading. */
   taps: number;
 }
 const plans = fc.record<Plan>({
+  screen: fc.constantFrom(...SCREENS),
   lng: fc.constantFrom("en", "fi"),
   taps: fc.nat({ max: 4 }),
 });
 const cases: Record<string, Plan> = {
-  "open en": { lng: "en", taps: 1 },
-  "open fi": { lng: "fi", taps: 1 },
-  "closed again": { lng: "en", taps: 2 },
+  "open en": { screen: "game", lng: "en", taps: 1 },
+  "open fi": { screen: "game", lng: "fi", taps: 1 },
+  "closed again": { screen: "game", lng: "en", taps: 2 },
+  "host's lobby": { screen: "host's lobby", lng: "en", taps: 1 },
+  "guest's lobby": { screen: "guest's lobby", lng: "fi", taps: 1 },
 };
 
 // --- Model ------------------------------------------------------------------
@@ -135,9 +143,10 @@ const model = ({ lng, taps }: Plan): Look[] =>
 
 // --- Driver -----------------------------------------------------------------
 
-const lobby: LobbyState = {
+const lobby = (status: LobbyState["status"]): LobbyState => ({
   code: "TEST",
-  status: "PLAYING",
+  status,
+  roleCounts: { SAILOR: 1, PIRATE: 1, CULT_LEADER: 0, CULTIST: 0 },
   players: ["me", "ann"].map((id) => ({
     id,
     name: id,
@@ -149,11 +158,11 @@ const lobby: LobbyState = {
     notRole: null,
     hasTongue: true,
   })),
-};
+});
 const nothing = () => {};
-const screen = () =>
+const game = () =>
   h(GameView, {
-    lobby,
+    lobby: lobby("PLAYING"),
     myRole: "SAILOR",
     myPlayerId: "me",
     onLeave: nothing,
@@ -169,6 +178,21 @@ const screen = () =>
     onOpenBackToLobby: nothing,
     onCancelRemovalRequest: nothing,
     onOpenFeedback: nothing,
+  });
+const inLobby = (myPlayerId: string) =>
+  h(LobbyView, {
+    lobby: lobby("WAITING"),
+    myPlayerId,
+    onUpdateProfile: () => true,
+    onLeave: nothing,
+    onStart: () => true,
+    onAddBot: nothing,
+    onKickPlayer: nothing,
+    onSetRoleDistributionMode: nothing,
+    onSetRoleCounts: () => true,
+    onResetRoleCounts: nothing,
+    onOpenFeedback: nothing,
+    connectionStatus: "connected",
   });
 
 const look = (section: Element | null): Look => {
@@ -202,12 +226,16 @@ const look = (section: Element | null): Look => {
 };
 
 function driver(
-  { lng, taps }: Plan,
+  { screen, lng, taps }: Plan,
   observe: (checkpoint: string, value: unknown) => void,
 ) {
   page.lng = lng;
   try {
-    render(screen());
+    render(
+      screen === "game"
+        ? game()
+        : inLobby(screen === "host's lobby" ? "me" : "ann"),
+    );
     const section = document.querySelector('[data-testid="character-cards"]');
     observe("section", look(section));
     for (let i = 0; i < taps; i++) {
@@ -229,15 +257,16 @@ oracleProperty<Plan, Look[]>({
   owns: ["app/components/CharacterCards.tsx"],
   law: {
     statement:
-      "For every character card, in both languages, the open section shows its picture, name, when it can be used and its effect, and the closed section shows none of them.",
+      "For every character card, in both languages, in the lobby and on the game screen, the open section shows its picture, name, when it can be used and its effect, and the closed section shows none of them.",
     authority:
-      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29: the open section shows every character card's picture, name, time and effect in the page's language, and the closed section none of them.",
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29: the open section shows every character card's picture, name, time and effect in the page's language, and the closed section none of them, on the game screen and in the lobby.",
     limits:
       "The wording is the card's in English and the translators' in Finnish. The order of the cards is free. What a picture shows is for a person to judge.",
   },
   histories: histories(plans, cases),
   model,
-  reached: ({ lng, taps }) => [
+  reached: ({ screen, lng, taps }) => [
+    ...(taps > 0 && screen !== "game" ? [screen] : []),
     ...(taps > 0 ? [`open ${lng}`] : []),
     ...(taps > 1 ? ["closed again"] : []),
   ],

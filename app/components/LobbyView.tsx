@@ -27,6 +27,7 @@ import {
 } from "../types";
 import { cn } from "../utils";
 import { Avatar } from "./Avatar";
+import { CharacterCards } from "./CharacterCards";
 import { InlineError } from "./InlineError";
 import { MyProfile } from "./MyProfile";
 import { RoleCountEditor } from "./RoleCountEditor";
@@ -332,6 +333,8 @@ export function LobbyView({
           )}
         </div>
       </div>
+
+      <CharacterCards />
 
       {/* Action Bar */}
       <div className="pt-4 border-t border-slate-800 mt-auto space-y-3">
