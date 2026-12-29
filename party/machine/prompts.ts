@@ -76,18 +76,37 @@ export function isAsker(
   return (promptFor(context, response) as Prompt).initiatorId === sender(event);
 }
 
-const AT_ONCE: GameEvent["type"][] = [
+/** The taps that the table takes only while no request is open. */
+const ONE_AT_A_TIME: GameEvent["type"][] = [
   "START_CONVERSION",
   "START_CULT_GUNS_STASH",
   "START_CULT_CABIN_SEARCH",
   "DENIAL_OF_COMMAND",
+  "CABIN_SEARCH_REQUEST",
+  "FLOGGING_REQUEST",
+  "FEED_THE_KRAKEN_REQUEST",
+  "OFF_WITH_TONGUE_REQUEST",
 ];
 /**
- * Whether a tap that acts at once comes to nothing, as another request got to
- * the table first. The phone did not know of it yet, so its player is told.
+ * Whether a tap comes to nothing, as another request got to the table first.
+ * The phone did not know of it yet, so its player is told. The second of two
+ * quick taps on one request is not late: the first is what waits.
  */
-export const isTooLate = (context: GameContext, { type }: GameEvent) =>
-  AT_ONCE.includes(type) && openRequest(context) !== undefined;
+export function isTooLate(context: GameContext, event: GameEvent) {
+  const request = openRequest(context);
+  return (
+    request !== undefined &&
+    ONE_AT_A_TIME.includes(event.type) &&
+    !(
+      askerOf(request) === sender(event) &&
+      targetOf(event) === request.targetPlayerId
+    )
+  );
+}
+const askerOf = (request: NonNullable<ReturnType<typeof openRequest>>) =>
+  "searcherId" in request ? request.searcherId : request.initiatorId;
+const targetOf = (event: GameEvent) =>
+  (event as { targetPlayerId?: string }).targetPlayerId;
 
 /** What `to`, who asked, is told. */
 export type Denial = { to: string; message: string };

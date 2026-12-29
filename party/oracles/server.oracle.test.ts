@@ -494,6 +494,30 @@ const cases = {
       { k: "claim", phone: 1, role: "CREW" },
     ],
   },
+  // A request while another player's waits, and the same one sent twice.
+  second: {
+    ...plain,
+    acts: [
+      ...voyage,
+      { k: "restart" },
+      ...[0, 1].map((phone): Act => ({ k: "join", phone })),
+      { k: "ask", kind: "flog", phone: 0, target: 2, yes: true },
+      { k: "restart" },
+      ...[0, 1].map((phone): Act => ({ k: "join", phone })),
+      { k: "ask", kind: "tongue", phone: 1, target: 2, yes: true },
+      { k: "ask", kind: "tongue", phone: 0, target: 3, yes: true },
+    ],
+  },
+  again: {
+    ...plain,
+    acts: [
+      ...voyage,
+      { k: "restart" },
+      { k: "join", phone: 0 },
+      { k: "ask", kind: "flog", phone: 0, target: 2, yes: true },
+      { k: "ask", kind: "flog", phone: 0, target: 2, yes: true },
+    ],
+  },
   // Back to Lobby ends the voyage under a waiting request, so a newcomer
   // may join.
   waitingBack: {
@@ -737,6 +761,14 @@ function model(h: History) {
         // Any player in the voyage may ask another; a tongue only of a
         // player who still has one. The target's phone answers at once.
         const target = seatOf(a.target);
+        // The second of two taps on one request is not late.
+        if (waiting && mine)
+          if (waiting.asker === mine && waiting.target === target)
+            reach.add("again");
+          else {
+            step.late.push([from, WAITING]);
+            reach.add("second");
+          }
         if (
           idle() &&
           seated &&
@@ -1207,8 +1239,8 @@ const laws: [string, Field[], string, string, State, unknown][] = [
   [
     "server-late",
     ["late"],
-    "For every ritual a player starts while a request waits for its answer, that phone alone gets game.requestWaiting; no other message gets it.",
-    "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-28: for every ritual a player starts, it begins or their screen says why not, also when another player's request got there first.",
+    "For every ritual a player starts, and every request they make, while another request waits for its answer, that phone alone gets game.requestWaiting; no other message gets it.",
+    "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-28: for every ritual a player starts, it begins or their screen says why not, also when another player's request got there first. The same, 2026-12-29: for every request a player sends from a player list, the picked player is asked, or the sender's screen closes, shows what began instead, or says why not, also when something else reached the table first.",
     "crossed",
     [],
   ],

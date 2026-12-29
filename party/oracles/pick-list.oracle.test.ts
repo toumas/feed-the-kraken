@@ -7,6 +7,7 @@
  * pick("p1"); feedToTheKraken("p1") // → nobody is picked
  * pick("p2"); somebodyElseAsks(); submit() // → a notice, and nothing is sent
  * pick("p2"); submit() // → p2
+ * pick("p1"); submit(); p1Leaves() // → "Please select a player first.": nobody was asked
  * ```
  *
  * Whose is the pick? The list keeps it, except where the table does, as for
@@ -16,9 +17,13 @@
  * For every action screen, it opens with nobody picked, and a request goes
  * out only for a player who can be asked. If the action is no longer
  * possible, the screen closes or says why. Decision by Tuomas Ukkola (GitHub
- * toumas), 2026-12-26; "Please select a player first.".
+ * toumas), 2026-12-26; "Please select a player first.". For every request a
+ * player sends from a player list, the picked player is asked, or the screen
+ * says why not, also when something else reached the table first (decided on
+ * 2026-12-29).
  *
- * The model keeps the pick, who can be asked, and the notice. The driver
+ * The model keeps the pick, who can be asked, the notice, and whom the button
+ * sent for until a request is open. The driver
  * draws the list alone, in a page that hides a covered screen but keeps it,
  * taps its own rows and buttons, and after each step reads every row, the
  * button and the notice, and whom the button sent. The action-screens oracle
@@ -87,6 +92,21 @@ const cases: Record<string, History> = {
   "opened again": own("pick p1", "cover", "cover", "submit"),
   "notice covered": own("submit", "cover", "cover"),
   "request waits": own("pick p1", "busy", "submit", "busy", "submit"),
+  "sent for, then gone": own("pick p1", "submit", "leave p1"),
+  "sent for, then asked": own("pick p1", "submit", "busy", "busy", "leave p1"),
+  "sent for, then another picked": own(
+    "pick p1",
+    "submit",
+    "pick p2",
+    "leave p2",
+  ),
+  "sent for, then covered": table(
+    "pick p1",
+    "submit",
+    "cover",
+    "cover",
+    "bar p1",
+  ),
   "table's pick": table("pick p1", "submit", "pick p2", "cover", "cover"),
   "table's pick, barred": table("pick p1", "bar p1", "submit"),
 };
@@ -113,6 +133,7 @@ function walk({ tables, steps }: History) {
   let picked: string | null = null;
   let notice: string | null = null;
   let busy = false;
+  let asked: string | null = null; // no request has opened since
   let covered = false;
   const sent: string[] = [];
   const looks: Look[] = [];
@@ -128,6 +149,7 @@ function walk({ tables, steps }: History) {
         if (busy && standing) reached.add("request waits");
         else if (standing === null) reached.add("nobody picked");
         if (notice === null) {
+          asked = standing;
           sent.push(standing as string);
           reached.add("sent for the picked");
         }
@@ -151,13 +173,23 @@ function walk({ tables, steps }: History) {
       if (covered && notice) reached.add("notice covered");
       if (covered && standing)
         reached.add(tables ? "table's pick" : "opened again");
-      notice = null;
+      if (covered && asked) reached.add("sent for, then covered");
+      notice = asked = null;
       if (!tables) picked = null;
     }
     // The list forgets a player who cannot be asked; the table keeps its own.
     if (!tables && picked !== null && !canBe(picked)) picked = null;
     const now = picked !== null && canBe(picked) ? picked : null;
     if (notice !== (busy ? WAITS : now === null ? SELECT : null)) notice = null;
+    if (asked !== null && (busy || asked !== now)) {
+      if (busy) reached.add("sent for, then asked");
+      else if (now) reached.add("sent for, then another picked");
+      else {
+        notice = SELECT;
+        reached.add("sent for, then gone");
+      }
+      asked = null;
+    }
     looks.push({
       rows: OTHERS.filter((p) => !is.leave.has(p)).map((p) => ({
         name: p,
@@ -297,9 +329,9 @@ oracleProperty<History, Look[]>({
   ],
   law: {
     statement:
-      "For every list to pick a player from, it opens with nobody picked, its button is only for a player who can be asked, and a tap that cannot be carried out says why.",
+      "For every list to pick a player from, it opens with nobody picked, its button is only for a player who can be asked, and a tap that cannot be carried out says why, also when the picked player was gone before a request opened.",
     authority:
-      'Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: every action screen opens with nobody picked, and a request goes out only for a player who can be asked; "Please select a player first.".',
+      'Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: every action screen opens with nobody picked, and a request goes out only for a player who can be asked; "Please select a player first.". The same, 2026-12-29: for every request a player sends from a player list, the picked player is asked, or the screen says why not, also when something else reached the table first.',
     limits:
       "Where the table keeps the pick, a covered list opens with the table's. Looks count only as far as they tell what is picked and what can be used.",
   },

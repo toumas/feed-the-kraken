@@ -7,6 +7,7 @@
  * open("Flogging"); pick("p2"); press("Cancel"); open("Flogging") // → nobody is picked
  * pick("p3"); p3Leaves(); press("Flog Player") // → "Please select a player first.", and nobody is asked
  * open("Off with the Tongue"); anotherCaptainUsesIt() // → the screen closes
+ * pick("p2"); atOnce(p0AsksP1, press("Flog Player")) // → "Another request is waiting for an answer."
  * open("Flogging"); p0Flogs("p1") // → no "Waiting for Player p1…" on my screen: p0 waits, not I
  * ```
  *
@@ -20,16 +21,19 @@
  * possible, the screen closes or says why. "Please select a player first.";
  * the rest by decision of Tuomas Ukkola (GitHub toumas), 2026-12-26.
  *
- * For every request that waits for an answer, only the player who made it
- * sees the waiting window and its Cancel button. Decision by the same,
- * 2026-12-29.
+ * For every request a player sends from a player list, the picked player is
+ * asked, or the sender's screen closes, shows what began instead, or says why
+ * not, also when something else reached the table first. For every request
+ * that waits for an answer, only the player who made it sees the waiting
+ * window and its Cancel button. Decisions by the same, 2026-12-29.
  *
  * The model plays the voyage by its rules: who is aboard, in the game and
  * has a tongue, what has been used, and which request is open. The driver
  * opens, picks and submits on the app's own page while the others act on the
  * real server. After every step it reads the open screen, the picked player
  * and what the screen says; after a submit, whom the table is asking, and
- * whose answer my waiting window waits for.
+ * whose answer my waiting window waits for. In a crossing, the others' act is
+ * at the table just before my tap, and my phone has yet to hear of it.
  *
  * Limits: a screen that is still open after a refusal may keep its pick, and
  * is closed before it is read. Another Captain's feeding closes my feeding
@@ -56,6 +60,12 @@ const STEPS = [
   "submit yes",
   "submit no",
   "submit withdrawn",
+  "submit twice", // two taps, before the first is heard of
+  "submit jilted", // declined, and then the picked player leaves
+  "cross left", // my tap crosses the picked player's leaving
+  "cross fed", // or their being fed to the Kraken
+  "cross spent", // or another Captain's use of the same action
+  "cross ritual", // or a ritual, which is then called off
   "free", // the player another Captain asks declines
   "out", // I am fed to the Kraken
   "win", // the Cult Leader is fed
@@ -68,6 +78,7 @@ type Step =
   | `pick ${(typeof PLAYERS)[number]}`
   | `table ${Ask}` // another Captain does it
   | `hold ${Ask}` // another Captain asks, and waits
+  | `cross ${Ask}` // the same, just before my tap
   | `leave ${"p1" | "p2" | "p3"}`;
 const some = <T extends Step>(weight: number, ...list: T[]) => ({
   weight,
@@ -78,6 +89,13 @@ const steps = fc.array(
     some(8, ...ASKS.map((a): Step => `open ${a}`), "open deny"),
     some(8, ...PLAYERS.map((p): Step => `pick ${p}`)),
     some(8, "submit yes", "submit yes", "submit no", "submit withdrawn"),
+    some(
+      3,
+      "submit twice",
+      "submit jilted",
+      ...ASKS.map((a): Step => `cross ${a}`),
+    ),
+    some(3, "cross left", "cross fed", "cross spent", "cross ritual"),
     some(4, ...ASKS.map((a): Step => `table ${a}`)),
     some(2, ...ASKS.map((a): Step => `hold ${a}`), "free"),
     some(2, "leave p1", "leave p2", "leave p3"),
@@ -86,6 +104,8 @@ const steps = fc.array(
   ),
   { maxLength: 14, size: "max" },
 );
+/** How often a voyage allows each. */
+const LIMIT: Record<Ask, number> = { search: 2, flog: 1, feed: 2, silence: 1 };
 const cases: Record<string, Step[]> = {
   "reopened after cancel": ["open flog", "pick p2", "cancel", "open flog"],
   "reopened after use": ["open feed", "pick p1", "submit yes", "open feed"],
@@ -108,11 +128,36 @@ const cases: Record<string, Step[]> = {
   "cult won": ["open search", "win", "open flog"],
   "told, then another asks": ["open search", "submit yes", "table search"],
   ...Object.fromEntries(
-    ASKS.map((mine): [string, Step[]] => [
-      `${mine} beside theirs`,
-      [`open ${mine}`, `hold ${mine}`, "cancel", `open ${mine}`],
+    ASKS.flatMap((mine) => [
+      ...ASKS.map((theirs): [string, Step[]] => [
+        `${mine} crossed ${theirs}`,
+        [`open ${mine}`, "pick p2", `cross ${theirs}`, "free", "submit yes"],
+      ]),
+      ...(["left", "fed", "spent", "ritual"] as const).map(
+        (what): [string, Step[]] => [
+          `${mine} crossed ${what}`,
+          [
+            // The last one it takes, for those a voyage allows twice.
+            ...(what === "spent" && LIMIT[mine] === 2
+              ? [`table ${mine}` as Step]
+              : []),
+            `open ${mine}`,
+            "pick p3",
+            `cross ${what}`,
+            "pick p2",
+            "submit no",
+          ],
+        ],
+      ),
+      [`${mine} twice`, [`open ${mine}`, "pick p2", "submit twice"]],
+      [`${mine} jilted`, [`open ${mine}`, "pick p2", "submit jilted"]],
+      [
+        `${mine} beside theirs`,
+        [`open ${mine}`, `hold ${mine}`, "cancel", `open ${mine}`],
+      ],
     ]),
   ),
+  "crossed, then closed": ["open flog", "pick p2", "cross feed", "cancel"],
   withdrawn: ["open silence", "pick p2", "submit withdrawn", "open silence"],
 };
 
@@ -128,8 +173,8 @@ interface Asked {
   asked: string | null;
   /** Whose answer my waiting window waits for. */
   waitsFor: string | null;
+  says: Look["says"];
 }
-const LIMIT: Record<Ask, number> = { search: 2, flog: 1, feed: 2, silence: 1 };
 
 function walk(history: readonly Step[]) {
   const aboard = new Set<string>([...PLAYERS, ME]);
@@ -199,6 +244,7 @@ function walk(history: readonly Step[]) {
       } else if (won) reached.add("cult won");
     }
     if (act === "cancel" && now.open) {
+      if (now.says === "busy") reached.add("crossed, then closed");
       if (now.picked) closedOnce = true;
       close();
     }
@@ -209,7 +255,12 @@ function walk(history: readonly Step[]) {
     if (act === "submit" && now.open && now.open !== "deny") {
       const ask = now.open;
       const target = waiting ? null : now.picked;
-      looks.push({ asked: target, waitsFor: target });
+      looks.push({
+        asked: target,
+        waitsFor: target,
+        says: waiting ? "busy" : target ? null : "pick",
+      });
+      if (what === "twice" && target) reached.add(`${ask} twice`);
       if (waiting) {
         now.says = "busy";
         toldBusy = true;
@@ -219,10 +270,60 @@ function walk(history: readonly Step[]) {
         reached.add("nobody picked");
       } else {
         if (toldBusy) reached.add("waits, then asked");
-        if (what === "yes") complete(ask, target);
+        if (what === "yes" || what === "twice") complete(ask, target);
         if (what === "withdrawn") reached.add("withdrawn");
+        if (what === "jilted" && target !== "p0") {
+          aboard.delete(target);
+          // I have asked for nothing since, so I am told nothing.
+          looks.push({ asked: null, waitsFor: null, says: null });
+          reached.add(`${ask} jilted`);
+        }
         close();
         settle("");
+      }
+    }
+    if (act === "cross" && now.open && now.open !== "deny" && now.picked) {
+      const mine = now.open;
+      const picked = now.picked;
+      if (waiting || won) {
+        // The driver makes no such crossing.
+      } else if (what === "left") {
+        if (picked !== "p0") {
+          aboard.delete(picked);
+          settle("left");
+          now.says = "pick";
+          reached.add(`${mine} crossed left`);
+        }
+      } else if (what === "fed") {
+        if (picked !== "p0" && allowed("feed")) {
+          complete("feed", picked);
+          settle("fed");
+          if (mine === "feed") close();
+          if (now.open) now.says = "pick";
+          reached.add(`${mine} crossed fed`);
+        }
+      } else if (what === "ritual") {
+        now.picked = null;
+        reached.add(`${mine} crossed ritual`);
+      } else {
+        const ask = what === "spent" ? mine : (what as Ask);
+        const target = victim(ask);
+        if (
+          target &&
+          allowed(ask) &&
+          (what !== "spent" || used[ask] + 1 === LIMIT[ask])
+        ) {
+          reached.add(`${mine} crossed ${what}`);
+          if (what === "spent") {
+            complete(ask, target);
+            settle("fed");
+            if (ask === "feed") close();
+          } else {
+            asks(ask, target);
+            now.says = "busy";
+            if (what === mine) reached.add(`${mine} beside theirs`);
+          }
+        }
       }
     }
     if (act === "table" && !waiting && !won) {
@@ -355,6 +456,14 @@ function driver(
       await tell(CODE, "p0", { type, targetPlayerId: target });
       return pending() !== null;
     };
+    const says = (): Look["says"] => {
+      const texts = phone.texts();
+      return texts.includes("Please select a player first.")
+        ? "pick"
+        : texts.some((t) => /^Another request is waiting/.test(t))
+          ? "busy"
+          : null;
+    };
     /** Whose answer my waiting window waits for, and that it can be closed. */
     const waitsFor = () => {
       const names = phone
@@ -364,18 +473,47 @@ function driver(
       return names.length || canCancel ? names.join() || "nobody" : null;
     };
     const look = () => {
-      const texts = phone.texts();
       const radios = shown("input[type=radio]") as HTMLInputElement[];
       observe("screen", {
         open: open(),
-        picked: radios.find((r) => r.checked)?.value ?? null,
-        says: texts.includes("Please select a player first.")
-          ? "pick"
-          : texts.some((t) => /^Another request is waiting/.test(t))
-            ? "busy"
-            : null,
+        picked: radios.find((x) => x.checked)?.value ?? null,
+        says: says(),
         waitsFor: waitsFor(),
       });
+    };
+    const guns = (type: string) =>
+      tell(CODE, "p0", { type, initiatorId: "p0" });
+    /** What reaches the table before my tap; null when it cannot happen. */
+    const rival = (what: string, mine: Ask, picked: string) => {
+      const c = table();
+      if (
+        pending() ||
+        (c.results ?? []).some((x) => "cultVictory" in x && x.cultVictory)
+      )
+        return null;
+      const used: Record<Ask, number> = {
+        search: c.cabinSearchCount ?? 0,
+        flog: c.isFloggingUsed ? 1 : 0,
+        feed: c.feedTheKrakenCount ?? 0,
+        silence: c.isOffWithTongueUsed ? 1 : 0,
+      };
+      const carryOut = async (ask: Ask, target: string) => {
+        if (await request(ask, target)) await answer(true, "p0");
+      };
+      if (what === "ritual") return () => guns("START_CULT_GUNS_STASH");
+      if (what === "left")
+        return picked === "p0"
+          ? null
+          : () => tell(CODE, picked, { type: "LEAVE_LOBBY" });
+      if (what === "fed")
+        return picked === "p0" || used.feed === LIMIT.feed
+          ? null
+          : () => carryOut("feed", picked);
+      const ask = what === "spent" ? mine : (what as Ask);
+      const target = victim(ask);
+      if (!target || used[ask] === LIMIT[ask]) return null;
+      if (what !== "spent") return () => request(ask, target);
+      return used[ask] + 1 === LIMIT[ask] ? () => carryOut(ask, target) : null;
     };
 
     await phone.scan(CODE);
@@ -396,19 +534,47 @@ function driver(
       }
       if (act === "submit" && screen && screen !== "deny") {
         const before = pending();
-        await press(SCREENS[screen][1]);
+        const send = () => press(SCREENS[screen][1]);
+        if (what === "twice")
+          await phone.atOnce(async () => {
+            // No wait: the second comes before the table can answer.
+            await press(SCREENS[screen][1], undefined, 0);
+            await send();
+          });
+        else await send();
         const mine = before ? null : pending();
         observe("screen", {
           asked: mine?.target ?? null,
           waitsFor: waitsFor(),
+          says: says(),
         });
         if (mine && what === "withdrawn") {
           await press(screen === "search" ? "Cancel Search" : "Cancel Request");
         } else if (mine) {
-          await answer(what === "yes", ME);
+          await answer(what === "yes" || what === "twice", ME);
           await readResults();
+          if (what === "jilted" && mine.target !== "p0") {
+            await tell(CODE, mine.target, { type: "LEAVE_LOBBY" });
+            observe("screen", {
+              asked: pending()?.target ?? null,
+              waitsFor: waitsFor(),
+              says: says(),
+            });
+          }
           if (open()) await press("Cancel");
         }
+      }
+      const picked = (shown("input[type=radio]") as HTMLInputElement[]).find(
+        (x) => x.checked,
+      )?.value;
+      if (act === "cross" && screen && screen !== "deny" && picked) {
+        const first = rival(what, screen, picked);
+        if (first)
+          await phone.atOnce(async () => {
+            await first();
+            await press(SCREENS[screen][1]);
+          });
+        if (first && what === "ritual") await guns("CANCEL_CULT_GUNS_STASH");
       }
       if (act === "table" && (await request(what as Ask, victim(what as Ask))))
         await answer(true, "p0");
@@ -438,12 +604,16 @@ function driver(
 
 oracleProperty<Step[], (Look | Asked)[]>({
   id: LAW,
-  owns: ["app/utils/voyage-actions.ts#hasCultWon"],
+  owns: [
+    "app/components/PlayerSelectionList.tsx#Submit",
+    "app/utils/voyage-actions.ts#hasCultWon",
+    "party/machine/prompts.ts#isTooLate",
+  ],
   law: {
     statement:
-      "For every action screen, it opens with nobody picked, and a request goes out only for a player who can be asked. If the action is no longer possible, the screen closes or says why. For every request that waits for an answer, only the player who made it sees the waiting window and its Cancel button.",
+      "For every action screen, it opens with nobody picked, and a request goes out only for a player who can be asked. If the action is no longer possible, the screen closes or says why. For every request a player sends from a player list, the picked player is asked, or the sender's screen closes, shows what began instead, or says why not, also when something else reached the table first. For every request that waits for an answer, only the player who made it sees the waiting window and its Cancel button.",
     authority:
-      'app/i18n/locales/en/common.json: "Please select a player first."; Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: an action screen opens with nobody picked, asks only a player who can be asked, and closes or says why once its action is no longer possible. The same, 2026-12-29: the waiting window belongs to the player who asked.',
+      'app/i18n/locales/en/common.json: "Please select a player first."; Decision by Tuomas Ukkola (GitHub toumas), 2026-12-26: an action screen opens with nobody picked, asks only a player who can be asked, and closes or says why once its action is no longer possible. The same, 2026-12-29: a request that comes second, and the waiting window of the player who asked.',
     limits:
       "A connected phone. A screen still open after a refusal may keep its pick. Another Captain's feeding closes my feeding screen.",
   },

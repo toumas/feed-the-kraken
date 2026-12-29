@@ -174,9 +174,19 @@ function Submit({ children, onSubmit }: SubmitProps) {
         ? t("game.selectPlayer")
         : null,
   );
+  // Who the player asked for, until the table has the request or another one.
+  const [sent, setSent] = useState<string | null>(null);
+  useEffect(() => () => setSent(null), []);
+  if (sent !== null && (isBusy || sent !== selectedId)) {
+    setSent(null);
+    // They were gone before the request came, so nobody was asked.
+    if (!isBusy) refuse();
+  }
 
   const handleClick = () => {
-    if (!refuse() && selectedId) onSubmit(selectedId);
+    if (refuse() || !selectedId) return;
+    setSent(selectedId);
+    onSubmit(selectedId);
   };
 
   return (
