@@ -43,8 +43,6 @@ export function giveCamera(answer: Answer | null, photo = PHOTO) {
   vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(9);
   vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(9);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    translate() {},
-    scale() {},
     drawImage() {},
   } as unknown as null);
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(photo);

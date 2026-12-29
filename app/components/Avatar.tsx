@@ -30,7 +30,7 @@ export function Avatar({ url, size = "md", className }: AvatarProps) {
           alt=""
           width={128}
           height={128}
-          className="w-full h-full object-cover flip-horizontal"
+          className="w-full h-full object-cover"
         />
       ) : (
         <Users

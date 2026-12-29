@@ -42,6 +42,7 @@ const SOURCES = [
   "app/components/LanguageSelector.tsx",
   "app/components/MyProfile.tsx",
   "app/components/Notices.tsx",
+  "app/components/PhotoCamera.tsx",
   "app/components/PlayerSelectionList.tsx",
   "app/components/RoleReveal.tsx",
   "app/components/RoleTeam.tsx",

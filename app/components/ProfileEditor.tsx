@@ -1,10 +1,10 @@
 import { Camera, CheckCircle2, UserPlus, X } from "lucide-react";
-import { createContext, useContext, useRef, useState } from "react";
-import Webcam from "react-webcam";
+import { createContext, useContext, useState } from "react";
 import { useCamera } from "../hooks/useCamera";
 import { useT } from "../i18n/client";
 import { MAX_NAME_LENGTH } from "../types";
 import { Avatar } from "./Avatar";
+import { PhotoCamera } from "./PhotoCamera";
 
 // --- Context ---
 
@@ -83,46 +83,19 @@ function ProfileEditorPhoto() {
   const { photo, setPhoto, showErrors } = useProfileEditor();
   const { t } = useT("common");
   const camera = useCamera();
-  const webcamRef = useRef<Webcam>(null);
-
-  const capture = () => {
-    const imageSrc = webcamRef.current?.getScreenshot();
-    if (imageSrc) {
-      setPhoto(imageSrc);
-      camera.close();
-    }
-  };
 
   return (
     <div className="flex flex-col items-center">
       <div className="flex justify-center">
         {camera.isOpen ? (
-          <div className="relative w-full max-w-[240px] aspect-square bg-black rounded-2xl overflow-hidden border-2 border-cyan-500 shadow-lg shadow-cyan-900/30">
-            <Webcam
-              audio={false}
-              ref={webcamRef}
-              mirrored
-              screenshotFormat="image/jpeg"
-              videoConstraints={{ facingMode: "user", aspectRatio: 1 }}
-              className="w-full h-full object-cover"
-              onUserMediaError={camera.fail}
-            />
-            <button
-              type="button"
-              onClick={capture}
-              className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-white p-3 rounded-full shadow-lg hover:scale-110 transition-transform"
-              aria-label="Take Photo"
-            >
-              <div className="w-6 h-6 rounded-full border-2 border-slate-900" />
-            </button>
-            <button
-              type="button"
-              onClick={camera.close}
-              className="absolute top-2 right-2 bg-black/50 text-white p-1 rounded-full"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <PhotoCamera
+            onPhoto={(taken) => {
+              setPhoto(taken);
+              camera.close();
+            }}
+            onClose={camera.close}
+            onError={camera.fail}
+          />
         ) : (
           <div className="relative group">
             <Avatar url={photo} size="xl" />
