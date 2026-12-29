@@ -1,10 +1,12 @@
 /**
  * This oracle owns the profile photo that a player takes: the picture the
- * table gets shows what the camera saw.
+ * table gets shows what the camera saw, in the shape and size promised for it.
  *
  * ```ts
  * take(480, 640) // → the middle 480 × 480 of what the camera saw, not mirrored
  * take(480, 640) // → the same, when the camera squeezes a picture asked to be square
+ * take(1080, 1920) // → 512 × 512 pixels
+ * take(300, 400) // → 300 × 300 pixels
  * ```
  *
  * Why not ask the camera for a square? The standard lets a browser crop its
@@ -13,8 +15,9 @@
  *
  * For every photo a player takes, the saved picture shows what the camera saw:
  * the same proportions, not mirrored, cropped only to the centred square the
- * preview showed. Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29. The
- * preview itself is a mirror, as on a phone's own camera.
+ * preview showed. It is at most 512 pixels a side, never enlarged, and small
+ * enough for the server to take. Decision by Tuomas Ukkola (GitHub toumas),
+ * 2026-12-29. The preview itself is a mirror, as on a phone's own camera.
  *
  * The model gets the size of the scene in front of the camera, and predicts
  * which part of it each edge of the picture shows. The driver takes photos in
@@ -26,7 +29,9 @@
  * photo is taken then, and the camera stays open.
  *
  * Limits: a camera that distorts a picture nobody asked it to shape is not
- * judged, as a page cannot tell. The preview's own looks are not judged.
+ * judged, as a page cannot tell. How the browser compresses is a stand-in, by
+ * the largest pictures measured in Chromium. The preview's own looks are not
+ * judged.
  */
 import { oracleProperty } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -71,12 +76,17 @@ const cases: Record<string, History> = {
   landscape: [landscape],
   square: [{ ...portrait, height: 480 }],
   "a camera that squeezes": [{ ...portrait, shaping: "squeezes" }],
+  "smaller than the limit": [{ ...portrait, width: 300, height: 400 }],
+  "larger than the limit": [{ ...portrait, width: 1080, height: 1920 }],
   "tapped too early": [{ ...portrait, isEarly: true }],
   "turned between photos": [portrait, landscape],
 };
 function reached(shots: History) {
   const states = shots.flatMap(({ width, height, shaping, isEarly }) => [
     width < height ? "portrait" : width > height ? "landscape" : "square",
+    Math.min(width, height) > 512
+      ? "larger than the limit"
+      : "smaller than the limit",
     ...(shaping === "squeezes" ? ["a camera that squeezes"] : []),
     ...(isEarly ? ["tapped too early"] : []),
   ]);
@@ -108,6 +118,11 @@ const shows = (shots: History) =>
     };
     return isEarly ? [NO_PHOTO, part] : [part];
   });
+const sizes = (shots: History) =>
+  shots.map(({ width, height }) => {
+    const side = Math.min(width, height, 512);
+    return { width: side, height: side };
+  });
 
 // --- Driver -----------------------------------------------------------------
 
@@ -117,6 +132,16 @@ interface Axis {
   per: number;
 }
 const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/** The most characters a pixel takes, by quality: noise, in Chromium. */
+const perPixel = (type?: string, quality = 0.92) =>
+  type !== "image/jpeg"
+    ? 4
+    : quality > 0.8
+      ? 1.18
+      : quality > 0.7
+        ? 0.86
+        : 0.71;
 
 /** The camera in front of the scene, and a canvas that knows where it is. */
 function giveScene({ width, height, shaping }: Shot, isReady: () => boolean) {
@@ -196,10 +221,14 @@ function giveScene({ width, height, shaping }: Shot, isReady: () => boolean) {
   });
   vi.spyOn(canvas, "toDataURL").mockImplementation(function (
     this: HTMLCanvasElement,
+    type?: string,
+    quality?: number,
   ) {
     const is = drawn.get(this);
     const end = ({ at, per }: Axis, length: number) => round(at + per * length);
     const picture = {
+      width: this.width,
+      height: this.height,
       part: is && {
         left: end(is.x, 0),
         right: end(is.x, this.width),
@@ -207,7 +236,8 @@ function giveScene({ width, height, shaping }: Shot, isReady: () => boolean) {
         bottom: end(is.y, this.height),
       },
     };
-    return `data:image/jpeg,${JSON.stringify(picture)}`;
+    const length = this.width * this.height * perPixel(type, quality);
+    return `data:image/jpeg,${JSON.stringify(picture)}`.padEnd(length);
   });
 }
 
@@ -231,13 +261,14 @@ function driver(shots: History, observe: (c: string, v: unknown) => void) {
         .at(CODE)
         .context.players.find(({ id }) => id === phone.ME);
       const [, picture = "null"] = me?.photoUrl?.split(/,(.*)/) ?? [];
-      const { part } = JSON.parse(picture) ?? {};
+      const { part, ...size } = JSON.parse(picture) ?? {};
       observe("shows", part ?? "no new photo");
+      observe("size", size);
     }
   });
 }
 
-// --- Law --------------------------------------------------------------------
+// --- Laws -------------------------------------------------------------------
 
 const shared = {
   histories: {
@@ -276,5 +307,26 @@ oracleProperty<History, (Part | string)[]>({
     right: 0,
     top: 80,
     bottom: 560,
+  }),
+});
+
+oracleProperty<History, { width: number; height: number }[]>({
+  ...shared,
+  owns: ["app/components/PhotoCamera.tsx"],
+  id: "photo-size",
+  law: {
+    statement:
+      "For every photo a player takes, the saved picture is as large as the square the camera saw, up to 512 pixels a side, and the server takes it.",
+    authority:
+      "Decision by Tuomas Ukkola (GitHub toumas), 2026-12-29: photos are saved at up to 512 × 512, never enlarged, and within the server's photo limit.",
+    limits:
+      "How the browser compresses is a stand-in, by the largest pictures measured in Chromium.",
+  },
+  model: sizes,
+  check: (_, trace, expected) => check("photo-size", trace, "size", expected),
+  // The size of the preview on the page.
+  calibrations: calibration("photo-size", "portrait", "size", {
+    width: 236,
+    height: 236,
   }),
 });

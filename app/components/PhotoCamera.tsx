@@ -2,20 +2,25 @@ import { X } from "lucide-react";
 import { useRef } from "react";
 import Webcam from "react-webcam";
 
+/** Sharp at the largest size that a page shows a photo in. */
+const MAX_SIDE = 512;
+/** At this size, keeps even the busiest picture within the server's limit. */
+const QUALITY = 0.7;
+
 /** The middle square of what the camera sees, once it sees anything. */
 function takePhoto(video: HTMLVideoElement) {
   const { videoWidth, videoHeight } = video;
   const seen = Math.min(videoWidth, videoHeight);
   if (!seen) return;
   const canvas = document.createElement("canvas");
-  const side = video.clientWidth;
+  const side = Math.min(seen, MAX_SIDE);
   canvas.width = side;
   canvas.height = side;
   const left = (videoWidth - seen) / 2;
   const top = (videoHeight - seen) / 2;
   const context = canvas.getContext("2d") as CanvasRenderingContext2D;
   context.drawImage(video, left, top, seen, seen, 0, 0, side, side);
-  return canvas.toDataURL("image/jpeg");
+  return canvas.toDataURL("image/jpeg", QUALITY);
 }
 
 interface PhotoCameraProps {
