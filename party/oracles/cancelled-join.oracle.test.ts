@@ -108,6 +108,12 @@ const cases: Record<string, History> = {
   "voyage on its way": { ...plain, how: "voyage" },
   "renamed offline": { ...plain, how: "renamed", up: false },
   "renamed on its way": { ...plain, how: "renamed" },
+  "renamed, joined again": {
+    ...plain,
+    how: "renamed",
+    up: false,
+    again: true,
+  },
   "retry on its way": { ...plain, how: "retry" },
   "reload on its way": { ...plain, how: "reload" },
   stranded: { ...plain, how: "stranded" },
@@ -175,7 +181,9 @@ function reached(h: History) {
     ...(returns ? [`${how} offline`] : []),
     ...(returns && after.includes("reopen") ? ["reopened"] : []),
     ...(again ? ["joined again"] : []),
-    ...(again && how === "voyage" ? ["voyage, joined again"] : []),
+    ...(again && isReturn(h) && how !== "return"
+      ? [`${how}, joined again`]
+      : []),
   ];
 }
 
@@ -191,8 +199,10 @@ function driver(h: History, observe: (c: string, v: unknown) => void) {
         await phone.scan(CODE);
       }
       if (h.how === "renamed") {
+        await press("Edit Identity");
+        await phone.type("#display-name", "Nora");
         phone.mute();
-        await phone.use((game) => void game.updateMyProfile("Nora", null));
+        await press("Save Profile");
       }
       await phone.drop();
       if (h.up) {
