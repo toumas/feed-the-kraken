@@ -32,6 +32,7 @@
   ],
   "exclude": [
     "node_modules",
+    "prototypes",
     "party/index.ts",
     "party/oracles/presence.oracle.test.ts",
     "party/oracles/server.oracle.test.ts",

@@ -14,8 +14,13 @@ export default defineConfig({
     environment: "jsdom",
     include: ["**/*.test.tsx", "**/*.test.ts"],
     // Agent worktrees hold full copies of the repository, and Playwright
-    // runs the e2e folder.
-    exclude: [...configDefaults.exclude, ".claude/**", "e2e/**"],
+    // runs the e2e folder. A prototype is a package with tests of its own.
+    exclude: [
+      ...configDefaults.exclude,
+      ".claude/**",
+      "e2e/**",
+      "prototypes/**",
+    ],
     setupFiles: ["./vitest.setup.tsx"],
     coverage: {
       provider: "v8",
