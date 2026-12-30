@@ -8,7 +8,7 @@ fun to build a gut while you steer?
 npm install
 npm run dev                          # play it
 npm test                             # unit tests
-npm run test:oracles                 # the oracles, then their gaps
+npm run test:oracles                 # the oracles, then their gaps, one at a time
 npm run test:oracles -- --no-mutants # only the oracles
 npm run typecheck && npm run lint:oracles
 npm run build                        # one HTML file, dist/index.html

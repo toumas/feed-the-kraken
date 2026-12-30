@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run src",
     "lint:oracles": "eslint .",
-    "test:oracles": "oracle-gaps --package . --seed 1212 --no-store"
+    "test:oracles": "sh -c 'for owned in src/engine/snake.ts,src/engine/gut.ts src/engine/room.ts src/engine/shop.ts; do oracle-gaps --package . --source $owned --seed 1212 --no-store \"$@\" || exit 1; done' oracle-gaps"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.26",
