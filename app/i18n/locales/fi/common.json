@@ -42,6 +42,14 @@
     "photoRequired": "Ota kuva jatkaaksesi.",
     "nameRequired": "Syötä nimesi."
   },
+  "hats": {
+    "none": "Ei hattua",
+    "captain": "Kapteenin hattu",
+    "sailor": "Merimieslakki",
+    "bandana": "Huivi",
+    "cult": "Kultin huppu",
+    "kraken": "Kraken"
+  },
   "lobby": {
     "title": "Laivan henkilöstö",
     "shipCode": "Laivakoodi",

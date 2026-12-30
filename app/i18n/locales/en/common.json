@@ -42,6 +42,14 @@
     "photoRequired": "Please take a photo to continue.",
     "nameRequired": "Please enter your name."
   },
+  "hats": {
+    "none": "No hat",
+    "captain": "Captain's hat",
+    "sailor": "Sailor's cap",
+    "bandana": "Bandana",
+    "cult": "Cult hood",
+    "kraken": "Kraken"
+  },
   "lobby": {
     "title": "Ship Crew",
     "shipCode": "Ship Code",
