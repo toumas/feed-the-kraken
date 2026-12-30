@@ -1,2 +1,4 @@
 node_modules
 dist
+# The gap check works in here while it runs.
+.oracle-gaps-*

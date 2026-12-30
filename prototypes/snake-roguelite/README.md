@@ -69,6 +69,11 @@ decided it yet.
 - The shop takes the plain segments nearest the tail, and never leaves you
   shorter than 3.
 
+## Controls
+
+Turn with the arrow keys, WASD or a swipe. Hold Space, or the button, for slow
+motion: it lasts 5 seconds and comes back in 12. P or Escape pauses.
+
 ## A run
 
 Three rooms of 15 by 15 cells, with the shop after the first two. You start 6
