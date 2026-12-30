@@ -69,6 +69,28 @@ decided it yet.
 - The shop takes the plain segments nearest the tail, and never leaves you
   shorter than 3.
 
+## A run
+
+Three rooms of 15 by 15 cells, with the shop after the first two. You start 6
+long with one Stomach. The shop sells 3 organs, picked at random. The numbers
+are for tuning, and are in `src/engine/run.ts`.
+
+| Room | Quota | Step limit | Rocks |
+| --- | --- | --- | --- |
+| 1 | 15 | 130 | 4 |
+| 2 | 60 | 150 | 9 |
+| 3 | 220 | 170 | 14 |
+
+| Organ | Price in segments |
+| --- | --- |
+| Doubler | 4 |
+| Splitter, Hoarder | 3 |
+| Stomach, Venom gland | 2 |
+| Ghost rib | 1 |
+
+Two turns can wait, one for each step, so quick double turns work. A turn back
+on your own neck is ignored.
+
 ## Not in the prototype
 
 Enemies and encircling them, bosses, the Egg sac, molting, and unlocks.
