@@ -60,6 +60,12 @@ decided it yet.
 - A venom burst dissolves the walls in the 3×3 cells around the food, and the
   food gains +1 per wall.
 - A Hoarder counts a segment that grows on the same step.
+- Food you eat is replaced at once, so that a room always holds 3. Food, the
+  exit and rocks land at random on free cells that you can reach.
+- Once the exit is open, a rock falls after 10 steps, then after 9, 8 and so on
+  down to 3. It never falls within 2 steps of your head, nor beside the exit.
+- If you reach the quota when no cell is free for the exit, it opens as soon as
+  one is.
 - The shop takes the plain segments nearest the tail, and never leaves you
   shorter than 3.
 
