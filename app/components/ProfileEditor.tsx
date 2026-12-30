@@ -86,7 +86,7 @@ function ProfileEditorPhoto() {
 
   return (
     <div className="flex flex-col items-center">
-      <div className="flex justify-center">
+      <div className="w-full flex justify-center">
         {camera.isOpen ? (
           <PhotoCamera
             onPhoto={(taken) => {

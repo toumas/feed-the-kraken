@@ -94,3 +94,26 @@ for (const { name, file } of [
     expect(covered).toBeLessThan(0.6);
     expect(apart).toBeLessThan(0.02);
   });
+
+// The page's own widths, not what is inside, size the camera: while the
+// drawings load there is nothing inside, and in Firefox they never count.
+for (const [width, side, button] of [
+  [411, 240, 48],
+  [320, 240, 40],
+])
+  test(`the preview and the hats have their full size on a phone ${width} pixels wide`, async ({
+    page,
+  }) => {
+    await page.route("**/hats/*.svg", () => {});
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/fi/identify?next=create");
+    await page.getByTitle("Avaa kamera").click();
+    const preview = page.locator("div:has(> div > video)");
+    const size = { width: side, height: side };
+    await expect.poll(() => preview.boundingBox()).toMatchObject(size);
+    for (const hat of await page.locator("button[aria-pressed]").all()) {
+      const box = await hat.boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(button);
+      expect(box?.height).toBeCloseTo(box?.width ?? 0, 0);
+    }
+  });
