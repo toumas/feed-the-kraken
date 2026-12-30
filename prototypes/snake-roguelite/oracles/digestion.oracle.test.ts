@@ -39,7 +39,7 @@
  * Limits: the numbers in the table are for tuning. What a burst dissolves and
  * pays, and whether a Hoarder counts a segment that grows on the same step,
  * are readings that the README lists as open. Where food comes from is not
- * the snake's concern, and a step that would hurt the snake ends a history.
+ * the snake's concern.
  */
 import { type GeneratedHistories, oracleProperty } from "@tanstack/oracles";
 import {
@@ -216,7 +216,7 @@ oracleProperty<History, Played, Plan>({
     statement:
       "For every food eaten, its worth is paid out on the step it leaves the tail, and one plain segment grows there.",
     authority: `${RULES}"it pays out as nutrition when it leaves the tail" and "Each payout adds a plain segment at the tail."`,
-    limits: "Steps that hurt the snake.",
+    limits: "Food that is cut off never pays, which the harm oracle owns.",
   },
   histories,
   resolve,

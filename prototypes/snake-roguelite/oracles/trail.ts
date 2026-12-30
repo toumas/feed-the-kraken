@@ -1,9 +1,9 @@
 import { differs, type Observation, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { Segment } from "../src/engine/gut";
-import { advance, type Board, type Dir } from "../src/engine/snake";
+import { advance, type Board, type Dir, isAlive } from "../src/engine/snake";
 
-// What the oracles of the snake share: how a history is written, the
+// What the two oracles of the snake share: how a history is written, the
 // model of the rules, and the driver that plays the same moves on the engine.
 
 // --- Histories --------------------------------------------------------------
@@ -113,7 +113,7 @@ export function resolve(h: History): Plan {
   const free = (spots: Spot[]) =>
     spots.map(on).filter((cell) => !taken.has(cell) && taken.add(cell));
   let ahead = rotate(first ?? "left", "back");
-  const plan: Plan = {
+  return {
     size,
     cells,
     body: [null, ...h.body],
@@ -124,7 +124,6 @@ export function resolve(h: History): Plan {
       return ahead;
     }),
   };
-  return { ...plan, moves: plan.moves.slice(0, play(plan).frames.length) };
 }
 
 // --- Model ------------------------------------------------------------------
@@ -147,14 +146,28 @@ export interface Frame {
   acts: Act[];
   /** The food that left the tail, and its worth. */
   paid: [cell: string, nutrition: number][];
+  /** The segments lost, and how. */
+  lost: [how: string, segments: number][];
+  isAlive: boolean;
 }
+
+/** What the head met on a step. */
+export type Meeting =
+  | "nothing"
+  | "body"
+  | "body and food"
+  | "paying tail tip"
+  | "tail tip"
+  | "rib"
+  | "edge"
+  | "wall";
 
 /**
  * The rules, over the trail of every cell the head has stood on. The body is
  * the newest end of the trail, as long as the snake, and food stays on the
  * trail where it was eaten, so neither ever moves here: only the head does.
  */
-export function play(plan: Plan): { frames: Frame[] } {
+export function play(plan: Plan): { frames: Frame[]; met: Meeting[] } {
   const { size, moves } = plan;
   const trail = [...plan.cells].reverse();
   let body = plan.body;
@@ -162,6 +175,7 @@ export function play(plan: Plan): { frames: Frame[] } {
   const walls = new Set(plan.walls);
   const food = new Set(plan.food);
   const frames: Frame[] = [];
+  const met: Meeting[] = [];
   /** How far behind the head a place on the trail is. */
   const behind = (place: number) => trail.length - 1 - place;
 
@@ -169,47 +183,76 @@ export function play(plan: Plan): { frames: Frame[] } {
     const ate: string[] = [];
     const acts: Act[] = [];
     const paid: Frame["paid"] = [];
+    const lost: Frame["lost"] = [];
+    const lose = (how: string, left: number) => {
+      lost.push([how, body.length - left]);
+      body = body.slice(0, left);
+      meals = meals.filter(({ eaten }) => behind(eaten) < left);
+    };
     const to = beside(size, trail[trail.length - 1], BESIDE[dir]);
     const covers = body.map((_, i) => trail[trail.length - 1 - i]);
-    // A step that would hurt the snake ends the history.
-    if (to === null || walls.has(to) || covers.includes(to)) break;
-    trail.push(to);
-    for (const meal of meals) {
-      const cell = trail[meal.eaten];
-      const under = behind(meal.eaten);
-      if (under === body.length) {
-        paid.push([cell, meal.pieces.reduce((sum, p) => sum + p, 0)]);
-        body = [...body, null];
-        meals = meals.filter((other) => other !== meal);
-        continue;
+    let meeting: Meeting = "nothing";
+    if (to === null || walls.has(to)) {
+      meeting = to === null ? "edge" : "wall";
+      lose("hit", body.length - 3);
+    } else {
+      const last = body.length - 1;
+      const isPaying = meals.some(({ eaten }) => behind(eaten) === last);
+      const there = covers.flatMap((cell, i) => (cell === to ? [i] : []));
+      const solid = there.filter((i) => body[i] !== "ghost");
+      const [bite] = solid.filter((i) => i !== last || isPaying);
+      if (bite !== undefined) {
+        const eaten = meals.length;
+        lose("bitten", bite);
+        meeting = eaten > meals.length ? "body and food" : "body";
+        if (bite === last) meeting = "paying tail tip";
+        // What is cut off lies where it was, but not under the snake.
+        for (const cell of covers.slice(bite))
+          if (cell !== to && !covers.slice(0, bite).includes(cell))
+            walls.add(cell);
+      } else if (solid.length) meeting = "tail tip";
+      else if (there.length) meeting = "rib";
+      if (body.length >= 3) {
+        trail.push(to);
+        for (const meal of meals) {
+          const cell = trail[meal.eaten];
+          const under = behind(meal.eaten);
+          if (under === body.length) {
+            paid.push([cell, meal.pieces.reduce((sum, p) => sum + p, 0)]);
+            body = [...body, null];
+            meals = meals.filter((other) => other !== meal);
+            continue;
+          }
+          const organ = body[under];
+          const grow = (by: number) => {
+            meal.pieces = meal.pieces.map((piece) => piece + by);
+          };
+          if (organ === "stomach") grow(2);
+          if (organ === "doubler")
+            meal.pieces = meal.pieces.map((piece) => piece * 2);
+          if (organ === "splitter")
+            meal.pieces = meal.pieces.flatMap((p) => [p / 2, p / 2]);
+          if (organ === "hoarder")
+            grow(body.filter((s, i) => i > under && s === null).length);
+          if (organ === "gland") {
+            const [x, y] = at(cell);
+            const burst = [...walls].filter((wall) => {
+              const [wx, wy] = at(wall);
+              return Math.max(Math.abs(wx - x), Math.abs(wy - y)) === 1;
+            });
+            for (const wall of burst) walls.delete(wall);
+            grow(burst.length);
+          }
+          if (organ && organ !== "ghost")
+            acts.push({ organ, cell, pieces: [...meal.pieces] });
+        }
+        if (food.delete(to)) {
+          ate.push(to);
+          meals = [...meals, { eaten: trail.length - 1, pieces: [1] }];
+        }
       }
-      const organ = body[under];
-      const grow = (by: number) => {
-        meal.pieces = meal.pieces.map((piece) => piece + by);
-      };
-      if (organ === "stomach") grow(2);
-      if (organ === "doubler")
-        meal.pieces = meal.pieces.map((piece) => piece * 2);
-      if (organ === "splitter")
-        meal.pieces = meal.pieces.flatMap((p) => [p / 2, p / 2]);
-      if (organ === "hoarder")
-        grow(body.filter((s, i) => i > under && s === null).length);
-      if (organ === "gland") {
-        const [x, y] = at(cell);
-        const burst = [...walls].filter((wall) => {
-          const [wx, wy] = at(wall);
-          return Math.max(Math.abs(wx - x), Math.abs(wy - y)) === 1;
-        });
-        for (const wall of burst) walls.delete(wall);
-        grow(burst.length);
-      }
-      if (organ && organ !== "ghost")
-        acts.push({ organ, cell, pieces: [...meal.pieces] });
     }
-    if (food.delete(to)) {
-      ate.push(to);
-      meals = [...meals, { eaten: trail.length - 1, pieces: [1] }];
-    }
+    met.push(meeting);
     frames.push({
       cells: body.map((_, i) => trail[trail.length - 1 - i]),
       body,
@@ -223,9 +266,12 @@ export function play(plan: Plan): { frames: Frame[] } {
       ate,
       acts,
       paid,
+      lost,
+      isAlive: body.length >= 3,
     });
+    if (body.length < 3) break;
   }
-  return { frames };
+  return { frames, met };
 }
 
 // --- Driver -----------------------------------------------------------------
@@ -272,6 +318,8 @@ export function driver(
         ate: [],
         acts: [],
         paid: [],
+        lost: [],
+        isAlive: isAlive(next),
       };
       for (const event of events) {
         if (event.type === "ate") frame.ate.push(name(event.cell));
@@ -283,8 +331,10 @@ export function driver(
             cell: name(event.cell),
             pieces: Array<number>(event.pieces).fill(event.value),
           });
+        else frame.lost.push([event.type, event.lost]);
       }
       observe("step", frame);
+      if (!isAlive(next)) break;
       board = next;
     }
   } catch (error) {

@@ -24,7 +24,8 @@ export type Event =
       value: number;
       pieces: number;
     }
-  | { type: "paid"; cell: number; nutrition: number };
+  | { type: "paid"; cell: number; nutrition: number }
+  | { type: "bitten" | "hit"; lost: number };
 
 export interface Step {
   board: Board;
@@ -51,11 +52,47 @@ const touch = (size: number, a: number, b: number) =>
   Math.abs((a % size) - (b % size)) <= 1 &&
   Math.abs(Math.floor(a / size) - Math.floor(b / size)) <= 1;
 
-/** One step of the snake. */
+/** The tail segments that a wall costs. */
+const WALL_COST = 3;
+/** A shorter snake is dead. */
+export const SHORTEST = 3;
+
+export const isAlive = ({ cells }: Board) => cells.length >= SHORTEST;
+
+/** One step of the snake. A dead one takes no more steps. */
 export function advance(board: Board, dir: Dir): Step {
-  const target = neighbour(board.size, board.cells[0], dir);
-  return target === null ? { board, events: [] } : slide(board, target);
+  const { size, cells, body, gut, walls } = board;
+  const target = neighbour(size, cells[0], dir);
+  if (target === null || walls.includes(target)) {
+    const kept = keep(board, cells.length - WALL_COST);
+    return { board: kept, events: [{ type: "hit", lost: WALL_COST }] };
+  }
+  const tail = cells.length - 1;
+  // The tip of the tail leaves its cell, unless food there pays out.
+  const isLeaving = !gut.some(({ at }) => at === tail);
+  const bite = cells.findIndex(
+    (cell, at) =>
+      cell === target && body[at] !== "ghost" && !(at === tail && isLeaving),
+  );
+  if (bite === -1) return slide(board, target);
+  const kept = keep(board, bite);
+  const severed = cells
+    .slice(bite)
+    .filter((cell) => cell !== target && !kept.cells.includes(cell));
+  const cut = { ...kept, walls: [...new Set([...walls, ...severed])] };
+  const bitten: Event = { type: "bitten", lost: cells.length - bite };
+  if (!isAlive(cut)) return { board: cut, events: [bitten] };
+  const step = slide(cut, target);
+  return { board: step.board, events: [bitten, ...step.events] };
 }
+
+/** The snake without its tail from `length` on, and the food in there. */
+const keep = (board: Board, length: number): Board => ({
+  ...board,
+  cells: board.cells.slice(0, length),
+  body: board.body.slice(0, length),
+  gut: board.gut.filter(({ at }) => at < length),
+});
 
 /** Moves the body along by one cell, over the food in its gut. */
 function slide(board: Board, target: number): Step {
